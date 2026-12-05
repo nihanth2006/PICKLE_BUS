@@ -1,0 +1,11 @@
+{
+  "title": "PicklePro Intelligence",
+  "description": "Discover and purchase authentic Indian pickles with personalized recommendations, easy order tracking, and seamless payment options for a delightful shopping experience.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

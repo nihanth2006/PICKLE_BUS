@@ -1,0 +1,226 @@
+import React, { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { Button } from '@/components/common/Button';
+import { TopBar } from '@/components/common/TopBar';
+import { Colors, Fonts, Radii } from '@/constants/theme';
+import { manufacturerSupabaseRepository } from '@/data/repositories/manufacturerSupabaseRepository';
+import { useAppStore } from '@/store/useAppStore';
+import { TasteAttributeSubmission } from '@/types';
+
+export default function AdminTasteApprovalsScreen() {
+  const router = useRouter();
+  const customerUser = useAppStore((state) => state.customerUser);
+  const showToast = useAppStore((state) => state.showToast);
+  const isAdmin = Boolean(customerUser?.isAdmin || customerUser?.role === 'admin');
+  const [submissions, setSubmissions] = useState<TasteAttributeSubmission[]>([]);
+  const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(true);
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadSubmissions = async () => {
+    setLoading(true);
+    setError(null);
+    const result = await manufacturerSupabaseRepository.adminListTasteSubmissions();
+    setLoading(false);
+    if (result.error) {
+      setError(result.error);
+      return;
+    }
+    setSubmissions(result.submissions);
+  };
+
+  useEffect(() => {
+    if (isAdmin) void loadSubmissions();
+  }, [isAdmin]);
+
+  const review = async (submission: TasteAttributeSubmission, approve: boolean) => {
+    const note = reviewNotes[submission.id]?.trim() ?? '';
+    if (!approve && !note) {
+      showToast('Add a review note before rejecting a submission.');
+      return;
+    }
+    setReviewingId(submission.id);
+    const result = await manufacturerSupabaseRepository.adminReviewTasteSubmission({
+      submissionId: submission.id,
+      approve,
+      note,
+    });
+    setReviewingId(null);
+    if (!result.ok) {
+      showToast(result.error ?? 'Unable to review taste submission.');
+      return;
+    }
+    showToast(approve ? 'Taste attributes approved and published' : 'Taste submission rejected');
+    await loadSubmissions();
+  };
+
+  if (!isAdmin) {
+    return (
+      <View style={styles.root}>
+        <TopBar title="Taste approvals" showBack />
+        <View style={styles.center}>
+          <Ionicons name="shield-outline" size={34} color={Colors.chiliRedDark} />
+          <Text style={styles.title}>Administrator Access Required</Text>
+          <Text style={styles.body}>
+            Only authorized administrators can approve published product taste attributes.
+          </Text>
+          <Button title="Return" onPress={() => router.back()} />
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.root}>
+      <TopBar title="Taste approvals" showBack />
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <View style={styles.header}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.title}>Taste attribute review</Text>
+            <Text style={styles.body}>
+              Approved submissions replace the suggested catalog profile. Manufacturers cannot
+              publish these changes directly.
+            </Text>
+          </View>
+          <Button
+            title="Refresh"
+            variant="secondary"
+            compact
+            loading={loading}
+            onPress={() => void loadSubmissions()}
+          />
+        </View>
+
+        {error && <Text style={styles.error}>{error}</Text>}
+        {loading ? (
+          <View style={styles.center}>
+            <ActivityIndicator size="large" color={Colors.primaryGreen} />
+          </View>
+        ) : submissions.length === 0 ? (
+          <View style={styles.empty}>
+            <Ionicons name="checkmark-done-outline" size={30} color={Colors.primaryGreen} />
+            <Text style={styles.emptyTitle}>No pending taste submissions</Text>
+            <Text style={styles.body}>New manufacturer proposals will appear here for review.</Text>
+          </View>
+        ) : (
+          submissions.map((submission) => (
+            <View key={submission.id} style={styles.card}>
+              <Text style={styles.product}>{submission.productName}</Text>
+              <Text style={styles.manufacturer}>Submitted by {submission.manufacturerName}</Text>
+              <Text style={styles.attributes}>
+                Heat: {submission.attributes.spiceLevel} · Tang: {submission.attributes.tanginess}
+              </Text>
+              <Text style={styles.attributes}>
+                Oil: {submission.attributes.oilBase} · Garlic:{' '}
+                {submission.attributes.containsGarlic ? 'Yes' : 'No'}
+              </Text>
+              <Text style={styles.attributes}>
+                Hero ingredients: {submission.attributes.heroIngredients.join(', ')}
+              </Text>
+              <TextInput
+                value={reviewNotes[submission.id] ?? ''}
+                onChangeText={(value) =>
+                  setReviewNotes((current) => ({ ...current, [submission.id]: value }))
+                }
+                placeholder="Review note (required to reject)"
+                placeholderTextColor={Colors.muted}
+                style={styles.input}
+              />
+              <View style={styles.actions}>
+                <View style={styles.actionButton}>
+                  <Button
+                    title="Approve & publish"
+                    compact
+                    loading={reviewingId === submission.id}
+                    disabled={reviewingId !== null && reviewingId !== submission.id}
+                    onPress={() => void review(submission, true)}
+                  />
+                </View>
+                <View style={styles.actionButton}>
+                  <Button
+                    title="Reject"
+                    variant="danger"
+                    compact
+                    loading={reviewingId === submission.id}
+                    disabled={reviewingId !== null && reviewingId !== submission.id}
+                    onPress={() => void review(submission, false)}
+                  />
+                </View>
+              </View>
+            </View>
+          ))
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: Colors.cream },
+  scroll: { padding: 18, paddingBottom: 36 },
+  header: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 8 },
+  center: { flex: 1, padding: 28, alignItems: 'center', justifyContent: 'center', gap: 12 },
+  title: { fontFamily: Fonts.serif, fontSize: 24, lineHeight: 29, color: Colors.ink },
+  body: {
+    marginTop: 6,
+    marginBottom: 10,
+    fontFamily: Fonts.sans,
+    fontSize: 12,
+    lineHeight: 18,
+    color: Colors.muted,
+  },
+  error: {
+    marginVertical: 10,
+    padding: 10,
+    borderRadius: Radii.md,
+    backgroundColor: '#FCE8E5',
+    fontFamily: Fonts.sans,
+    fontSize: 12,
+    color: Colors.chiliRedDark,
+  },
+  empty: {
+    marginTop: 20,
+    padding: 22,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: Colors.line,
+    borderRadius: Radii.lg,
+    backgroundColor: Colors.white,
+  },
+  emptyTitle: { marginTop: 8, fontFamily: Fonts.sansBold, fontSize: 14, color: Colors.ink },
+  card: {
+    marginTop: 10,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    borderRadius: Radii.lg,
+    backgroundColor: Colors.white,
+  },
+  product: { fontFamily: Fonts.serif, fontSize: 20, color: Colors.ink },
+  manufacturer: { marginTop: 3, marginBottom: 10, fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  attributes: { marginBottom: 4, fontFamily: Fonts.sans, fontSize: 12, lineHeight: 17, color: Colors.ink },
+  input: {
+    minHeight: 42,
+    marginTop: 8,
+    paddingHorizontal: 11,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    borderRadius: Radii.md,
+    backgroundColor: Colors.white,
+    fontFamily: Fonts.sans,
+    fontSize: 12,
+    color: Colors.ink,
+  },
+  actions: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  actionButton: { flex: 1 },
+});

@@ -1,0 +1,151 @@
+import React, { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { Colors, Fonts, Radii } from '@/constants/theme';
+import { TopBar } from '@/components/common/TopBar';
+import { TabBar } from '@/components/common/TabBar';
+import { FilterChips } from '@/components/common/FilterChips';
+import { StatusBadge } from '@/components/common/StatusBadge';
+import { EmptyState } from '@/components/common/EmptyState';
+import { useAppStore } from '@/store/useAppStore';
+import { formatINR, formatWeight } from '@/utils/format';
+
+export default function SupplierQuotationsScreen() {
+  const router = useRouter();
+  const quotations = useAppStore((s) => s.quotations);
+  const [tab, setTab] = useState('NEW');
+  const [sortBy, setSortBy] = useState('Deadline');
+
+  const counts = useMemo(
+    () => ({
+      NEW: quotations.filter((q) => q.status === 'NEW').length,
+      DRAFT: quotations.filter((q) => q.status === 'DRAFT').length,
+      SUBMITTED: quotations.filter((q) => q.status === 'SUBMITTED').length,
+      ACCEPTED: quotations.filter((q) => q.status === 'ACCEPTED').length,
+    }),
+    [quotations]
+  );
+
+  const visible = useMemo(() => {
+    const list = quotations.filter((q) => q.status === tab);
+    if (sortBy === 'Highest qty') {
+      return [...list].sort((a, b) => b.quantityKg - a.quantityKg);
+    }
+    return list;
+  }, [quotations, tab, sortBy]);
+
+  return (
+    <View style={styles.root}>
+      <TopBar title="Quotation Requests" showBack avatarText="GS" />
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <Text style={styles.heading}>Manufacturer RFQs</Text>
+
+        <TabBar
+          activeKey={tab}
+          onSelect={setTab}
+          tabs={[
+            { key: 'NEW', label: 'New', badge: counts.NEW },
+            { key: 'DRAFT', label: 'Drafts', badge: counts.DRAFT },
+            { key: 'SUBMITTED', label: 'Submitted', badge: counts.SUBMITTED },
+            { key: 'ACCEPTED', label: 'Accepted', badge: counts.ACCEPTED },
+          ]}
+        />
+
+        <View style={styles.sortRow}>
+          <Text style={styles.sortLbl}>Sort by:</Text>
+          <FilterChips
+            options={['Deadline', 'Highest qty']}
+            selected={sortBy}
+            onSelect={setSortBy}
+          />
+        </View>
+
+        <View style={styles.list}>
+          {visible.length === 0 ? (
+            <EmptyState
+              icon="document-text-outline"
+              title="No quotations here"
+              description="RFQs matching this status will appear automatically."
+            />
+          ) : (
+            visible.map((q) => {
+              const tone =
+                q.status === 'ACCEPTED'
+                  ? 'green'
+                  : q.status === 'NEW'
+                  ? 'amber'
+                  : q.status === 'DECLINED'
+                  ? 'red'
+                  : 'blue';
+              return (
+                <Pressable
+                  key={q.id}
+                  onPress={() => router.push(`/supplier/quotation/${q.id}` as any)}
+                  style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+                >
+                  <View style={styles.cardTop}>
+                    <Text style={styles.quoteId}>{q.id}</Text>
+                    <StatusBadge label={q.status} tone={tone} />
+                  </View>
+                  <Text style={styles.buyer}>{q.manufacturerName}</Text>
+                  <Text style={styles.item}>
+                    {formatWeight(q.quantityKg)} · {q.ingredientName} ({q.grade})
+                  </Text>
+                  <View style={styles.metaRow}>
+                    <View style={styles.metaItem}>
+                      <Ionicons name="time-outline" size={13} color={Colors.chiliRed} />
+                      <Text style={styles.deadlineText}>{q.timeRemaining}</Text>
+                    </View>
+                    <Text style={styles.deliverText}>Deliver by {q.deliveryBy}</Text>
+                  </View>
+                  {q.offeredPricePerKg ? (
+                    <Text style={styles.offerPreview}>
+                      Your quote: {formatINR(q.offeredPricePerKg)}/kg + {formatINR(q.deliveryCharge ?? 0)} freight
+                    </Text>
+                  ) : null}
+                </Pressable>
+              );
+            })
+          )}
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: Colors.cream },
+  scroll: { paddingHorizontal: 18, paddingBottom: 32 },
+  heading: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.ink, marginTop: 14, marginBottom: 8 },
+  sortRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },
+  sortLbl: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.muted },
+  list: { gap: 12 },
+  card: {
+    backgroundColor: Colors.white,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    borderRadius: Radii.lg,
+    padding: 14,
+    gap: 5,
+  },
+  pressed: { opacity: 0.9 },
+  cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  quoteId: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.primaryGreen },
+  buyer: { fontFamily: Fonts.sansBold, fontSize: 15, color: Colors.ink, marginTop: 2 },
+  item: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Colors.darkGreen },
+  metaRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 },
+  metaItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  deadlineText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.chiliRed },
+  deliverText: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  offerPreview: {
+    marginTop: 6,
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 11,
+    color: Colors.primaryGreen,
+    backgroundColor: Colors.paleGreen,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radii.sm,
+  },
+});

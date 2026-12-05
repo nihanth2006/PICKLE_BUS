@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "PicklePro Intelligence",
+    "slug": "picklepro-intelligence",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "picklepro",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.picklepro.intelligence"
+    },
+    "android": {
+      "package": "com.picklepro.intelligence",
+      "adaptiveIcon": {
+        "backgroundColor": "#245C3A"
+      }
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font"
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}
