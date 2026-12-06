@@ -12,8 +12,28 @@ export default function SupplierMoreScreen() {
   const quotations = useAppStore((s) => s.quotations);
   const invoices = useAppStore((s) => s.invoices);
   const conversations = useAppStore((s) => s.conversations);
+  const supplierProfile = useAppStore((s) => s.supplierProfile);
+  const customerUser = useAppStore((s) => s.customerUser);
+  const myFpoListings = useAppStore((s) => s.myFpoListings);
+  const incomingRequests = useAppStore((s) => s.incomingRequests);
+
+  const orgName = supplierProfile?.orgName || customerUser?.fullName || 'GreenHarvest FPO';
+  const contactPerson = supplierProfile?.contactPerson || customerUser?.fullName || 'FPO Coordinator';
+  const locationText =
+    [supplierProfile?.city || supplierProfile?.district, supplierProfile?.state]
+      .filter(Boolean)
+      .join(', ') || 'Chittoor, Andhra Pradesh';
+  const verificationStatus = supplierProfile?.verificationStatus ?? 'Pending';
+  const isVerified = verificationStatus === 'Verified';
+  const initials =
+    orgName
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((w) => w[0]?.toUpperCase() ?? '')
+      .join('') || 'FP';
 
   const pendingQuotes = quotations.filter((q) => q.status === 'NEW').length;
+  const newIncoming = incomingRequests.filter((r) => r.status === 'NEW' || r.status === 'VIEWED').length;
   const unpaidInvoices = invoices.filter((i) => i.status !== 'Paid').length;
   const unreadChats = conversations
     .filter((c) => c.roleContext === 'supplier')
@@ -25,6 +45,18 @@ export default function SupplierMoreScreen() {
     sub: string;
     route: string;
   }[] = [
+    {
+      icon: 'megaphone-outline',
+      title: 'Publish Raw Materials',
+      sub: `${myFpoListings.length} active marketplace offers & certificates`,
+      route: '/supplier/publish-raw-material',
+    },
+    {
+      icon: 'git-compare-outline',
+      title: 'Incoming Manufacturer Requests',
+      sub: `${newIncoming} new matched procurement request${newIncoming === 1 ? '' : 's'}`,
+      route: '/supplier/incoming-requests',
+    },
     {
       icon: 'chatbubble-ellipses-outline',
       title: 'Business messages',
@@ -40,7 +72,7 @@ export default function SupplierMoreScreen() {
     {
       icon: 'shield-checkmark-outline',
       title: 'Quality & lot certificates',
-      sub: 'Chittoor QA inspections & FPO tags',
+      sub: `${locationText} QA inspections & FPO tags`,
       route: '/supplier/quality',
     },
     {
@@ -64,27 +96,30 @@ export default function SupplierMoreScreen() {
     {
       icon: 'business-outline',
       title: 'FPO profile & documents',
-      sub: 'GreenHarvest FPO · Verified KYC',
+      sub: `${orgName} · ${verificationStatus}`,
       route: '/supplier/profile',
     },
   ];
 
   return (
     <View style={styles.root}>
-      <TopBar title="Supplier Hub" avatarText="GS" />
+      <TopBar title="Supplier Hub" avatarText={initials} />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <Pressable
           onPress={() => router.push('/supplier/profile')}
           style={({ pressed }) => [styles.orgCard, pressed && styles.pressed]}
         >
           <View style={styles.avatar}>
-            <Text style={styles.avatarText}>GH</Text>
+            <Text style={styles.avatarText}>{initials}</Text>
           </View>
           <View style={styles.orgCopy}>
-            <Text style={styles.orgName}>GreenHarvest FPO</Text>
-            <Text style={styles.orgMeta}>Suresh Naidu · Chittoor, Andhra Pradesh</Text>
+            <Text style={styles.orgName}>{orgName}</Text>
+            <Text style={styles.orgMeta}>{contactPerson} · {locationText}</Text>
           </View>
-          <StatusBadge label="VERIFIED" tone="green" />
+          <StatusBadge
+            label={verificationStatus.toUpperCase()}
+            tone={isVerified ? 'green' : verificationStatus === 'Rejected' ? 'red' : 'amber'}
+          />
         </Pressable>
 
         <View style={styles.menu}>

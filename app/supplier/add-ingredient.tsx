@@ -90,7 +90,7 @@ export default function AddSupplierIngredientScreen() {
       origin: parsed.data.origin,
       lotId: parsed.data.lotId,
       leadTime,
-      validUntil: '2026-07-31',
+      validUntil: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
       image: category === 'Spices' ? IMAGES.chilli : category === 'Oil' ? IMAGES.spices : IMAGES.mango,
     });
     router.replace('/supplier/(tabs)/inventory');

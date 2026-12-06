@@ -13,10 +13,14 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { Controller, useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { Colors, Fonts, Radii, StatusTone } from '@/constants/theme';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
+import { ConfirmDialog } from '@/components/common/ConfirmDialog';
+import { InviteVerificationAdminValues, inviteVerificationAdminSchema } from '@/services';
 import { manufacturerSupabaseRepository } from '@/data/repositories/manufacturerSupabaseRepository';
 import { useAppStore } from '@/store/useAppStore';
 import {
@@ -24,6 +28,7 @@ import {
   ManufacturerApplicationStatus,
   ManufacturerDocument,
   ManufacturerProfile,
+  VerificationAdminMember,
 } from '@/types';
 
 const STATUS_FILTERS: (ManufacturerApplicationStatus | 'All')[] = [
@@ -78,6 +83,7 @@ export default function AdminManufacturerApprovalsScreen() {
   const signOut = useAppStore((s) => s.signOut);
 
   const isAdmin = Boolean(customerUser?.isAdmin || customerUser?.role === 'admin');
+  const isSuperAdmin = Boolean(customerUser?.isSuperAdmin);
 
   const [filterStatus, setFilterStatus] = useState<ManufacturerApplicationStatus | 'All'>('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -219,19 +225,31 @@ export default function AdminManufacturerApprovalsScreen() {
         showBack
         onSignOutPress={() => {
           signOut();
-          router.replace('/onboarding/role-select');
+          router.replace('/auth/login');
         }}
       />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.innerColumn}>
           <View style={styles.headerRow}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.title}>Admin Verification Queue</Text>
+              <View style={styles.roleHeadlineRow}>
+                <Text style={styles.title}>Admin Verification Queue</Text>
+                <StatusBadge
+                  label={isSuperAdmin ? 'SUPER ADMIN' : 'VERIFICATION ADMIN'}
+                  tone={isSuperAdmin ? 'green' : 'amber'}
+                />
+              </View>
               <Text style={styles.sub}>
                 Inspect KYC, FSSAI certificates, plant info, and approve manufacturer access
               </Text>
             </View>
-            <Button title="Refresh" variant="secondary" compact loading={loading} onPress={() => loadList()} />
+            <Button
+              title="Refresh"
+              variant="secondary"
+              compact
+              loading={loading}
+              onPress={() => loadList()}
+            />
           </View>
 
           <TextInput
@@ -242,7 +260,11 @@ export default function AdminManufacturerApprovalsScreen() {
             style={styles.searchInput}
           />
 
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterRow}
+          >
             {STATUS_FILTERS.map((st) => (
               <Pressable
                 key={st}
@@ -282,7 +304,8 @@ export default function AdminManufacturerApprovalsScreen() {
                       {app.companyName || app.fullName || 'Unnamed Applicant'}
                     </Text>
                     <Text style={styles.appMeta}>
-                      {app.fullName} · {app.businessType} · {[app.city, app.state].filter(Boolean).join(', ') || 'Location pending'}
+                      {app.fullName} · {app.businessType} ·{' '}
+                      {[app.city, app.state].filter(Boolean).join(', ') || 'Location pending'}
                     </Text>
                   </View>
                   <StatusBadge label={app.status.toUpperCase()} tone={toneForStatus(app.status)} />
@@ -586,6 +609,7 @@ export default function AdminManufacturerApprovalsScreen() {
           </View>
         </View>
       </Modal>
+
     </View>
   );
 }
@@ -594,6 +618,136 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: Colors.cream },
   scroll: { paddingHorizontal: 18, paddingBottom: 34, paddingTop: 14 },
   innerColumn: { width: '100%', maxWidth: 820, alignSelf: 'center', gap: 12 },
+  adminTabBar: {
+    flexDirection: 'row',
+    gap: 8,
+    backgroundColor: Colors.creamDark,
+    padding: 4,
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    borderColor: Colors.line,
+  },
+  adminTabBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: Radii.md,
+  },
+  adminTabBtnActive: {
+    backgroundColor: Colors.primaryGreen,
+  },
+  adminTabText: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 12,
+    color: Colors.darkGreen,
+  },
+  adminTabTextActive: {
+    color: Colors.white,
+  },
+  roleHeadlineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  inviteHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  inviteIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    backgroundColor: Colors.paleGreen,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inviteTitle: {
+    fontFamily: Fonts.serif,
+    fontSize: 19,
+    color: Colors.darkGreen,
+  },
+  inviteSub: {
+    fontFamily: Fonts.sans,
+    fontSize: 11,
+    lineHeight: 16,
+    color: Colors.muted,
+    marginTop: 2,
+  },
+  fieldGroup: {
+    gap: 5,
+  },
+  fieldLabel: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 11,
+    color: Colors.ink,
+  },
+  fieldErr: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 11,
+    color: Colors.chiliRedDark,
+  },
+  inputErr: {
+    borderColor: Colors.chiliRed,
+  },
+  feedbackBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 10,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+  },
+  feedbackOk: {
+    backgroundColor: Colors.paleGreen,
+    borderColor: Colors.softGreenBorder,
+  },
+  feedbackErr: {
+    backgroundColor: Colors.chiliRedSoft,
+    borderColor: '#F2C1BA',
+  },
+  feedbackText: {
+    flex: 1,
+    fontFamily: Fonts.sansMedium,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  governanceNote: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 7,
+    backgroundColor: Colors.turmericBanner,
+    borderRadius: Radii.md,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#E9CE93',
+  },
+  governanceNoteText: {
+    flex: 1,
+    fontFamily: Fonts.sans,
+    fontSize: 11,
+    lineHeight: 16,
+    color: Colors.turmericText,
+  },
+  adminMemberRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: Colors.line,
+  },
+  memberTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   title: { fontFamily: Fonts.serif, fontSize: 24, color: Colors.darkGreen },
   sub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted },

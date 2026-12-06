@@ -1,18 +1,70 @@
 import { z } from 'zod';
 
 export const loginSchema = z.object({
-  identifier: z.string().min(3, 'Enter a valid email or mobile number'),
-  password: z.string().min(4, 'Password must be at least 4 characters'),
+  identifier: z
+    .string()
+    .trim()
+    .email('Enter a valid email address'),
+  password: z.string().min(6, 'Password must be at least 6 characters'),
 });
 
 export type LoginFormValues = z.infer<typeof loginSchema>;
 
+export const inviteVerificationAdminSchema = z.object({
+  fullName: z.string().trim().min(2, 'Administrator full name is required').max(120),
+  email: z.string().trim().email('Enter a valid email address').max(254),
+});
+
+export type InviteVerificationAdminValues = z.infer<typeof inviteVerificationAdminSchema>;
+
 export const customerRegisterSchema = z.object({
-  fullName: z.string().min(2, 'Full name is required'),
-  mobile: z.string().min(10, 'Enter a 10-digit mobile number'),
-  email: z.string().email('Enter a valid email address'),
+  fullName: z.string().trim().min(2, 'Full name is required'),
+  mobile: z
+    .string()
+    .trim()
+    .regex(/^(?:\+91[\s-]?)?[6-9]\d{9}$/, 'Enter a valid 10-digit Indian mobile number'),
+  email: z.string().trim().email('Enter a valid email address'),
   password: z.string().min(6, 'Password must be at least 6 characters'),
 });
+
+export const supplierRegisterSchema = z
+  .object({
+    orgName: z.string().trim().min(2, 'Organization name is required'),
+    supplierType: z.string().trim().min(2, 'Select a supplier type'),
+    contactPerson: z.string().trim().min(2, 'Contact person name is required'),
+    email: z.string().trim().email('Enter a valid email address'),
+    mobile: z
+      .string()
+      .trim()
+      .regex(/^(?:\+91[\s-]?)?[6-9]\d{9}$/, 'Enter a valid 10-digit Indian mobile number'),
+    aadhaarNumber: z
+      .string()
+      .trim()
+      .regex(/^\d{12}$/, 'Enter a valid 12-digit Aadhaar number'),
+    aadhaarConsent: z.boolean().refine((v) => v === true, {
+      message: 'Please verify and confirm your Aadhaar details',
+    }),
+    accountHolderName: z.string().trim().min(2, 'Account holder name is required'),
+    bankName: z.string().trim().min(2, 'Bank name is required'),
+    accountNumber: z
+      .string()
+      .trim()
+      .regex(/^\d{9,18}$/, 'Account number must be 9 to 18 digits'),
+    confirmAccountNumber: z.string().trim(),
+    ifscCode: z
+      .string()
+      .trim()
+      .transform((v) => v.toUpperCase())
+      .refine((v) => /^[A-Z]{4}0[A-Z0-9]{6}$/.test(v), 'Enter a valid 11-character IFSC code'),
+    branchName: z.string().trim().min(2, 'Branch name is required'),
+    password: z.string().min(6, 'Password must be at least 6 characters'),
+  })
+  .refine((v) => v.accountNumber === v.confirmAccountNumber, {
+    path: ['confirmAccountNumber'],
+    message: 'Bank account numbers do not match',
+  });
+
+export type SupplierRegisterFormValues = z.infer<typeof supplierRegisterSchema>;
 
 export const businessRegisterSchema = z.object({
   orgName: z.string().min(2, 'Organization or business name is required'),

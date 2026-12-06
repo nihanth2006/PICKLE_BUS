@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -6,15 +6,27 @@ import { Colors, Fonts, Radii } from '@/constants/theme';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { SectionTitle } from '@/components/common/SectionTitle';
+import { Button } from '@/components/common/Button';
 import { useAppStore } from '@/store/useAppStore';
+import { formatINR, formatWeight } from '@/utils/format';
+import { isListingActiveAndUnexpired } from '@/services/fpoRankingEngine';
 
 export default function ManufacturerDashboardScreen() {
   const router = useRouter();
   const batches = useAppStore((s) => s.batches);
   const complaints = useAppStore((s) => s.manufacturerComplaints);
   const ingredients = useAppStore((s) => s.supplierIngredients);
+  const registeredFpos = useAppStore((s) => s.registeredFpos);
+  const procurementRequests = useAppStore((s) => s.procurementRequests);
+  const marketplaceListings = useAppStore((s) => s.marketplaceListings);
+  const listingMatches = useAppStore((s) => s.listingMatches);
   const customerUser = useAppStore((s) => s.customerUser);
   const manufacturerProfile = useAppStore((s) => s.manufacturerProfile);
+  const loadMarketplaceData = useAppStore((s) => s.loadMarketplaceData);
+
+  useEffect(() => {
+    loadMarketplaceData();
+  }, [loadMarketplaceData, customerUser?.id, manufacturerProfile?.status]);
 
   const isAdmin = Boolean(customerUser?.isAdmin || customerUser?.role === 'admin');
   const orgTitle = manufacturerProfile?.companyName || 'Sri Lakshmi Foods';
@@ -33,6 +45,8 @@ export default function ManufacturerDashboardScreen() {
   const flaggedBatch = batches.find((b) => b.status === 'QUALITY REVIEW') ?? batches[0];
   const openComplaints = complaints.filter((c) => c.severity !== 'RESOLVED').length;
   const lowRawCount = ingredients.filter((i) => i.status !== 'Available').length;
+  const activeMarketplaceOffers = marketplaceListings.filter(isListingActiveAndUnexpired);
+  const latestOffer = activeMarketplaceOffers[0];
 
   return (
     <View style={styles.root}>
@@ -101,6 +115,65 @@ export default function ManufacturerDashboardScreen() {
           </Pressable>
         )}
 
+        {/* Supplier Marketplace Dedicated Card (Two-Way Marketplace) */}
+        <SectionTitle
+          title="Supplier Marketplace"
+          actionLabel="Explore all"
+          onActionPress={() => router.push('/manufacturer/supplier-marketplace')}
+        />
+        <Pressable
+          onPress={() => router.push('/manufacturer/supplier-marketplace')}
+          style={({ pressed }) => [styles.mktCard, pressed && styles.pressed]}
+        >
+          <View style={styles.mktTop}>
+            <View style={styles.mktIconBox}>
+              <Ionicons name="storefront-outline" size={20} color={Colors.primaryGreen} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.mktTitle}>Available Raw Materials</Text>
+              <Text style={styles.mktSub}>
+                {activeMarketplaceOffers.length > 0
+                  ? `${activeMarketplaceOffers.length} active FPO offer${activeMarketplaceOffers.length === 1 ? '' : 's'} live${listingMatches.length > 0 ? ` · ${listingMatches.length} matched to your requests` : ''}`
+                  : 'Browse live raw materials published by Farmer Producer Organizations'}
+              </Text>
+            </View>
+            <StatusBadge
+              label={`${activeMarketplaceOffers.length} LIVE`}
+              tone={activeMarketplaceOffers.length > 0 ? 'green' : 'grey'}
+            />
+          </View>
+
+          {latestOffer && (
+            <View style={styles.latestOfferBox}>
+              <Text style={styles.latestOfferName} numberOfLines={1}>
+                {latestOffer.rawMaterial} ({latestOffer.qualityGrade}) · {latestOffer.fpoName}
+              </Text>
+              <Text style={styles.latestOfferMeta} numberOfLines={1}>
+                {formatWeight(latestOffer.availableQuantity, latestOffer.unit)} @{' '}
+                {formatINR(latestOffer.pricePerUnit)}/{latestOffer.unit} · Expires {latestOffer.expiresAt}
+              </Text>
+            </View>
+          )}
+
+          <View style={styles.mktBtns}>
+            <View style={{ flex: 1 }}>
+              <Button
+                title="Browse Supplier Marketplace"
+                compact
+                onPress={() => router.push('/manufacturer/supplier-marketplace')}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button
+                title="Rank FPOs"
+                compact
+                variant="secondary"
+                onPress={() => router.push('/manufacturer/quotation-comparison')}
+              />
+            </View>
+          </View>
+        </Pressable>
+
         {/* 4 Ops Tiles */}
         <SectionTitle title="Operations snapshot" />
         <View style={styles.grid}>
@@ -120,9 +193,11 @@ export default function ManufacturerDashboardScreen() {
             <Text style={styles.kpiSub}>Linked to batch IDs</Text>
           </Pressable>
           <Pressable onPress={() => router.push('/manufacturer/quotation-comparison')} style={styles.kpiCard}>
-            <Text style={styles.kpiKicker}>SUPPLIER QUOTES</Text>
-            <Text style={styles.kpiVal}>3 FPOs</Text>
-            <Text style={styles.kpiSub}>Compare rates & QA</Text>
+            <Text style={styles.kpiKicker}>FPO SOURCING</Text>
+            <Text style={styles.kpiVal}>
+              {registeredFpos.length > 0 ? `${registeredFpos.length} FPOs` : `${procurementRequests.length} Reqs`}
+            </Text>
+            <Text style={styles.kpiSub}>Rank & match suppliers</Text>
           </Pressable>
         </View>
 
@@ -131,28 +206,34 @@ export default function ManufacturerDashboardScreen() {
         <View style={styles.grid}>
           {[
             {
+              icon: 'storefront-outline' as const,
+              title: 'Marketplace',
+              sub: `${activeMarketplaceOffers.length} FPO offers live`,
+              route: '/manufacturer/supplier-marketplace',
+            },
+            {
+              icon: 'git-compare-outline' as const,
+              title: 'FPO Ranking',
+              sub: 'Weighted FPO matrix',
+              route: '/manufacturer/quotation-comparison',
+            },
+            {
               icon: 'add-circle-outline' as const,
               title: 'Create batch',
               sub: 'Start production run',
               route: '/manufacturer/create-batch',
             },
             {
-              icon: 'git-compare-outline' as const,
-              title: 'Compare quotes',
-              sub: 'Weighted FPO matrix',
-              route: '/manufacturer/quotation-comparison',
+              icon: 'sparkles-outline' as const,
+              title: 'Taste Complaints',
+              sub: 'Sensory classification',
+              route: '/manufacturer/taste-complaint-classification',
             },
             {
               icon: 'calculator-outline' as const,
               title: 'Cost simulator',
               sub: 'Jar unit & margin',
               route: '/manufacturer/tools/cost-simulator',
-            },
-            {
-              icon: 'camera-outline' as const,
-              title: 'Seal check',
-              sub: 'Packaging inspection',
-              route: '/manufacturer/tools/packaging-inspection',
             },
           ].map((act) => (
             <Pressable
@@ -315,4 +396,35 @@ const styles = StyleSheet.create({
   batchMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
   track: { height: 6, borderRadius: 3, backgroundColor: Colors.creamDark, marginTop: 4, overflow: 'hidden' },
   fill: { height: '100%', backgroundColor: Colors.primaryGreen, borderRadius: 3 },
+  mktCard: {
+    backgroundColor: Colors.white,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    borderRadius: Radii.lg,
+    padding: 14,
+    gap: 10,
+    marginBottom: 4,
+  },
+  mktTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  mktIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    backgroundColor: Colors.paleGreen,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mktTitle: { fontFamily: Fonts.sansBold, fontSize: 14, color: Colors.ink },
+  mktSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted, lineHeight: 16, marginTop: 2 },
+  latestOfferBox: {
+    backgroundColor: Colors.creamWarm,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    borderRadius: Radii.md,
+    padding: 10,
+    gap: 2,
+  },
+  latestOfferName: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.darkGreen },
+  latestOfferMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  mktBtns: { flexDirection: 'row', gap: 8 },
 });

@@ -33,7 +33,7 @@ export default function SplashScreenView() {
 
   const handleEnter = () => {
     if (hasCompletedOnboarding) {
-      router.replace('/onboarding/role-select');
+      router.replace('/auth/login');
     } else {
       router.replace('/onboarding');
     }

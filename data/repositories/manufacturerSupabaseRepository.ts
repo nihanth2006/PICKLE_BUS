@@ -14,6 +14,7 @@ import {
   ManufacturerProfile,
   ProductTasteAttributeValues,
   TasteAttributeSubmission,
+  VerificationAdminMember,
 } from '@/types';
 import { parseProductTasteAttributeValues } from '@/services/tasteMatcher';
 
@@ -372,6 +373,11 @@ export const manufacturerSupabaseRepository = {
 
     if (error || !data) {
       return { profile: null, error: error?.message ?? 'Unable to save manufacturer draft' };
+    }
+    try {
+      await supabase.rpc('register_manufacturer_role');
+    } catch {
+      // Optional RPC if unified_auth_migration.sql has not been applied yet
     }
     return { profile: mapProfileRow(data) };
   },
@@ -896,5 +902,156 @@ export const manufacturerSupabaseRepository = {
 
   async adminGetSignedDocUrl(storagePath: string) {
     return createSignedManufacturerDocUrl(storagePath, 60 * 15);
+  },
+
+  // ==========================================
+  // SUPER ADMIN: VERIFICATION ADMIN MANAGEMENT
+  // ==========================================
+  async superAdminListVerificationAdmins(): Promise<{
+    admins: VerificationAdminMember[];
+    inviteServiceConfigured: boolean;
+    error?: string;
+  }> {
+    if (!supabase) {
+      return {
+        admins: [],
+        inviteServiceConfigured: false,
+        error: 'Supabase is not configured',
+      };
+    }
+
+    const { data: sessionRes } = await supabase.auth.getSession();
+    const token = sessionRes.session?.access_token;
+    if (!token) {
+      return {
+        admins: [],
+        inviteServiceConfigured: false,
+        error: 'Authenticated Super Admin session required',
+      };
+    }
+
+    try {
+      const response = await fetch('/api/admin/verification-admins', {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (response.status === 503) {
+        return {
+          admins: [],
+          inviteServiceConfigured: false,
+          error: payload?.error ?? 'Server invitation service is not configured yet.',
+        };
+      }
+      if (!response.ok) {
+        return {
+          admins: [],
+          inviteServiceConfigured: true,
+          error: payload?.error ?? `Unable to load administrators (${response.status})`,
+        };
+      }
+      return {
+        admins: Array.isArray(payload?.admins) ? payload.admins : [],
+        inviteServiceConfigured: true,
+      };
+    } catch (err: any) {
+      return {
+        admins: [],
+        inviteServiceConfigured: false,
+        error: err?.message ?? 'Unable to reach administrator management API.',
+      };
+    }
+  },
+
+  async superAdminInviteVerificationAdmin(input: {
+    fullName: string;
+    email: string;
+  }): Promise<{
+    admin: VerificationAdminMember | null;
+    mode?: string;
+    message?: string;
+    error?: string;
+  }> {
+    if (!supabase) {
+      return { admin: null, error: 'Supabase is not configured' };
+    }
+
+    const { data: sessionRes } = await supabase.auth.getSession();
+    const token = sessionRes.session?.access_token;
+    if (!token) {
+      return { admin: null, error: 'Authenticated Super Admin session required' };
+    }
+
+    try {
+      const response = await fetch('/api/admin/verification-admins/invite', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          fullName: input.fullName.trim(),
+          email: input.email.trim().toLowerCase(),
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        return {
+          admin: null,
+          error: payload?.error ?? `Invitation failed (${response.status})`,
+        };
+      }
+      return {
+        admin: payload?.admin ?? null,
+        mode: payload?.mode,
+        message: payload?.message,
+      };
+    } catch (err: any) {
+      return {
+        admin: null,
+        error: err?.message ?? 'Unable to reach administrator invitation API.',
+      };
+    }
+  },
+
+  async superAdminRevokeVerificationAdmin(userId: string): Promise<{
+    ok: boolean;
+    error?: string;
+  }> {
+    if (!supabase) {
+      return { ok: false, error: 'Supabase is not configured' };
+    }
+
+    const { data: sessionRes } = await supabase.auth.getSession();
+    const token = sessionRes.session?.access_token;
+    if (!token) {
+      return { ok: false, error: 'Authenticated Super Admin session required' };
+    }
+
+    try {
+      const response = await fetch('/api/admin/verification-admins/revoke', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ userId }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        return {
+          ok: false,
+          error: payload?.error ?? `Unable to revoke role (${response.status})`,
+        };
+      }
+      return { ok: true };
+    } catch (err: any) {
+      return {
+        ok: false,
+        error: err?.message ?? 'Unable to reach administrator revocation API.',
+      };
+    }
   },
 };

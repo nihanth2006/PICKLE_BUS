@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { SplashScreen, Stack } from 'expo-router';
+import { Platform, StyleSheet, View } from 'react-native';
+import { SplashScreen, Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -18,12 +18,16 @@ import {
 import { Colors } from '@/constants/theme';
 import { ToastBanner } from '@/components/common/ToastBanner';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { b2bSupabaseRepository } from '@/data/repositories/b2bSupabaseRepository';
 import { useAppStore } from '@/store/useAppStore';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout() {
+  const router = useRouter();
   const hydrateCustomerFromSupabase = useAppStore((s) => s.hydrateCustomerFromSupabase);
+  const customerUser = useAppStore((s) => s.customerUser);
+  const role = useAppStore((s) => s.role);
   const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
     Inter_500Medium,
@@ -41,16 +45,67 @@ export default function RootLayout() {
 
   useEffect(() => {
     if (!isSupabaseConfigured() || !supabase) return;
-    hydrateCustomerFromSupabase().catch(() => {});
+    const isRecoveryRoute =
+      Platform.OS === 'web' &&
+      typeof window !== 'undefined' &&
+      (window.location.pathname.startsWith('/reset-password') ||
+        window.location.hash.includes('type=recovery') ||
+        window.location.search.includes('type=recovery'));
+
+    if (!isRecoveryRoute) {
+      hydrateCustomerFromSupabase().catch(() => {});
+    }
+
     const { data } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        useAppStore.getState().setPasswordRecoveryActive(true);
+        if (
+          Platform.OS === 'web' &&
+          typeof window !== 'undefined' &&
+          !window.location.pathname.startsWith('/reset-password')
+        ) {
+          router.replace('/reset-password');
+        }
+        return;
+      }
       if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
-        hydrateCustomerFromSupabase().catch(() => {});
+        const onResetScreen =
+          Platform.OS === 'web' &&
+          typeof window !== 'undefined' &&
+          window.location.pathname.startsWith('/reset-password');
+        if (!onResetScreen && !useAppStore.getState().passwordRecoveryActive) {
+          hydrateCustomerFromSupabase().catch(() => {});
+        }
       }
     });
     return () => {
       data.subscription.unsubscribe();
     };
-  }, [hydrateCustomerFromSupabase]);
+  }, [hydrateCustomerFromSupabase, router]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured() || !customerUser?.id) return;
+    const isB2B = role === 'supplier' || role === 'manufacturer' || customerUser.role === 'supplier' || customerUser.role === 'manufacturer' || Boolean(customerUser.isAdmin);
+    if (!isB2B) return;
+
+    const unsubscribe = b2bSupabaseRepository.subscribeToMarketplaceRealtime(
+      customerUser.id,
+      ({ table, notification }) => {
+        const store = useAppStore.getState();
+        store.loadMarketplaceData().catch(() => {});
+        if (table === 'purchase_orders' || table === 'fpo_product_listings') {
+          store.hydrateB2BFromSupabase().catch(() => {});
+        }
+        if (notification && !notification.isRead) {
+          store.showToast(notification.title);
+        }
+      }
+    );
+
+    return () => {
+      unsubscribe();
+    };
+  }, [customerUser?.id, customerUser?.role, customerUser?.isAdmin, role]);
 
   if (!fontsLoaded && !fontError) {
     return <View style={styles.loadingBg} />;
@@ -69,6 +124,7 @@ export default function RootLayout() {
             <Stack.Screen name="onboarding/role-select" />
             <Stack.Screen name="auth/login" />
             <Stack.Screen name="auth/register" />
+            <Stack.Screen name="reset-password" />
             <Stack.Screen name="customer" />
             <Stack.Screen name="supplier" />
             <Stack.Screen name="manufacturer" />

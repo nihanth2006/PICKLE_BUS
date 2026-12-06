@@ -1,0 +1,914 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Button } from '@/components/common/Button';
+import { StatusBadge } from '@/components/common/StatusBadge';
+import { formatINR, formatWeight } from '@/utils/format';
+import {
+  FpoRankingResult,
+  ProcurementRequirement,
+  SplitAllocationItem,
+  SplitAllocationPlan,
+} from '@/types';
+import { buildSplitAllocationPlan } from '@/services/fpoRankingEngine';
+
+/* ============================================================================
+ * 1. FPO Profile Modal
+ * ============================================================================ */
+interface FpoProfileModalProps {
+  visible: boolean;
+  ranking: FpoRankingResult | null;
+  onClose: () => void;
+  onIssuePO: (ranking: FpoRankingResult) => void;
+  onRequestQuote: (ranking: FpoRankingResult) => void;
+}
+
+export function FpoProfileModal({
+  visible,
+  ranking,
+  onClose,
+  onIssuePO,
+  onRequestQuote,
+}: FpoProfileModalProps) {
+  if (!ranking) return null;
+  const { fpoRecord } = ranking;
+
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable style={styles.backdrop} onPress={onClose}>
+        <Pressable style={styles.sheetLarge} onPress={(e) => e.stopPropagation()}>
+          <View style={styles.modalHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.modalKicker}>REGISTERED FPO PROFILE</Text>
+              <Text style={styles.modalTitle}>{fpoRecord.orgName}</Text>
+              <Text style={styles.modalSub}>
+                {fpoRecord.supplierType} · {ranking.fpoLocation}
+              </Text>
+            </View>
+            <Pressable onPress={onClose} style={styles.closeBtn}>
+              <Ionicons name="close" size={20} color={Colors.ink} />
+            </Pressable>
+          </View>
+
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.modalScroll}>
+            <View style={styles.metaGrid}>
+              <View style={styles.metaCell}>
+                <Text style={styles.metaLabel}>VERIFICATION</Text>
+                <StatusBadge
+                  label={fpoRecord.verificationStatus}
+                  tone={
+                    fpoRecord.verificationStatus === 'Verified'
+                      ? 'green'
+                      : fpoRecord.verificationStatus === 'Rejected'
+                      ? 'red'
+                      : 'amber'
+                  }
+                />
+              </View>
+              <View style={styles.metaCell}>
+                <Text style={styles.metaLabel}>REG / FSSAI</Text>
+                <Text style={styles.metaVal}>{ranking.fssaiOrRegNo}</Text>
+              </View>
+              <View style={styles.metaCell}>
+                <Text style={styles.metaLabel}>CONTACT PERSON</Text>
+                <Text style={styles.metaVal}>{fpoRecord.contactPerson || 'Primary Coordinator'}</Text>
+              </View>
+              <View style={styles.metaCell}>
+                <Text style={styles.metaLabel}>PHONE / LEAD TIME</Text>
+                <Text style={styles.metaVal}>
+                  {fpoRecord.mobile || 'On file'} · {ranking.estimatedDeliveryLabel}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.sectionBlock}>
+              <Text style={styles.blockTitle}>Serviceable Delivery Locations</Text>
+              <Text style={styles.blockBody}>
+                {fpoRecord.serviceableLocations.length > 0
+                  ? fpoRecord.serviceableLocations.join(', ')
+                  : `${fpoRecord.city || fpoRecord.district || 'Regional'} (${fpoRecord.state || 'AP/TS'})`}
+              </Text>
+            </View>
+
+            <View style={styles.sectionBlock}>
+              <Text style={styles.blockTitle}>
+                Active Raw Material Inventory ({fpoRecord.inventory.length})
+              </Text>
+              {fpoRecord.inventory.length === 0 ? (
+                <Text style={styles.emptySmall}>No inventory lots published.</Text>
+              ) : (
+                fpoRecord.inventory.map((ing) => (
+                  <View key={ing.id} style={styles.miniRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.miniTitle}>
+                        {ing.name} · {ing.grade}
+                      </Text>
+                      <Text style={styles.miniSub}>
+                        Lot {ing.lotId} · {formatWeight(ing.availableKg, ing.unit)} ready
+                      </Text>
+                    </View>
+                    <Text style={styles.miniPrice}>
+                      {formatINR(ing.pricePerKg)}/{ing.unit}
+                    </Text>
+                  </View>
+                ))
+              )}
+            </View>
+
+            <View style={styles.sectionBlock}>
+              <Text style={styles.blockTitle}>
+                Quality Inspection History ({fpoRecord.qualityRecords.length})
+              </Text>
+              {fpoRecord.qualityRecords.length === 0 ? (
+                <Text style={styles.emptySmall}>No prior lab inspection records recorded yet.</Text>
+              ) : (
+                fpoRecord.qualityRecords.slice(0, 4).map((qr) => (
+                  <View key={qr.id} style={styles.miniRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.miniTitle}>
+                        {qr.ingredientName} · {qr.gradeResult}
+                      </Text>
+                      <Text style={styles.miniSub}>
+                        {qr.certificateNo} · Moisture {qr.moisturePct} · {qr.inspectionDate}
+                      </Text>
+                    </View>
+                    <StatusBadge
+                      label={qr.status}
+                      tone={qr.status === 'ACCEPTED' ? 'green' : qr.status === 'ISSUE' ? 'red' : 'amber'}
+                    />
+                  </View>
+                ))
+              )}
+            </View>
+
+            <View style={styles.sectionBlock}>
+              <Text style={styles.blockTitle}>
+                Delivery & Shipment Track Record ({fpoRecord.shipments.length})
+              </Text>
+              {fpoRecord.shipments.length === 0 ? (
+                <Text style={styles.emptySmall}>No prior shipments recorded in system.</Text>
+              ) : (
+                fpoRecord.shipments.slice(0, 4).map((shp) => (
+                  <View key={shp.id} style={styles.miniRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.miniTitle}>{shp.ingredientSummary}</Text>
+                      <Text style={styles.miniSub}>
+                        {shp.origin} → {shp.destination} · {shp.expectedDate}
+                      </Text>
+                    </View>
+                    <StatusBadge
+                      label={shp.status}
+                      tone={shp.status === 'DELIVERED' ? 'green' : 'blue'}
+                    />
+                  </View>
+                ))
+              )}
+            </View>
+          </ScrollView>
+
+          <View style={styles.modalActions}>
+            <View style={{ flex: 1 }}>
+              <Button
+                title="Request Quote"
+                variant="secondary"
+                compact
+                onPress={() => {
+                  onClose();
+                  onRequestQuote(ranking);
+                }}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button
+                title={ranking.verificationStatus === 'Verified' ? 'Issue PO' : 'PO Blocked'}
+                compact
+                disabled={
+                  !ranking.matchedIngredientId ||
+                  ranking.availableQuantity <= 0 ||
+                  ranking.verificationStatus !== 'Verified'
+                }
+                onPress={() => {
+                  onClose();
+                  onIssuePO(ranking);
+                }}
+              />
+            </View>
+          </View>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
+/* ============================================================================
+ * 2. Compare FPOs Side-by-Side Modal
+ * ============================================================================ */
+interface CompareFposModalProps {
+  visible: boolean;
+  items: FpoRankingResult[];
+  requirement: ProcurementRequirement | null;
+  onClose: () => void;
+  onIssuePO: (ranking: FpoRankingResult) => void;
+}
+
+export function CompareFposModal({
+  visible,
+  items,
+  requirement,
+  onClose,
+  onIssuePO,
+}: CompareFposModalProps) {
+  if (!visible || items.length === 0 || !requirement) return null;
+
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable style={styles.backdrop} onPress={onClose}>
+        <Pressable style={styles.sheetLarge} onPress={(e) => e.stopPropagation()}>
+          <View style={styles.modalHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.modalKicker}>SIDE-BY-SIDE COMPARISON</Text>
+              <Text style={styles.modalTitle}>
+                {requirement.rawMaterial} ({requirement.requiredQuantity} {requirement.unit})
+              </Text>
+            </View>
+            <Pressable onPress={onClose} style={styles.closeBtn}>
+              <Ionicons name="close" size={20} color={Colors.ink} />
+            </Pressable>
+          </View>
+
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <View style={styles.compareRow}>
+                {items.map((item) => (
+                  <View key={item.id} style={styles.compareCol}>
+                    <View style={styles.compareHead}>
+                      <Text style={styles.compareRank}>Rank #{item.rankPosition}</Text>
+                      <Text style={styles.compareName} numberOfLines={2}>
+                        {item.fpoName}
+                      </Text>
+                      <Text style={styles.compareLoc}>{item.fpoLocation}</Text>
+                      <View style={styles.compareScoreBox}>
+                        <Text style={styles.compareScore}>{item.breakdown.totalScore}/100</Text>
+                      </View>
+                    </View>
+
+                    {[
+                      ['Eligibility', item.eligibilityStatus.replace('_', ' ').toUpperCase()],
+                      ['Rate', `${formatINR(item.pricePerUnit)}/${item.unit}`],
+                      ['Available Stock', `${item.availableQuantity} ${item.unit}`],
+                      ['Est. Delivery', item.estimatedDeliveryLabel],
+                      ['Docs Status', item.docsVerified ? 'Verified' : item.verificationStatus],
+                      ['Quality (30%)', `${item.breakdown.qualityScore}/100`],
+                      ['Delivery (25%)', `${item.breakdown.deliveryScore}/100`],
+                      ['Price (25%)', `${item.breakdown.priceScore}/100`],
+                      ['Stock (20%)', `${item.breakdown.availabilityScore}/100`],
+                    ].map(([lbl, val]) => (
+                      <View key={lbl} style={styles.compareCell}>
+                        <Text style={styles.compareLbl}>{lbl}</Text>
+                        <Text style={styles.compareVal}>{val}</Text>
+                      </View>
+                    ))}
+
+                    <Button
+                      title={item.verificationStatus === 'Verified' ? 'Issue PO' : 'PO Blocked'}
+                      compact
+                      disabled={
+                        !item.matchedIngredientId ||
+                        item.availableQuantity <= 0 ||
+                        item.verificationStatus !== 'Verified'
+                      }
+                      onPress={() => {
+                        onClose();
+                        onIssuePO(item);
+                      }}
+                      style={{ marginTop: 10 }}
+                    />
+                  </View>
+                ))}
+              </View>
+            </ScrollView>
+          </ScrollView>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
+/* ============================================================================
+ * 3. Issue Single PO Modal
+ * ============================================================================ */
+interface IssuePoModalProps {
+  visible: boolean;
+  ranking: FpoRankingResult | null;
+  requirement: ProcurementRequirement | null;
+  submitting: boolean;
+  errorText: string | null;
+  onClose: () => void;
+  onSubmit: (params: { quantity: number; deliveryCharge: number; paymentTerms: string }) => void;
+}
+
+export function IssuePoModal({
+  visible,
+  ranking,
+  requirement,
+  submitting,
+  errorText,
+  onClose,
+  onSubmit,
+}: IssuePoModalProps) {
+  const [qtyStr, setQtyStr] = useState('');
+  const [freightStr, setFreightStr] = useState('2500');
+  const [terms, setTerms] = useState('50% advance · Balance within 15 days of accepted delivery');
+
+  useEffect(() => {
+    if (visible && ranking && requirement) {
+      const suggested = Math.min(requirement.requiredQuantity, ranking.availableQuantity);
+      setQtyStr(String(Math.max(1, suggested)));
+    }
+  }, [visible, ranking, requirement]);
+
+  if (!ranking || !requirement) return null;
+
+  const qty = Math.max(0, Math.round(Number(qtyStr) || 0));
+  const freight = Math.max(0, Math.round(Number(freightStr) || 0));
+  const subtotal = qty * ranking.pricePerUnit;
+  const total = subtotal + freight;
+  const exceedsStock = qty > ranking.availableQuantity;
+
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable style={styles.backdrop} onPress={onClose}>
+        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+          <View style={styles.modalHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.modalKicker}>CONFIRM PURCHASE ORDER</Text>
+              <Text style={styles.modalTitle}>{ranking.fpoName}</Text>
+              <Text style={styles.modalSub}>
+                {ranking.matchedIngredientName} ({ranking.matchedGrade}) · Lot {ranking.matchedLotId}
+              </Text>
+            </View>
+            <Pressable onPress={onClose} style={styles.closeBtn}>
+              <Ionicons name="close" size={20} color={Colors.ink} />
+            </Pressable>
+          </View>
+
+          {errorText ? (
+            <View style={styles.errBox}>
+              <Ionicons name="alert-circle" size={16} color={Colors.chiliRedDark} />
+              <Text style={styles.errText}>{errorText}</Text>
+            </View>
+          ) : null}
+
+          <View style={styles.formField}>
+            <Text style={styles.fieldLabel}>
+              Order Quantity ({requirement.unit}) · Max available: {ranking.availableQuantity}{' '}
+              {requirement.unit}
+            </Text>
+            <TextInput
+              value={qtyStr}
+              onChangeText={setQtyStr}
+              keyboardType="numeric"
+              style={styles.input}
+              placeholder={`Enter ${requirement.unit}`}
+            />
+            {exceedsStock && (
+              <Text style={styles.warnInline}>
+                Requested quantity exceeds FPO stock ({ranking.availableQuantity} {requirement.unit}). Reduce quantity or use Split PO.
+              </Text>
+            )}
+          </View>
+
+          <View style={styles.row2}>
+            <View style={[styles.formField, { flex: 1 }]}>
+              <Text style={styles.fieldLabel}>Unit Rate (₹/{requirement.unit})</Text>
+              <View style={styles.readonlyField}>
+                <Text style={styles.readonlyVal}>{formatINR(ranking.pricePerUnit)}</Text>
+              </View>
+            </View>
+            <View style={[styles.formField, { flex: 1 }]}>
+              <Text style={styles.fieldLabel}>Est. Freight (₹)</Text>
+              <TextInput
+                value={freightStr}
+                onChangeText={setFreightStr}
+                keyboardType="numeric"
+                style={styles.input}
+              />
+            </View>
+          </View>
+
+          <View style={styles.formField}>
+            <Text style={styles.fieldLabel}>Payment Terms</Text>
+            <TextInput value={terms} onChangeText={setTerms} style={styles.input} />
+          </View>
+
+          <View style={styles.summaryStrip}>
+            <View>
+              <Text style={styles.summaryLabel}>TOTAL PO VALUE</Text>
+              <Text style={styles.summaryNote}>Deliver to: {requirement.deliveryAddress}</Text>
+            </View>
+            <Text style={styles.summaryVal}>{formatINR(total)}</Text>
+          </View>
+
+          <Button
+            title={submitting ? 'Submitting PO...' : 'Confirm & Issue Purchase Order'}
+            loading={submitting}
+            disabled={submitting || qty <= 0 || exceedsStock}
+            fullWidth
+            onPress={() => onSubmit({ quantity: qty, deliveryCharge: freight, paymentTerms: terms })}
+          />
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
+/* ============================================================================
+ * 4. Request Quote (RFQ) Modal
+ * ============================================================================ */
+interface RequestQuoteModalProps {
+  visible: boolean;
+  ranking: FpoRankingResult | null;
+  requirement: ProcurementRequirement | null;
+  submitting: boolean;
+  errorText: string | null;
+  onClose: () => void;
+  onSubmit: (params: { packaging: string; note: string }) => void;
+}
+
+export function RequestQuoteModal({
+  visible,
+  ranking,
+  requirement,
+  submitting,
+  errorText,
+  onClose,
+  onSubmit,
+}: RequestQuoteModalProps) {
+  const [packaging, setPackaging] = useState('Ventilated food-grade crates / drums');
+  const [note, setNote] = useState('');
+
+  useEffect(() => {
+    if (visible && requirement) {
+      setNote(
+        `Requesting firm quotation for ${requirement.requiredQuantity} ${requirement.unit} ${requirement.rawMaterial} (${requirement.qualityGrade}) delivered by ${requirement.requiredDeliveryDate}.`
+      );
+    }
+  }, [visible, requirement]);
+
+  if (!ranking || !requirement) return null;
+
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable style={styles.backdrop} onPress={onClose}>
+        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+          <View style={styles.modalHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.modalKicker}>REQUEST QUOTATION (RFQ)</Text>
+              <Text style={styles.modalTitle}>{ranking.fpoName}</Text>
+              <Text style={styles.modalSub}>
+                {requirement.rawMaterial} · {requirement.requiredQuantity} {requirement.unit} · Target ≤{' '}
+                {formatINR(requirement.maxPricePerUnit)}/{requirement.unit}
+              </Text>
+            </View>
+            <Pressable onPress={onClose} style={styles.closeBtn}>
+              <Ionicons name="close" size={20} color={Colors.ink} />
+            </Pressable>
+          </View>
+
+          {errorText ? (
+            <View style={styles.errBox}>
+              <Ionicons name="alert-circle" size={16} color={Colors.chiliRedDark} />
+              <Text style={styles.errText}>{errorText}</Text>
+            </View>
+          ) : null}
+
+          <View style={styles.formField}>
+            <Text style={styles.fieldLabel}>Required Packaging</Text>
+            <TextInput value={packaging} onChangeText={setPackaging} style={styles.input} />
+          </View>
+
+          <View style={styles.formField}>
+            <Text style={styles.fieldLabel}>Specification & Freight Note to FPO</Text>
+            <TextInput
+              value={note}
+              onChangeText={setNote}
+              multiline
+              style={[styles.input, { height: 84, textAlignVertical: 'top', paddingTop: 10 }]}
+            />
+          </View>
+
+          <Button
+            title={submitting ? 'Sending RFQ...' : 'Send Quote Request to FPO'}
+            loading={submitting}
+            disabled={submitting}
+            fullWidth
+            onPress={() => onSubmit({ packaging, note })}
+          />
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
+/* ============================================================================
+ * 5. Split Procurement Across Multiple FPOs Modal
+ * ============================================================================ */
+interface SplitProcurementModalProps {
+  visible: boolean;
+  requirement: ProcurementRequirement | null;
+  rankings: FpoRankingResult[];
+  submitting: boolean;
+  errorText: string | null;
+  onClose: () => void;
+  onConfirmSplit: (plan: SplitAllocationPlan, paymentTerms: string) => void;
+}
+
+export function SplitProcurementModal({
+  visible,
+  requirement,
+  rankings,
+  submitting,
+  errorText,
+  onClose,
+  onConfirmSplit,
+}: SplitProcurementModalProps) {
+  const [allocMap, setAllocMap] = useState<Record<string, string>>({});
+  const [terms, setTerms] = useState('50% advance · Balance within 15 days');
+
+  const candidateRankings = useMemo(
+    () => rankings.filter((r) => r.matchedIngredientId && r.availableQuantity > 0),
+    [rankings]
+  );
+
+  useEffect(() => {
+    if (visible && requirement) {
+      const autoPlan = buildSplitAllocationPlan(requirement, candidateRankings);
+      const next: Record<string, string> = {};
+      for (const item of autoPlan.allocations) {
+        next[item.fpoId] = String(item.allocatedQuantity);
+      }
+      setAllocMap(next);
+    }
+  }, [visible, requirement, candidateRankings]);
+
+  if (!requirement) return null;
+
+  const allocations: SplitAllocationItem[] = candidateRankings
+    .map((r) => {
+      const qty = Math.max(0, Math.round(Number(allocMap[r.fpoId]) || 0));
+      return {
+        fpoId: r.fpoId,
+        fpoName: r.fpoName,
+        fpoLocation: r.fpoLocation,
+        ingredientId: r.matchedIngredientId!,
+        lotId: r.matchedLotId ?? 'LOT',
+        grade: r.matchedGrade ?? requirement.qualityGrade,
+        unit: requirement.unit,
+        allocatedQuantity: qty,
+        availableQuantity: r.availableQuantity,
+        pricePerUnit: r.pricePerUnit,
+        lineTotal: qty * r.pricePerUnit,
+        estimatedDeliveryLabel: r.estimatedDeliveryLabel,
+        score: r.breakdown.totalScore,
+        eligibilityStatus: r.eligibilityStatus,
+      };
+    })
+    .filter((a) => a.allocatedQuantity > 0);
+
+  const totalAllocated = allocations.reduce((s, a) => s + a.allocatedQuantity, 0);
+  const totalCost = allocations.reduce((s, a) => s + a.lineTotal, 0);
+  const hasStockViolation = allocations.some((a) => a.allocatedQuantity > a.availableQuantity);
+  const shortfall = Math.max(0, requirement.requiredQuantity - totalAllocated);
+
+  const currentPlan: SplitAllocationPlan = {
+    requestId: requirement.id,
+    rawMaterial: requirement.rawMaterial,
+    unit: requirement.unit,
+    targetQuantity: requirement.requiredQuantity,
+    allocatedQuantity: totalAllocated,
+    shortfallQuantity: shortfall,
+    isFullyCovered: totalAllocated >= requirement.requiredQuantity,
+    weightedAvgPrice: totalAllocated > 0 ? Math.round(totalCost / totalAllocated) : 0,
+    totalEstimatedCost: totalCost,
+    allocations,
+  };
+
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable style={styles.backdrop} onPress={onClose}>
+        <Pressable style={styles.sheetLarge} onPress={(e) => e.stopPropagation()}>
+          <View style={styles.modalHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.modalKicker}>MULTI-FPO SPLIT PROCUREMENT</Text>
+              <Text style={styles.modalTitle}>
+                Split {requirement.requiredQuantity} {requirement.unit} · {requirement.rawMaterial}
+              </Text>
+              <Text style={styles.modalSub}>
+                Combine stock across ranked FPOs atomically to fulfill full volume
+              </Text>
+            </View>
+            <Pressable onPress={onClose} style={styles.closeBtn}>
+              <Ionicons name="close" size={20} color={Colors.ink} />
+            </Pressable>
+          </View>
+
+          {errorText ? (
+            <View style={styles.errBox}>
+              <Ionicons name="alert-circle" size={16} color={Colors.chiliRedDark} />
+              <Text style={styles.errText}>{errorText}</Text>
+            </View>
+          ) : null}
+
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.modalScroll}>
+            {candidateRankings.map((r) => {
+              const qtyVal = Math.max(0, Math.round(Number(allocMap[r.fpoId]) || 0));
+              const overStock = qtyVal > r.availableQuantity;
+              return (
+                <View key={r.fpoId} style={styles.splitCard}>
+                  <View style={styles.splitTop}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.miniTitle}>
+                        #{r.rankPosition} {r.fpoName}
+                      </Text>
+                      <Text style={styles.miniSub}>
+                        Score {r.breakdown.totalScore}/100 · {formatINR(r.pricePerUnit)}/{requirement.unit} · Max {r.availableQuantity} {requirement.unit}
+                      </Text>
+                    </View>
+                    <StatusBadge
+                      label={r.eligibilityStatus.replace('_', ' ')}
+                      tone={
+                        r.eligibilityStatus === 'eligible'
+                          ? 'green'
+                          : r.eligibilityStatus === 'partially_eligible'
+                          ? 'amber'
+                          : 'red'
+                      }
+                    />
+                  </View>
+
+                  <View style={styles.splitInputRow}>
+                    <Text style={styles.fieldLabel}>Allocate ({requirement.unit}):</Text>
+                    <TextInput
+                      value={allocMap[r.fpoId] ?? '0'}
+                      onChangeText={(txt) =>
+                        setAllocMap((prev) => ({ ...prev, [r.fpoId]: txt.replace(/[^0-9]/g, '') }))
+                      }
+                      keyboardType="numeric"
+                      style={[styles.splitQtyInput, overStock && styles.inputError]}
+                    />
+                    <Text style={styles.splitSubtotal}>
+                      {formatINR(qtyVal * r.pricePerUnit)}
+                    </Text>
+                  </View>
+                  {overStock && (
+                    <Text style={styles.warnInline}>
+                      Exceeds available stock ({r.availableQuantity} {requirement.unit})
+                    </Text>
+                  )}
+                </View>
+              );
+            })}
+
+            <View style={styles.formField}>
+              <Text style={styles.fieldLabel}>Payment Terms</Text>
+              <TextInput value={terms} onChangeText={setTerms} style={styles.input} />
+            </View>
+          </ScrollView>
+
+          <View style={styles.summaryStrip}>
+            <View>
+              <Text style={styles.summaryLabel}>
+                ALLOCATED {totalAllocated} / {requirement.requiredQuantity} {requirement.unit}
+              </Text>
+              <Text style={styles.summaryNote}>
+                {shortfall > 0
+                  ? `Remaining shortfall: ${shortfall} ${requirement.unit}`
+                  : `100% covered across ${allocations.length} FPOs · Avg ${formatINR(currentPlan.weightedAvgPrice)}/${requirement.unit}`}
+              </Text>
+            </View>
+            <Text style={styles.summaryVal}>{formatINR(totalCost)}</Text>
+          </View>
+
+          <Button
+            title={
+              submitting
+                ? 'Creating Split POs...'
+                : `Issue ${allocations.length} Split Purchase Orders`
+            }
+            loading={submitting}
+            disabled={submitting || allocations.length === 0 || hasStockViolation}
+            fullWidth
+            onPress={() => onConfirmSplit(currentPlan, terms)}
+          />
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(23,62,41,0.48)',
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    backgroundColor: Colors.white,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    gap: 12,
+    maxHeight: '88%',
+  },
+  sheetLarge: {
+    backgroundColor: Colors.white,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    gap: 12,
+    maxHeight: '90%',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  modalKicker: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 10,
+    letterSpacing: 0.9,
+    color: Colors.primaryGreen,
+  },
+  modalTitle: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.ink, marginTop: 2 },
+  modalSub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted, marginTop: 2 },
+  closeBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: Colors.creamDark,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalScroll: { gap: 12, paddingBottom: 8 },
+  metaGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    backgroundColor: Colors.creamWarm,
+    borderRadius: Radii.md,
+    padding: 12,
+  },
+  metaCell: { width: '47%', gap: 3 },
+  metaLabel: { fontFamily: Fonts.sansBold, fontSize: 9, color: Colors.muted, letterSpacing: 0.6 },
+  metaVal: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.ink },
+  sectionBlock: {
+    backgroundColor: Colors.cream,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    borderRadius: Radii.md,
+    padding: 12,
+    gap: 8,
+  },
+  blockTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.darkGreen },
+  blockBody: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.ink, lineHeight: 18 },
+  emptySmall: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted },
+  miniRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingTop: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: Colors.line,
+  },
+  miniTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink },
+  miniSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted, marginTop: 1 },
+  miniPrice: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.primaryGreen },
+  modalActions: { flexDirection: 'row', gap: 10, paddingTop: 4 },
+  compareRow: { flexDirection: 'row', gap: 12, paddingBottom: 10 },
+  compareCol: {
+    width: 210,
+    backgroundColor: Colors.cream,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    borderRadius: Radii.lg,
+    padding: 12,
+    gap: 6,
+  },
+  compareHead: {
+    backgroundColor: Colors.darkGreen,
+    borderRadius: Radii.md,
+    padding: 10,
+    gap: 3,
+    marginBottom: 4,
+  },
+  compareRank: { fontFamily: Fonts.sansBold, fontSize: 10, color: Colors.goldLight },
+  compareName: { fontFamily: Fonts.sansBold, fontSize: 14, color: Colors.white },
+  compareLoc: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.mintText },
+  compareScoreBox: {
+    marginTop: 4,
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radii.sm,
+  },
+  compareScore: { fontFamily: Fonts.serif, fontSize: 15, color: Colors.goldLight },
+  compareCell: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 4,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.line,
+    gap: 6,
+  },
+  compareLbl: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  compareVal: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.ink, textAlign: 'right', flexShrink: 1 },
+  formField: { gap: 5 },
+  fieldLabel: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.ink },
+  input: {
+    height: 44,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    borderRadius: Radii.md,
+    paddingHorizontal: 12,
+    fontFamily: Fonts.sans,
+    fontSize: 13,
+    color: Colors.ink,
+    backgroundColor: Colors.white,
+  },
+  inputError: { borderColor: Colors.chiliRed },
+  readonlyField: {
+    height: 44,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    borderRadius: Radii.md,
+    paddingHorizontal: 12,
+    justifyContent: 'center',
+    backgroundColor: Colors.creamWarm,
+  },
+  readonlyVal: { fontFamily: Fonts.sansBold, fontSize: 14, color: Colors.darkGreen },
+  row2: { flexDirection: 'row', gap: 10 },
+  summaryStrip: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: Colors.paleGreen,
+    borderRadius: Radii.md,
+    padding: 12,
+    gap: 10,
+  },
+  summaryLabel: { fontFamily: Fonts.sansBold, fontSize: 10, color: Colors.primaryGreen, letterSpacing: 0.5 },
+  summaryNote: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.darkGreen, marginTop: 2, maxWidth: 220 },
+  summaryVal: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.darkGreen },
+  errBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: Colors.chiliRedSoft,
+    borderRadius: Radii.md,
+    padding: 10,
+  },
+  errText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Colors.chiliRedDark, flex: 1 },
+  warnInline: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Colors.chiliRedDark },
+  splitCard: {
+    backgroundColor: Colors.creamWarm,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    borderRadius: Radii.md,
+    padding: 12,
+    gap: 8,
+  },
+  splitTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
+  splitInputRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  splitQtyInput: {
+    width: 90,
+    height: 38,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    borderRadius: Radii.sm,
+    backgroundColor: Colors.white,
+    paddingHorizontal: 10,
+    fontFamily: Fonts.sansBold,
+    fontSize: 13,
+    color: Colors.ink,
+    textAlign: 'right',
+  },
+  splitSubtotal: {
+    flex: 1,
+    textAlign: 'right',
+    fontFamily: Fonts.sansBold,
+    fontSize: 14,
+    color: Colors.darkGreen,
+  },
+});

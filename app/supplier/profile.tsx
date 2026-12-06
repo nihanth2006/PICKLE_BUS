@@ -12,23 +12,62 @@ export default function SupplierProfileScreen() {
   const router = useRouter();
   const signOut = useAppStore((s) => s.signOut);
   const showToast = useAppStore((s) => s.showToast);
+  const supplierProfile = useAppStore((s) => s.supplierProfile);
+  const customerUser = useAppStore((s) => s.customerUser);
+  const setSupplierProfile = useAppStore((s) => s.setSupplierProfile);
 
-  const [orgName, setOrgName] = useState('GreenHarvest FPO');
-  const [contact, setContact] = useState('Suresh Naidu · +91 98480 22190');
+  const initialOrgName =
+    supplierProfile?.orgName || customerUser?.fullName || 'GreenHarvest FPO';
+  const initialContact = [
+    supplierProfile?.contactPerson || customerUser?.fullName || 'FPO Coordinator',
+    supplierProfile?.mobile || '+91 98480 22190',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const [orgName, setOrgName] = useState(initialOrgName);
+  const [contact, setContact] = useState(initialContact);
   const [editModal, setEditModal] = useState(false);
+
+  const avatarInitials =
+    orgName
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((w) => w[0]?.toUpperCase() ?? '')
+      .join('') || 'FP';
+
+  const verificationStatus = supplierProfile?.verificationStatus ?? 'Pending';
+  const isVerified = verificationStatus === 'Verified';
+  const locationText =
+    [supplierProfile?.city || supplierProfile?.district, supplierProfile?.state]
+      .filter(Boolean)
+      .join(', ') || 'Chittoor, Andhra Pradesh';
 
   return (
     <View style={styles.root}>
-      <TopBar title="Supplier Profile" showBack avatarText="GS" />
+      <TopBar title="Supplier Profile" showBack avatarText={avatarInitials} />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <View style={styles.avatar}>
-            <Text style={styles.avatarText}>GH</Text>
+            <Text style={styles.avatarText}>{avatarInitials}</Text>
           </View>
           <Text style={styles.name}>{orgName}</Text>
           <Text style={styles.sub}>{contact}</Text>
           <View style={{ marginTop: 8 }}>
-            <StatusBadge label="VERIFIED FPO SUPPLIER" tone="green" />
+            <StatusBadge
+              label={
+                isVerified
+                  ? 'VERIFIED FPO SUPPLIER'
+                  : `VERIFICATION: ${verificationStatus.toUpperCase()}`
+              }
+              tone={
+                isVerified
+                  ? 'green'
+                  : verificationStatus === 'Rejected'
+                  ? 'red'
+                  : 'amber'
+              }
+            />
           </View>
         </View>
 
@@ -40,11 +79,11 @@ export default function SupplierProfileScreen() {
             </Pressable>
           </View>
           {[
-            ['Registration No.', 'FPO-AP-0241'],
-            ['GSTIN', '37AABCG2190M1Z4'],
-            ['Cluster location', 'Chittoor, Andhra Pradesh'],
-            ['Primary crops', 'Totapuri Mango, Guntur Chilli, Lemon'],
-            ['Member farmers', '312 active growers'],
+            ['Organization Type', supplierProfile?.supplierType || 'Farmer Producer Organization'],
+            ['Registration / FSSAI', supplierProfile?.fssaiOrRegNo || 'Pending'],
+            ['Cluster location', locationText],
+            ['Serviceable hubs', supplierProfile?.serviceableLocations?.join(', ') || locationText],
+            ['Lead time', `${supplierProfile?.estimatedLeadDays ?? 3} working days`],
           ].map(([k, v], idx, arr) => (
             <View key={k} style={[styles.row, idx === arr.length - 1 && styles.rowLast]}>
               <Text style={styles.lbl}>{k}</Text>
@@ -61,9 +100,16 @@ export default function SupplierProfileScreen() {
             'Bank Settlement & Cancelled Cheque',
           ].map((doc) => (
             <View key={doc} style={styles.docRow}>
-              <Ionicons name="checkmark-circle" size={18} color={Colors.primaryGreen} />
+              <Ionicons
+                name={isVerified ? 'checkmark-circle' : 'time-outline'}
+                size={18}
+                color={isVerified ? Colors.primaryGreen : Colors.turmericText}
+              />
               <Text style={styles.docText}>{doc}</Text>
-              <StatusBadge label="VERIFIED" tone="green" />
+              <StatusBadge
+                label={isVerified ? 'VERIFIED' : verificationStatus.toUpperCase()}
+                tone={isVerified ? 'green' : 'amber'}
+              />
             </View>
           ))}
         </View>
@@ -74,7 +120,7 @@ export default function SupplierProfileScreen() {
           fullWidth
           onPress={() => {
             signOut();
-            router.replace('/onboarding/role-select');
+            router.replace('/auth/login');
           }}
           style={{ marginTop: 14 }}
         />
@@ -90,6 +136,12 @@ export default function SupplierProfileScreen() {
               title="Save changes"
               fullWidth
               onPress={() => {
+                if (supplierProfile) {
+                  setSupplierProfile({
+                    ...supplierProfile,
+                    orgName: orgName.trim() || supplierProfile.orgName,
+                  });
+                }
                 setEditModal(false);
                 showToast('FPO profile details updated');
               }}

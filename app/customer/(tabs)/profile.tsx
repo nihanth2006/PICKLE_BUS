@@ -30,6 +30,7 @@ export default function CustomerProfileScreen() {
     { icon: 'location-outline', title: 'Addresses', sub: selectedAddress, route: '/customer/addresses' },
     { icon: 'heart-outline', title: 'Wishlist', sub: `${wishlistCount} saved products`, route: '/customer/wishlist' },
     { icon: 'return-up-back-outline', title: 'Returns & refunds', sub: 'Eligibility & request status', route: '/customer/returns' },
+    { icon: 'restaurant-outline', title: 'Taste Complaint Detective', sub: 'Calibrated sensory feedback & reports', route: '/customer/taste-feedback' },
     { icon: 'warning-outline', title: 'Complaints', sub: 'Report quality or packaging issue', route: '/customer/complaints' },
     { icon: 'help-buoy-outline', title: 'Customer support', sub: 'FAQs & active tickets', route: '/customer/support' },
     { icon: 'settings-outline', title: 'Settings', sub: 'Language, privacy and demo controls', route: '/customer/settings' },

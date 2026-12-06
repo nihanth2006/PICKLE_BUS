@@ -21,6 +21,7 @@ import {
   INITIAL_SUPPLIER_INGREDIENTS,
   INITIAL_SUPPLIER_ORDERS,
   INITIAL_TASTE_PROFILE,
+  INITIAL_TASTE_FEEDBACK,
   IMAGES,
 } from '@/data/mock/pickleData';
 import { ComboOffer, createComboCartItem } from '@/data/mock/comboOffers';
@@ -32,6 +33,10 @@ import {
 import { manufacturerSupabaseRepository } from '@/data/repositories/manufacturerSupabaseRepository';
 import { parseTasteProfile } from '@/services/tasteMatcher';
 import {
+  evaluateFposForRequirement,
+  matchListingToOpenRequests,
+} from '@/services/fpoRankingEngine';
+import {
   AppNotification,
   AuditLogEntry,
   CartItem,
@@ -42,34 +47,50 @@ import {
   CustomerOrder,
   CustomerProduct,
   FinishedGoodSku,
+  FpoMarketplaceQuote,
+  FpoProductListing,
+  FpoRankingResult,
+  FpoRequestRecipient,
   InvoiceRecord,
   LanguageCode,
   ManufacturerAuditLog,
   ManufacturerBankDetails,
   ManufacturerComplaint,
   ManufacturerDocument,
+  ManufacturerListingMatch,
   ManufacturerProduct,
   ManufacturerProfile,
+  ProcurementNotification,
+  ProcurementRequirement,
   ProductionBatch,
   QualityRecord,
   QuotationRequest,
+  RegisteredFpoRecord,
   ReturnRequest,
   Role,
   ShipmentTracking,
+  SplitAllocationPlan,
   SupplierComparisonItem,
   SupplierIngredient,
   SupplierOrder,
+  SupplierProfile,
   TasteProfile,
   DeliveryAddress,
+  TasteFeedbackSubmission,
+  InvestigationStatus,
+  TasteComplaintCategory,
 } from '@/types';
 
 interface AppState {
   _hasHydrated: boolean;
   role: Role;
+  authorizedRoles: Role[];
   language: LanguageCode;
   hasCompletedOnboarding: boolean;
   isAuthenticated: boolean;
   customerUser: CustomerAuthUser | null;
+  supplierProfile: SupplierProfile | null;
+  passwordRecoveryActive: boolean;
   toastMessage: string | null;
 
   // Customer
@@ -80,6 +101,7 @@ interface AppState {
   customerOrders: CustomerOrder[];
   returns: ReturnRequest[];
   customerComplaints: ComplaintRecord[];
+  tasteFeedbacks: TasteFeedbackSubmission[];
   tasteProfile: TasteProfile;
   selectedAddress: string;
   addresses: DeliveryAddress[];
@@ -97,6 +119,12 @@ interface AppState {
   batches: ProductionBatch[];
   finishedGoods: FinishedGoodSku[];
   supplierComparisons: SupplierComparisonItem[];
+  procurementRequests: ProcurementRequirement[];
+  registeredFpos: RegisteredFpoRecord[];
+  fpoRankingsByRequest: Record<string, FpoRankingResult[]>;
+  fpoDataError: string | null;
+  fpoMigrationPending: boolean;
+  fpoLoading: boolean;
   manufacturerComplaints: ManufacturerComplaint[];
   auditLogs: AuditLogEntry[];
   manufacturerProfile: ManufacturerProfile | null;
@@ -104,6 +132,17 @@ interface AppState {
   manufacturerDocuments: ManufacturerDocument[];
   manufacturerProducts: ManufacturerProduct[];
   manufacturerOnboardingAuditLogs: ManufacturerAuditLog[];
+
+  // Two-Way Marketplace
+  myFpoListings: FpoProductListing[];
+  marketplaceListings: FpoProductListing[];
+  incomingRequests: FpoRequestRecipient[];
+  listingMatches: ManufacturerListingMatch[];
+  fpoQuotes: FpoMarketplaceQuote[];
+  procurementNotifications: ProcurementNotification[];
+  marketplaceLoading: boolean;
+  marketplaceDataError: string | null;
+  marketplaceMigrationPending: boolean;
 
   // Shared
   notifications: AppNotification[];
@@ -119,7 +158,10 @@ interface AppState {
   signIn: (role: Role) => void;
   signOut: () => void;
   setCustomerUser: (user: CustomerAuthUser | null) => void;
+  setAuthorizedRoles: (roles: Role[]) => void;
+  setSupplierProfile: (profile: SupplierProfile | null) => void;
   setManufacturerProfile: (profile: ManufacturerProfile | null) => void;
+  setPasswordRecoveryActive: (active: boolean) => void;
   hydrateCustomerFromSupabase: () => Promise<void>;
   hydrateManufacturerFromSupabase: () => Promise<void>;
   hydrateB2BFromSupabase: () => Promise<void>;
@@ -156,6 +198,9 @@ interface AppState {
   advanceCustomerOrderStep: (orderId: string) => void;
   submitReturnRequest: (req: Omit<ReturnRequest, 'id' | 'status' | 'createdAt'>) => ReturnRequest;
   submitCustomerComplaint: (c: Omit<ComplaintRecord, 'id' | 'status' | 'createdAt'>) => ComplaintRecord;
+  submitTasteFeedback: (feedback: Omit<TasteFeedbackSubmission, 'id' | 'createdAt' | 'investigationStatus' | 'categories'> & { categories?: TasteFeedbackSubmission['categories'] }) => TasteFeedbackSubmission;
+  updateTasteInvestigationStatus: (id: string, status: InvestigationStatus, assignedOwner?: string, findings?: string, possibleCauses?: string[], correctiveActions?: string[]) => void;
+  addTasteInternalNote: (id: string, author: string, note: string) => void;
 
   // Supplier actions
   addSupplierIngredient: (item: Omit<SupplierIngredient, 'id' | 'lastUpdated' | 'reservedKg'>) => SupplierIngredient;
@@ -175,6 +220,76 @@ interface AppState {
   updateBatchStatus: (batchId: string, status: ProductionBatch['status'], reviewNote?: string) => void;
   createManufacturerPO: (supplierName: string, ingredientName: string, qtyKg: number, pricePerKg: number) => SupplierOrder;
   updateComplaintSeverity: (id: string, severity: ManufacturerComplaint['severity'], category?: string) => void;
+  loadRegisteredFpos: () => Promise<RegisteredFpoRecord[]>;
+  evaluateAndSaveProcurementRequest: (
+    req: Omit<ProcurementRequirement, 'status'> & { status?: ProcurementRequirement['status'] }
+  ) => Promise<{ ok: boolean; results: FpoRankingResult[]; dispatchedCount?: number; error?: string }>;
+  removeProcurementRequest: (requestId: string) => Promise<{ ok: boolean; error?: string }>;
+  requestFpoQuoteAction: (params: {
+    request: ProcurementRequirement;
+    ranking: FpoRankingResult;
+    packaging: string;
+    note: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  issueFpoPurchaseOrderAction: (params: {
+    request: ProcurementRequirement;
+    ranking: FpoRankingResult;
+    quantity: number;
+    deliveryCharge?: number;
+    paymentTerms?: string;
+  }) => Promise<{ ok: boolean; order?: SupplierOrder; error?: string }>;
+  issueSplitFpoPurchaseOrdersAction: (params: {
+    request: ProcurementRequirement;
+    plan: SplitAllocationPlan;
+    paymentTerms?: string;
+  }) => Promise<{ ok: boolean; orders?: SupplierOrder[]; error?: string }>;
+
+  // Two-Way Marketplace actions
+  loadMarketplaceData: () => Promise<void>;
+  publishFpoListingAction: (
+    listing: Omit<
+      FpoProductListing,
+      'id' | 'fpoId' | 'fpoName' | 'reservedQuantity' | 'status' | 'createdAt' | 'updatedAt'
+    > & { id?: string; fallbackImage?: string }
+  ) => Promise<{ ok: boolean; listing?: FpoProductListing; notifiedCount: number; error?: string }>;
+  respondToIncomingRequestAction: (params: {
+    recipientId: string;
+    action: 'QUOTE' | 'ACCEPT' | 'DECLINE' | 'DRAFT';
+    quotedPrice?: number;
+    deliveryCharge?: number;
+    paymentTerms?: string;
+    note?: string;
+  }) => Promise<{ ok: boolean; quote?: FpoMarketplaceQuote; error?: string }>;
+  respondToListingQuoteAction: (params: {
+    quoteId: string;
+    action: 'QUOTE' | 'ACCEPT' | 'DECLINE';
+    quotedPrice?: number;
+    deliveryCharge?: number;
+    paymentTerms?: string;
+    note?: string;
+  }) => Promise<{ ok: boolean; quote?: FpoMarketplaceQuote; error?: string }>;
+  requestSupplyFromListingAction: (params: {
+    listing: FpoProductListing;
+    quantity: number;
+    targetPrice: number;
+    deliveryBy: string;
+    paymentTerms?: string;
+    notes?: string;
+    requestId?: string;
+  }) => Promise<{ ok: boolean; quote?: FpoMarketplaceQuote; error?: string }>;
+  createPoFromListingAction: (params: {
+    listing: FpoProductListing;
+    quantity: number;
+    deliveryBy: string;
+    deliveryAddress: string;
+    deliveryCharge?: number;
+    paymentTerms?: string;
+    requestId?: string;
+  }) => Promise<{ ok: boolean; order?: SupplierOrder; error?: string }>;
+  advanceMarketplacePoStatusAction: (
+    orderId: string,
+    nextStatus: 'CONFIRMED' | 'PREPARING' | 'DISPATCHED' | 'COMPLETED'
+  ) => Promise<void>;
 
   // Shared actions
   setActiveConversation: (id: string) => void;
@@ -189,10 +304,13 @@ export const useAppStore = create<AppState>()(
     (set, get) => ({
       _hasHydrated: false,
       role: 'customer',
+      authorizedRoles: [],
       language: 'en',
       hasCompletedOnboarding: false,
       isAuthenticated: false,
       customerUser: null,
+      supplierProfile: null,
+      passwordRecoveryActive: false,
       toastMessage: null,
 
       categories: [],
@@ -221,6 +339,7 @@ export const useAppStore = create<AppState>()(
       customerOrders: INITIAL_CUSTOMER_ORDERS,
       returns: INITIAL_RETURNS,
       customerComplaints: INITIAL_CUSTOMER_COMPLAINTS,
+      tasteFeedbacks: INITIAL_TASTE_FEEDBACK,
       tasteProfile: INITIAL_TASTE_PROFILE,
       selectedAddress: 'Road No. 12, Banjara Hills, Hyderabad 500034',
       addresses: [
@@ -240,6 +359,12 @@ export const useAppStore = create<AppState>()(
       batches: INITIAL_BATCHES,
       finishedGoods: INITIAL_FINISHED_GOODS,
       supplierComparisons: INITIAL_SUPPLIER_COMPARISON,
+      procurementRequests: [],
+      registeredFpos: [],
+      fpoRankingsByRequest: {},
+      fpoDataError: null,
+      fpoMigrationPending: false,
+      fpoLoading: false,
       manufacturerComplaints: INITIAL_MANUFACTURER_COMPLAINTS,
       auditLogs: INITIAL_AUDIT_LOGS,
       manufacturerProfile: null,
@@ -247,6 +372,16 @@ export const useAppStore = create<AppState>()(
       manufacturerDocuments: [],
       manufacturerProducts: [],
       manufacturerOnboardingAuditLogs: [],
+
+      myFpoListings: [],
+      marketplaceListings: [],
+      incomingRequests: [],
+      listingMatches: [],
+      fpoQuotes: [],
+      procurementNotifications: [],
+      marketplaceLoading: false,
+      marketplaceDataError: null,
+      marketplaceMigrationPending: false,
 
       notifications: INITIAL_NOTIFICATIONS,
       conversations: INITIAL_CONVERSATIONS,
@@ -265,16 +400,35 @@ export const useAppStore = create<AppState>()(
         set({
           isAuthenticated: false,
           customerUser: null,
+          authorizedRoles: [],
+          supplierProfile: null,
           tasteProfile: INITIAL_TASTE_PROFILE,
           manufacturerProfile: null,
           manufacturerBankDetails: null,
           manufacturerDocuments: [],
           manufacturerProducts: [],
           manufacturerOnboardingAuditLogs: [],
+          procurementRequests: [],
+          registeredFpos: [],
+          fpoRankingsByRequest: {},
+          fpoDataError: null,
+          fpoMigrationPending: false,
+          myFpoListings: [],
+          marketplaceListings: [],
+          incomingRequests: [],
+          listingMatches: [],
+          fpoQuotes: [],
+          procurementNotifications: [],
+          marketplaceLoading: false,
+          marketplaceDataError: null,
+          marketplaceMigrationPending: false,
         });
       },
       setCustomerUser: (customerUser) => set({ customerUser }),
+      setAuthorizedRoles: (authorizedRoles) => set({ authorizedRoles }),
+      setSupplierProfile: (supplierProfile) => set({ supplierProfile }),
       setManufacturerProfile: (manufacturerProfile) => set({ manufacturerProfile }),
+      setPasswordRecoveryActive: (passwordRecoveryActive) => set({ passwordRecoveryActive }),
       hydrateManufacturerFromSupabase: async () => {
         if (!manufacturerSupabaseRepository.isConfigured()) return;
         const detail = await manufacturerSupabaseRepository.fetchOwnOnboardingState();
@@ -300,6 +454,8 @@ export const useAppStore = create<AppState>()(
         }
         if (payload.user) {
           updates.customerUser = payload.user;
+          updates.authorizedRoles = payload.authorizedRoles ?? payload.user.authorizedRoles ?? ['customer'];
+          updates.supplierProfile = payload.supplierProfile ?? null;
           updates.isAuthenticated = true;
           updates.tasteProfile = payload.tasteProfile ?? INITIAL_TASTE_PROFILE;
           if (payload.addresses) {
@@ -320,7 +476,8 @@ export const useAppStore = create<AppState>()(
             set(updates);
           }
 
-          if (payload.user.role === 'manufacturer' || payload.user.isAdmin) {
+          const rolesList = payload.authorizedRoles ?? payload.user.authorizedRoles ?? [];
+          if (rolesList.includes('manufacturer') || payload.user.role === 'manufacturer' || payload.user.isAdmin) {
             await get().hydrateManufacturerFromSupabase();
           }
 
@@ -328,8 +485,11 @@ export const useAppStore = create<AppState>()(
           const canAccessB2B =
             Boolean(payload.user.isAdmin) ||
             payload.user.role === 'admin' ||
+            rolesList.includes('verification_admin') ||
+            rolesList.includes('supplier') ||
             payload.user.role === 'supplier' ||
-            (payload.user.role === 'manufacturer' && currentMfgStatus === 'Approved');
+            ((rolesList.includes('manufacturer') || payload.user.role === 'manufacturer') &&
+              currentMfgStatus === 'Approved');
 
           if (canAccessB2B) {
             await get().hydrateB2BFromSupabase();
@@ -389,9 +549,11 @@ export const useAppStore = create<AppState>()(
         if (payload.conversations) updates.conversations = payload.conversations;
         if (payload.chatMessages) updates.chatMessages = payload.chatMessages;
         if (payload.notifications) updates.notifications = payload.notifications;
+        if (payload.procurementRequests) updates.procurementRequests = payload.procurementRequests;
         if (Object.keys(updates).length > 0) {
           set(updates);
         }
+        await get().loadMarketplaceData();
       },
       showToast: (toastMessage) => set({ toastMessage }),
       clearToast: () => set({ toastMessage: null }),
@@ -718,6 +880,109 @@ export const useAppStore = create<AppState>()(
         return entry;
       },
 
+      submitTasteFeedback: (feedbackData) => {
+        const autoCategories: { category: TasteComplaintCategory; subcategory: string; confidence: number }[] = [];
+
+        if (feedbackData.spiceFeedback !== 'Just right') {
+          autoCategories.push({ category: 'Spice Level', subcategory: feedbackData.spiceFeedback, confidence: 0.95 });
+        }
+        if (feedbackData.sournessFeedback !== 'Just right') {
+          autoCategories.push({ category: 'Sourness', subcategory: feedbackData.sournessFeedback, confidence: 0.95 });
+        }
+        if (feedbackData.saltinessFeedback !== 'Just right') {
+          autoCategories.push({ category: 'Saltiness', subcategory: feedbackData.saltinessFeedback, confidence: 0.95 });
+        }
+        if (feedbackData.oilFeedback !== 'Just right') {
+          autoCategories.push({ category: 'Oil Level', subcategory: feedbackData.oilFeedback, confidence: 0.92 });
+        }
+        if (feedbackData.sweetnessFeedback !== 'Balanced') {
+          autoCategories.push({ category: 'Sweetness', subcategory: feedbackData.sweetnessFeedback, confidence: 0.90 });
+        }
+
+        (feedbackData.additionalIssues ?? []).forEach((issue) => {
+          let cat: TasteComplaintCategory = 'Other Taste Issues';
+          if (issue === 'Bitter taste') cat = 'Bitterness';
+          else if (issue === 'Unusual smell' || issue === 'Unusual taste') cat = 'Aroma and Smell';
+          else if (issue === 'Unpleasant mango texture' || issue === 'Hard mango pieces') cat = 'Texture';
+          else if (issue === 'Too much chilli flavour') cat = 'Spice Level';
+          else if (issue === 'Too much salt flavour') cat = 'Saltiness';
+
+          if (!autoCategories.some((c) => c.category === cat && c.subcategory === issue)) {
+            autoCategories.push({ category: cat, subcategory: issue, confidence: 0.90 });
+          }
+        });
+
+        // Optional intelligent text analysis on writtenComment
+        const comment = (feedbackData.writtenComment ?? '').toLowerCase();
+        if (comment) {
+          if ((comment.includes('smell') || comment.includes('aroma') || comment.includes('odour')) && !autoCategories.some((c) => c.category === 'Aroma and Smell')) {
+            autoCategories.push({ category: 'Aroma and Smell', subcategory: 'Comment analysis: Aroma / Smell concern', confidence: 0.85 });
+          }
+          if ((comment.includes('bitter') || comment.includes('kauda')) && !autoCategories.some((c) => c.category === 'Bitterness')) {
+            autoCategories.push({ category: 'Bitterness', subcategory: 'Comment analysis: Bitterness reported', confidence: 0.88 });
+          }
+          if ((comment.includes('hard') || comment.includes('tough') || comment.includes('mushy') || comment.includes('texture')) && !autoCategories.some((c) => c.category === 'Texture')) {
+            autoCategories.push({ category: 'Texture', subcategory: 'Comment analysis: Texture concern', confidence: 0.86 });
+          }
+        }
+
+        if (autoCategories.length === 0 && feedbackData.overallRating <= 3) {
+          autoCategories.push({ category: 'Other Taste Issues', subcategory: 'General taste dissatisfaction', confidence: 0.80 });
+        }
+
+        const newSubmission: TasteFeedbackSubmission = {
+          ...feedbackData,
+          id: `tf-${Date.now()}`,
+          categories: feedbackData.categories && feedbackData.categories.length > 0 ? feedbackData.categories : autoCategories,
+          investigationStatus: 'New',
+          internalNotes: [],
+          createdAt: new Date().toISOString().replace('T', ' ').slice(0, 16),
+        };
+
+        set({
+          tasteFeedbacks: [newSubmission, ...get().tasteFeedbacks],
+          toastMessage: 'Taste feedback submitted and automatically classified for manufacturer review!',
+        });
+        return newSubmission;
+      },
+
+      updateTasteInvestigationStatus: (id, status, assignedOwner, findings, possibleCauses, correctiveActions) => {
+        set({
+          tasteFeedbacks: get().tasteFeedbacks.map((tf) => {
+            if (tf.id !== id) return tf;
+            return {
+              ...tf,
+              investigationStatus: status,
+              assignedOwner: assignedOwner ?? tf.assignedOwner,
+              findings: findings ?? tf.findings,
+              possibleCauses: possibleCauses ?? tf.possibleCauses,
+              correctiveActions: correctiveActions ?? tf.correctiveActions,
+              completedAt: status === 'Investigation Completed' || status === 'Closed' ? new Date().toISOString().replace('T', ' ').slice(0, 16) : tf.completedAt,
+            };
+          }),
+          toastMessage: 'Taste complaint investigation updated',
+        });
+      },
+
+      addTasteInternalNote: (id, author, note) => {
+        set({
+          tasteFeedbacks: get().tasteFeedbacks.map((tf) => {
+            if (tf.id !== id) return tf;
+            const newNote = {
+              id: `tn-${Date.now()}`,
+              author,
+              note,
+              createdAt: new Date().toISOString().replace('T', ' ').slice(0, 16),
+            };
+            return {
+              ...tf,
+              internalNotes: [...(tf.internalNotes ?? []), newNote],
+            };
+          }),
+          toastMessage: 'Internal QA note recorded',
+        });
+      },
+
       addSupplierIngredient: (item) => {
         const newItem: SupplierIngredient = {
           ...item,
@@ -839,7 +1104,10 @@ export const useAppStore = create<AppState>()(
             : get().supplierIngredients,
           toastMessage: `Order ${orderId} confirmed & stock reserved`,
         });
-        if (updatedOrder) b2bSupabaseRepository.upsertSupplierOrder(updatedOrder).catch(() => {});
+        if (updatedOrder) {
+          b2bSupabaseRepository.upsertSupplierOrder(updatedOrder).catch(() => {});
+          b2bSupabaseRepository.updateMarketplacePoStatus(orderId, 'CONFIRMED').catch(() => {});
+        }
         if (updatedIng) b2bSupabaseRepository.upsertIngredient(updatedIng).catch(() => {});
       },
 
@@ -883,7 +1151,10 @@ export const useAppStore = create<AppState>()(
           shipments: [shp, ...get().shipments],
           toastMessage: `Dispatch ${shp.id} recorded`,
         });
-        if (updatedOrder) b2bSupabaseRepository.upsertSupplierOrder(updatedOrder).catch(() => {});
+        if (updatedOrder) {
+          b2bSupabaseRepository.upsertSupplierOrder(updatedOrder).catch(() => {});
+          b2bSupabaseRepository.updateMarketplacePoStatus(orderId, 'DISPATCHED').catch(() => {});
+        }
         b2bSupabaseRepository.upsertShipment(shp).catch(() => {});
         return shp;
       },
@@ -1077,6 +1348,500 @@ export const useAppStore = create<AppState>()(
         b2bSupabaseRepository.updateComplaintSeverity(id, severity, category).catch(() => {});
       },
 
+      loadRegisteredFpos: async () => {
+        set({ fpoLoading: true, fpoDataError: null });
+        const res = await b2bSupabaseRepository.fetchRegisteredFposForProcurement();
+        set({
+          registeredFpos: res.fpos,
+          fpoDataError: res.error ?? null,
+          fpoMigrationPending: Boolean(res.migrationPending),
+          fpoLoading: false,
+        });
+        // Re-evaluate existing procurement requests with fresh Supabase FPO data
+        const reqs = get().procurementRequests;
+        if (reqs.length > 0 && res.fpos.length > 0) {
+          const nextMap: Record<string, FpoRankingResult[]> = { ...get().fpoRankingsByRequest };
+          for (const req of reqs) {
+            nextMap[req.id] = evaluateFposForRequirement(req, res.fpos);
+          }
+          set({ fpoRankingsByRequest: nextMap });
+        }
+        return res.fpos;
+      },
+
+      evaluateAndSaveProcurementRequest: async (input) => {
+        set({ fpoLoading: true, fpoDataError: null });
+        let fpos = get().registeredFpos;
+        if (fpos.length === 0) {
+          const fetched = await b2bSupabaseRepository.fetchRegisteredFposForProcurement();
+          fpos = fetched.fpos;
+          set({
+            registeredFpos: fpos,
+            fpoDataError: fetched.error ?? null,
+            fpoMigrationPending: Boolean(fetched.migrationPending),
+          });
+        } else {
+          // Refresh live stock/quotes from Supabase before evaluating
+          const refreshed = await b2bSupabaseRepository.fetchRegisteredFposForProcurement();
+          if (!refreshed.error) {
+            fpos = refreshed.fpos;
+            set({
+              registeredFpos: fpos,
+              fpoMigrationPending: Boolean(refreshed.migrationPending),
+            });
+          }
+        }
+
+        const prevReqs = get().procurementRequests;
+        const prevRankings = get().fpoRankingsByRequest;
+        const manufacturerName =
+          get().manufacturerProfile?.companyName ||
+          get().customerUser?.fullName ||
+          'Manufacturer';
+
+        const req: ProcurementRequirement = {
+          ...input,
+          manufacturerId: input.manufacturerId ?? get().customerUser?.id,
+          status: input.status ?? 'EVALUATED',
+        };
+
+        const results = evaluateFposForRequirement(req, fpos);
+        const existingReqs = prevReqs;
+        const exists = existingReqs.some((r) => r.id === req.id);
+        const nextReqs = exists
+          ? existingReqs.map((r) => (r.id === req.id ? req : r))
+          : [req, ...existingReqs];
+
+        set({
+          procurementRequests: nextReqs,
+          fpoRankingsByRequest: {
+            ...prevRankings,
+            [req.id]: results,
+          },
+          fpoLoading: false,
+        });
+
+        const saveReq = await b2bSupabaseRepository.saveProcurementRequest(req, manufacturerName);
+        if (!saveReq.ok) {
+          set({
+            procurementRequests: prevReqs,
+            fpoRankingsByRequest: prevRankings,
+            fpoDataError: saveReq.error ?? 'Unable to save procurement request',
+          });
+          return {
+            ok: false,
+            results,
+            error: saveReq.error,
+          };
+        }
+
+        const saveRanks = await b2bSupabaseRepository.saveFpoRankingResults(req.id, results);
+        if (!saveRanks.ok) {
+          return {
+            ok: false,
+            results,
+            error: saveRanks.error,
+          };
+        }
+
+        const dispatchRes = await b2bSupabaseRepository.dispatchProcurementRequestToFpos(
+          req.id,
+          results
+        );
+        if (dispatchRes.migrationPending) {
+          set({ marketplaceMigrationPending: true });
+        }
+        if (dispatchRes.error) {
+          return {
+            ok: false,
+            results,
+            dispatchedCount: 0,
+            error: `Saved request, but failed to notify matching FPOs: ${dispatchRes.error}`,
+          };
+        }
+        const dispatchedCount = dispatchRes.dispatchedCount;
+
+        set({
+          toastMessage:
+            dispatchedCount > 0
+              ? `Evaluated ${results.length} FPOs · Dispatched to ${dispatchedCount} matching FPO${dispatchedCount === 1 ? '' : 's'}`
+              : `Evaluated ${results.length} registered FPOs for ${req.rawMaterial}`,
+        });
+        return { ok: true, results, dispatchedCount };
+      },
+
+      removeProcurementRequest: async (requestId) => {
+        const res = await b2bSupabaseRepository.deleteProcurementRequest(requestId);
+        const nextMap = { ...get().fpoRankingsByRequest };
+        delete nextMap[requestId];
+        set({
+          procurementRequests: get().procurementRequests.filter((r) => r.id !== requestId),
+          fpoRankingsByRequest: nextMap,
+          toastMessage: res.ok ? 'Procurement request removed' : res.error ?? 'Removed locally',
+        });
+        return res;
+      },
+
+      requestFpoQuoteAction: async ({ request, ranking, packaging, note }) => {
+        const manufacturerName =
+          get().manufacturerProfile?.companyName ||
+          get().customerUser?.fullName ||
+          'Manufacturer';
+        const res = await b2bSupabaseRepository.requestFpoQuote({
+          request,
+          ranking,
+          manufacturerName,
+          packaging,
+          note,
+        });
+        if (res.error || !res.quotation) {
+          return { ok: false, error: res.error ?? 'Failed to send quote request' };
+        }
+        set({
+          quotations: [res.quotation, ...get().quotations],
+          procurementRequests: get().procurementRequests.map((r) =>
+            r.id === request.id ? { ...r, status: 'QUOTED' } : r
+          ),
+          toastMessage: `RFQ ${res.quotation.id} sent to ${ranking.fpoName}`,
+        });
+        return { ok: true };
+      },
+
+      issueFpoPurchaseOrderAction: async ({
+        request,
+        ranking,
+        quantity,
+        deliveryCharge,
+        paymentTerms,
+      }) => {
+        if (ranking.verificationStatus !== 'Verified') {
+          return {
+            ok: false,
+            error:
+              'Direct POs are blocked until FPO verification is approved. Use Request Quote to negotiate first.',
+          };
+        }
+
+        const res = await b2bSupabaseRepository.issueFpoPurchaseOrder({
+          request,
+          ranking,
+          quantity,
+          deliveryCharge,
+          paymentTerms,
+        });
+        if (res.error || !res.order) {
+          return { ok: false, error: res.error ?? 'Unable to issue purchase order' };
+        }
+
+        const createdOrder = res.order;
+        set({
+          supplierOrders: [createdOrder, ...get().supplierOrders],
+          procurementRequests: get().procurementRequests.map((r) =>
+            r.id === request.id ? { ...r, status: 'ORDERED' } : r
+          ),
+          toastMessage: `PO ${createdOrder.id} issued to ${ranking.fpoName}`,
+        });
+
+        // Refresh FPO inventory & rankings after atomic stock deduction
+        await get().loadRegisteredFpos();
+        await get().loadMarketplaceData();
+        return { ok: true, order: createdOrder };
+      },
+
+      issueSplitFpoPurchaseOrdersAction: async ({ request, plan, paymentTerms }) => {
+        const fpoById = new Map(get().registeredFpos.map((f) => [f.id, f]));
+        const unverified = plan.allocations.find(
+          (a) => fpoById.get(a.fpoId)?.verificationStatus !== 'Verified'
+        );
+        if (unverified) {
+          return {
+            ok: false,
+            error: `Direct POs are blocked for unverified FPO "${unverified.fpoName}". Remove unverified FPOs or negotiate via Quote first.`,
+          };
+        }
+
+        const res = await b2bSupabaseRepository.issueSplitFpoPurchaseOrders({
+          request,
+          plan,
+          paymentTerms,
+        });
+        if (res.error || !res.orders) {
+          return { ok: false, error: res.error ?? 'Unable to issue split purchase orders' };
+        }
+        const nextStatus: ProcurementRequirement['status'] = plan.isFullyCovered
+          ? 'ORDERED'
+          : 'PARTIALLY_ORDERED';
+
+        set({
+          supplierOrders: [...res.orders, ...get().supplierOrders],
+          procurementRequests: get().procurementRequests.map((r) =>
+            r.id === request.id ? { ...r, status: nextStatus } : r
+          ),
+          toastMessage: `${res.orders.length} split POs issued (${plan.allocatedQuantity} ${plan.unit})`,
+        });
+
+        await get().loadRegisteredFpos();
+        await get().loadMarketplaceData();
+        return { ok: true, orders: res.orders };
+      },
+
+      loadMarketplaceData: async () => {
+        if (!b2bSupabaseRepository.isConfigured()) return;
+        set({ marketplaceLoading: true, marketplaceDataError: null });
+        try {
+          const [
+            myListingsRes,
+            activeListingsRes,
+            incomingRes,
+            matchesRes,
+            quotesRes,
+            procNotifsRes,
+          ] = await Promise.all([
+            b2bSupabaseRepository.fetchMyFpoListings(),
+            b2bSupabaseRepository.fetchActiveMarketplaceListings(),
+            b2bSupabaseRepository.fetchIncomingManufacturerRequests(),
+            b2bSupabaseRepository.fetchManufacturerListingMatches(),
+            b2bSupabaseRepository.fetchFpoQuotes(),
+            b2bSupabaseRepository.fetchProcurementNotifications(),
+          ]);
+
+          const migrationPending = Boolean(
+            myListingsRes.migrationPending ||
+              activeListingsRes.migrationPending ||
+              incomingRes.migrationPending
+          );
+
+          const activeRole = get().role;
+          const prioritizedError =
+            activeRole === 'supplier'
+              ? incomingRes.error || myListingsRes.error || quotesRes.error || procNotifsRes.error
+              : activeListingsRes.error ||
+                matchesRes.error ||
+                quotesRes.error ||
+                procNotifsRes.error;
+
+          const iconMap: Record<ProcurementNotification['eventType'], string> = {
+            REQUEST_SENT_TO_FPO: 'git-compare-outline',
+            LISTING_MATCHED_MANUFACTURER: 'sparkles-outline',
+            QUOTE_SUBMITTED: 'document-text-outline',
+            SUPPLY_REQUESTED: 'chatbubble-ellipses-outline',
+            PO_CREATED: 'clipboard-outline',
+            PO_STATUS_CHANGED: 'cube-outline',
+          };
+
+          const mappedNotifs: AppNotification[] = procNotifsRes.notifications.map((n) => ({
+            id: n.id,
+            role: n.recipientRole,
+            icon: iconMap[n.eventType] ?? 'notifications-outline',
+            title: n.title,
+            body: n.body,
+            time: new Date(n.createdAt).toLocaleString('en-IN', {
+              day: 'numeric',
+              month: 'short',
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+            targetRoute: n.targetRoute,
+            unread: !n.isRead,
+          }));
+
+          const existingIds = new Set(mappedNotifs.map((n) => n.id));
+          const mergedNotifs = [
+            ...mappedNotifs,
+            ...get().notifications.filter((n) => !existingIds.has(n.id)),
+          ];
+
+          set({
+            myFpoListings: myListingsRes.error ? get().myFpoListings : myListingsRes.listings,
+            marketplaceListings: activeListingsRes.error
+              ? get().marketplaceListings
+              : activeListingsRes.listings,
+            incomingRequests: incomingRes.error ? get().incomingRequests : incomingRes.requests,
+            listingMatches: matchesRes.error ? get().listingMatches : matchesRes.matches,
+            fpoQuotes: quotesRes.error ? get().fpoQuotes : quotesRes.quotes,
+            procurementNotifications: procNotifsRes.error
+              ? get().procurementNotifications
+              : procNotifsRes.notifications,
+            notifications: mergedNotifs,
+            marketplaceDataError: prioritizedError ?? null,
+            marketplaceMigrationPending: migrationPending,
+            marketplaceLoading: false,
+          });
+        } catch (e: any) {
+          set({
+            marketplaceLoading: false,
+            marketplaceDataError: e?.message ?? 'Unable to synchronize marketplace data',
+          });
+        }
+      },
+
+      publishFpoListingAction: async (listingInput) => {
+        const userId = get().customerUser?.id || 'fpo-self';
+        const fpoName =
+          get().supplierProfile?.orgName || get().customerUser?.fullName || 'Registered FPO';
+        const openRequests = await b2bSupabaseRepository.fetchOpenRequestsForMatching();
+
+        const previewListing: FpoProductListing = {
+          ...listingInput,
+          id: listingInput.id || `lst-preview-${Date.now()}`,
+          fpoId: userId,
+          fpoName,
+          reservedQuantity: 0,
+          status: 'ACTIVE',
+          verificationStatus: get().supplierProfile?.verificationStatus ?? 'Pending',
+          docsVerified: get().supplierProfile?.verificationStatus === 'Verified',
+        };
+
+        const matches = matchListingToOpenRequests(previewListing, openRequests);
+
+        const res = await b2bSupabaseRepository.publishFpoListingAndMatch({
+          listing: listingInput,
+          matches,
+        });
+
+        if (res.migrationPending) {
+          set({ marketplaceMigrationPending: true });
+        }
+
+        if (res.error || !res.listing) {
+          return {
+            ok: false,
+            notifiedCount: 0,
+            error: res.error ?? 'Unable to publish raw material listing',
+          };
+        }
+
+        const saved = res.listing;
+        set({
+          myFpoListings: [saved, ...get().myFpoListings.filter((l) => l.id !== saved.id)],
+          marketplaceListings: [
+            saved,
+            ...get().marketplaceListings.filter((l) => l.id !== saved.id),
+          ],
+          toastMessage:
+            matches.length > 0
+              ? `Published ${saved.rawMaterial} · Notified ${matches.length} matching manufacturer${matches.length === 1 ? '' : 's'}`
+              : `Published ${saved.rawMaterial} to Supplier Marketplace`,
+        });
+
+        await Promise.all([
+          get().hydrateB2BFromSupabase(),
+          get().loadMarketplaceData(),
+        ]);
+
+        return { ok: true, listing: saved, notifiedCount: matches.length };
+      },
+
+      respondToIncomingRequestAction: async (params) => {
+        const res = await b2bSupabaseRepository.respondToIncomingRequest(params);
+        if (res.error || !res.quote) {
+          return { ok: false, error: res.error ?? 'Failed to respond to request' };
+        }
+        const statusLabel =
+          params.action === 'DECLINE'
+            ? 'declined'
+            : params.action === 'DRAFT'
+            ? 'saved as draft'
+            : 'submitted to manufacturer';
+        set({
+          fpoQuotes: [res.quote, ...get().fpoQuotes.filter((q) => q.id !== res.quote!.id)],
+          toastMessage: `Quotation ${statusLabel}`,
+        });
+        await get().loadMarketplaceData();
+        return { ok: true, quote: res.quote };
+      },
+
+      respondToListingQuoteAction: async (params) => {
+        const res = await b2bSupabaseRepository.respondToListingQuote(params);
+        if (res.error || !res.quote) {
+          return { ok: false, error: res.error ?? 'Failed to respond to supply inquiry' };
+        }
+        set({
+          fpoQuotes: [res.quote, ...get().fpoQuotes.filter((q) => q.id !== res.quote!.id)],
+          toastMessage:
+            params.action === 'DECLINE'
+              ? 'Supply inquiry declined'
+              : params.action === 'ACCEPT'
+              ? 'Supply inquiry accepted'
+              : 'Quotation sent to manufacturer',
+        });
+        await get().loadMarketplaceData();
+        return { ok: true, quote: res.quote };
+      },
+
+      requestSupplyFromListingAction: async ({
+        listing,
+        quantity,
+        targetPrice,
+        deliveryBy,
+        paymentTerms,
+        notes,
+        requestId,
+      }) => {
+        const res = await b2bSupabaseRepository.requestSupplyFromListing({
+          listingId: listing.id,
+          quantity,
+          targetPrice,
+          deliveryBy,
+          paymentTerms,
+          notes,
+          requestId,
+        });
+        if (res.error || !res.quote) {
+          return { ok: false, error: res.error ?? 'Unable to send supply request' };
+        }
+        set({
+          fpoQuotes: [res.quote, ...get().fpoQuotes.filter((q) => q.id !== res.quote!.id)],
+          toastMessage: `Supply request sent to ${listing.fpoName}`,
+        });
+        await get().loadMarketplaceData();
+        return { ok: true, quote: res.quote };
+      },
+
+      createPoFromListingAction: async ({
+        listing,
+        quantity,
+        deliveryBy,
+        deliveryAddress,
+        deliveryCharge,
+        paymentTerms,
+        requestId,
+      }) => {
+        if (listing.verificationStatus !== 'Verified') {
+          return {
+            ok: false,
+            error:
+              'Direct POs are blocked until FPO verification is approved. Use Request Supply / Negotiate Quote instead.',
+          };
+        }
+        const res = await b2bSupabaseRepository.createPoFromMarketplaceListing({
+          listingId: listing.id,
+          quantity,
+          deliveryBy,
+          deliveryAddress,
+          deliveryCharge,
+          paymentTerms,
+          requestId,
+        });
+        if (res.error || !res.order) {
+          return { ok: false, error: res.error ?? 'Unable to issue purchase order' };
+        }
+        set({
+          supplierOrders: [res.order, ...get().supplierOrders],
+          toastMessage: `PO ${res.order.id} issued to ${listing.fpoName}`,
+        });
+        await Promise.all([
+          get().loadMarketplaceData(),
+          get().loadRegisteredFpos(),
+        ]);
+        return { ok: true, order: res.order };
+      },
+
+      advanceMarketplacePoStatusAction: async (orderId, nextStatus) => {
+        await b2bSupabaseRepository.updateMarketplacePoStatus(orderId, nextStatus);
+        await get().loadMarketplaceData();
+      },
+
       setActiveConversation: (activeConversationId) => set({ activeConversationId }),
 
       sendChatMessage: (conversationId, text, attachment) => {
@@ -1105,8 +1870,12 @@ export const useAppStore = create<AppState>()(
           notifications: get().notifications.map((n) =>
             n.id === id ? { ...n, unread: false } : n
           ),
+          procurementNotifications: get().procurementNotifications.map((n) =>
+            n.id === id ? { ...n, isRead: true } : n
+          ),
         });
         b2bSupabaseRepository.markNotificationRead(id).catch(() => {});
+        b2bSupabaseRepository.markProcurementNotificationRead(id).catch(() => {});
       },
 
       markAllNotificationsRead: (role) => {
@@ -1114,9 +1883,15 @@ export const useAppStore = create<AppState>()(
           notifications: get().notifications.map((n) =>
             n.role === role ? { ...n, unread: false } : n
           ),
+          procurementNotifications: get().procurementNotifications.map((n) =>
+            n.recipientRole === role ? { ...n, isRead: true } : n
+          ),
           toastMessage: 'All notifications marked as read',
         });
         b2bSupabaseRepository.markAllNotificationsRead(role).catch(() => {});
+        if (role === 'supplier' || role === 'manufacturer') {
+          b2bSupabaseRepository.markAllProcurementNotificationsRead(role).catch(() => {});
+        }
       },
 
       resetDemoData: () => {

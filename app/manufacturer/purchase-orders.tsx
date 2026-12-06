@@ -50,21 +50,25 @@ export default function ManufacturerPurchaseOrdersScreen() {
         {orders.map((po) => {
           const tone =
             po.status === 'COMPLETED' ? 'green' : po.status === 'NEW' ? 'amber' : 'blue';
+          const unit = po.unit ?? 'kg';
           return (
             <View key={po.id} style={styles.card}>
               <View style={styles.topRow}>
-                <Text style={styles.poId}>{po.id}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Text style={styles.poId}>{po.id}</Text>
+                  {po.splitGroupId ? <StatusBadge label="SPLIT PO" tone="blue" /> : null}
+                </View>
                 <StatusBadge label={po.status} tone={tone} />
               </View>
               <Text style={styles.ingName}>
-                {po.ingredientName} · {formatWeight(po.quantityKg)}
+                {po.ingredientName} · {formatWeight(po.quantityKg, unit)}
               </Text>
               <Text style={styles.meta}>
-                Supplier: {po.manufacturerName} · Deliver by {po.deliveryBy}
+                FPO: {po.fpoName || po.manufacturerName} · Deliver by {po.deliveryBy}
               </Text>
               <View style={styles.bottomRow}>
                 <Text style={styles.val}>{formatINR(po.totalValue)}</Text>
-                <Text style={styles.rate}>{formatINR(po.pricePerKg)}/kg</Text>
+                <Text style={styles.rate}>{formatINR(po.pricePerKg)}/{unit}</Text>
               </View>
             </View>
           );

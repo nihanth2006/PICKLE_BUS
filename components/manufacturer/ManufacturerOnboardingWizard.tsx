@@ -293,7 +293,6 @@ export function ManufacturerOnboardingWizard({
         password: parsed.data.password,
         fullName: parsed.data.fullName,
         mobile: parsed.data.mobileNumber,
-        role: 'manufacturer',
       });
       if (res.error || !res.user) {
         setFormError(res.error ?? 'Unable to create manufacturer account');

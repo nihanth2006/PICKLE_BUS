@@ -38,6 +38,7 @@ export default function ManufacturerLayout() {
       <Stack.Screen name="create-batch" />
       <Stack.Screen name="batch/[id]" />
       <Stack.Screen name="procurement" />
+      <Stack.Screen name="supplier-marketplace" />
       <Stack.Screen name="quotation-comparison" />
       <Stack.Screen name="purchase-orders" />
       <Stack.Screen name="complaints" />

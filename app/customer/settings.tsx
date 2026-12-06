@@ -74,7 +74,7 @@ export default function CustomerSettingsScreen() {
         <Pressable
           onPress={() => {
             signOut();
-            router.replace('/onboarding/role-select');
+            router.replace('/auth/login');
           }}
           style={styles.signOutBtn}
         >

@@ -305,3 +305,75 @@ export async function createSignedManufacturerDocUrl(
   return { url: data.signedUrl };
 }
 
+export async function uploadFpoMarketplaceMedia(params: {
+  folder: 'product-photos' | 'quality-certificates';
+  file: Blob;
+  fileName: string;
+  mimeType: string;
+}): Promise<{
+  data: {
+    name: string;
+    path: string;
+    url: string;
+    mimeType: string;
+    sizeLabel: string;
+  } | null;
+  error?: string;
+}> {
+  if (!isSupabaseConfigured() || !supabase) {
+    return { data: null, error: 'Supabase is not configured' };
+  }
+
+  const lower = params.fileName.toLowerCase();
+  if (params.folder === 'product-photos') {
+    const isImage =
+      ['image/jpeg', 'image/png', 'image/webp'].includes(params.mimeType) ||
+      /\.(jpe?g|png|webp)$/.test(lower);
+    if (!isImage) {
+      return { data: null, error: 'Product photos must be JPG, PNG, or WEBP images' };
+    }
+    if (params.file.size <= 0 || params.file.size > MANUFACTURER_DOC_MAX_BYTES) {
+      return { data: null, error: 'Image must be non-empty and under 10 MB' };
+    }
+  } else {
+    const validationErr = validateManufacturerFile({
+      name: params.fileName,
+      mimeType: params.mimeType,
+      size: params.file.size,
+    });
+    if (validationErr) {
+      return { data: null, error: validationErr };
+    }
+  }
+
+  const { data: userRes } = await supabase.auth.getUser();
+  const userId = userRes.user?.id;
+  if (!userId) {
+    return { data: null, error: 'Authenticated supplier session required to upload files' };
+  }
+
+  const safeName = sanitizeFileName(params.fileName);
+  const path = `${userId}/${params.folder}/${Date.now()}-${safeName}`;
+
+  const { error: uploadErr } = await supabase.storage
+    .from('fpo-marketplace-media')
+    .upload(path, params.file, {
+      contentType: params.mimeType || 'application/octet-stream',
+      upsert: false,
+    });
+
+  if (uploadErr) {
+    return { data: null, error: uploadErr.message };
+  }
+
+  const { data: pub } = supabase.storage.from('fpo-marketplace-media').getPublicUrl(path);
+  return {
+    data: {
+      name: params.fileName,
+      path,
+      url: pub.publicUrl,
+      mimeType: params.mimeType || 'application/octet-stream',
+      sizeLabel: formatSizeLabel(params.file.size),
+    },
+  };
+}

@@ -1,0 +1,1282 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  Linking,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { Colors, Fonts, Radii } from '@/constants/theme';
+import { TopBar } from '@/components/common/TopBar';
+import { Button } from '@/components/common/Button';
+import { StatusBadge } from '@/components/common/StatusBadge';
+import { EmptyState } from '@/components/common/EmptyState';
+import { SectionTitle } from '@/components/common/SectionTitle';
+import { useAppStore } from '@/store/useAppStore';
+import { evaluateMarketplaceListingsForBuyer } from '@/services/fpoRankingEngine';
+import { FpoProductListing, MarketplaceListingMatchEvaluation } from '@/types';
+import { formatINR, formatWeight } from '@/utils/format';
+
+type SortKey = 'match' | 'price_asc' | 'verified' | 'stock_desc';
+const CATEGORIES = ['All', 'Fruit & vegetables', 'Spices', 'Oil', 'Salt & herbs'];
+
+function defaultDeliveryDateIso(days = 5): string {
+  return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+export default function SupplierMarketplaceScreen() {
+  const router = useRouter();
+  const customerUser = useAppStore((s) => s.customerUser);
+  const manufacturerProfile = useAppStore((s) => s.manufacturerProfile);
+  const procurementRequests = useAppStore((s) => s.procurementRequests);
+  const marketplaceListings = useAppStore((s) => s.marketplaceListings);
+  const listingMatches = useAppStore((s) => s.listingMatches);
+  const fpoQuotes = useAppStore((s) => s.fpoQuotes);
+  const marketplaceLoading = useAppStore((s) => s.marketplaceLoading);
+  const marketplaceDataError = useAppStore((s) => s.marketplaceDataError);
+  const marketplaceMigrationPending = useAppStore((s) => s.marketplaceMigrationPending);
+  const loadMarketplaceData = useAppStore((s) => s.loadMarketplaceData);
+  const requestSupplyFromListingAction = useAppStore((s) => s.requestSupplyFromListingAction);
+  const createPoFromListingAction = useAppStore((s) => s.createPoFromListingAction);
+  const showToast = useAppStore((s) => s.showToast);
+
+  const [query, setQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [onlyMatched, setOnlyMatched] = useState(false);
+  const [sortBy, setSortBy] = useState<SortKey>('match');
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+
+  // Modals
+  const [inspectTarget, setInspectTarget] = useState<MarketplaceListingMatchEvaluation | null>(null);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [quoteTarget, setQuoteTarget] = useState<MarketplaceListingMatchEvaluation | null>(null);
+  const [poTarget, setPoTarget] = useState<MarketplaceListingMatchEvaluation | null>(null);
+
+  // Modal Form States
+  const [qtyStr, setQtyStr] = useState('500');
+  const [targetPriceStr, setTargetPriceStr] = useState('42');
+  const [deliveryDate, setDeliveryDate] = useState(defaultDeliveryDateIso(5));
+  const [deliveryAddress, setDeliveryAddress] = useState(
+    manufacturerProfile?.manufacturingUnitAddress ||
+      manufacturerProfile?.businessAddress ||
+      'Jeedimetla Industrial Area, Hyderabad, Telangana'
+  );
+  const [freightStr, setFreightStr] = useState('2500');
+  const [paymentTerms, setPaymentTerms] = useState('50% advance · Balance within 15 days');
+  const [note, setNote] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
+
+  useEffect(() => {
+    loadMarketplaceData();
+  }, [loadMarketplaceData, customerUser?.id, manufacturerProfile?.status]);
+
+  const avatarText = useMemo(() => {
+    const name = manufacturerProfile?.companyName || 'SL';
+    return (
+      name
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((w) => w[0]?.toUpperCase() ?? '')
+        .join('') || 'SL'
+    );
+  }, [manufacturerProfile?.companyName]);
+
+  const evaluatedListings = useMemo(
+    () => evaluateMarketplaceListingsForBuyer(marketplaceListings, procurementRequests),
+    [marketplaceListings, procurementRequests]
+  );
+
+  const filteredListings = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = evaluatedListings.filter((ev) => {
+      if (selectedCategory !== 'All' && ev.listing.category !== selectedCategory) return false;
+      if (onlyMatched && !ev.isMatch) return false;
+      if (!q) return true;
+      return (
+        ev.listing.rawMaterial.toLowerCase().includes(q) ||
+        ev.listing.qualityGrade.toLowerCase().includes(q) ||
+        ev.listing.fpoName.toLowerCase().includes(q) ||
+        ev.listing.origin.toLowerCase().includes(q)
+      );
+    });
+
+    return [...list].sort((a, b) => {
+      if (sortBy === 'price_asc') return a.listing.pricePerUnit - b.listing.pricePerUnit;
+      if (sortBy === 'stock_desc') return b.listing.availableQuantity - a.listing.availableQuantity;
+      if (sortBy === 'verified') {
+        const av = a.listing.verificationStatus === 'Verified' ? 1 : 0;
+        const bv = b.listing.verificationStatus === 'Verified' ? 1 : 0;
+        if (av !== bv) return bv - av;
+      }
+      if (a.isMatch !== b.isMatch) return a.isMatch ? -1 : 1;
+      return b.score - a.score;
+    });
+  }, [evaluatedListings, selectedCategory, onlyMatched, query, sortBy]);
+
+  const compareItems = useMemo(
+    () => evaluatedListings.filter((ev) => compareIds.includes(ev.listing.id)),
+    [evaluatedListings, compareIds]
+  );
+
+  const toggleCompare = (listingId: string) => {
+    setCompareIds((prev) => {
+      if (prev.includes(listingId)) return prev.filter((id) => id !== listingId);
+      if (prev.length >= 3) {
+        showToast('Select up to 3 listings to compare side-by-side');
+        return prev;
+      }
+      return [...prev, listingId];
+    });
+  };
+
+  const openQuoteModal = (ev: MarketplaceListingMatchEvaluation) => {
+    const suggestedQty = ev.matchedRequest
+      ? Math.min(ev.matchedRequest.requiredQuantity, ev.listing.availableQuantity)
+      : Math.min(500, ev.listing.availableQuantity);
+    setQtyStr(String(Math.max(ev.listing.minOrderQuantity, suggestedQty)));
+    setTargetPriceStr(
+      String(ev.matchedRequest?.maxPricePerUnit ?? ev.listing.pricePerUnit)
+    );
+    setDeliveryDate(ev.matchedRequest?.requiredDeliveryDate || defaultDeliveryDateIso(5));
+    setPaymentTerms('50% advance · Balance within 15 days');
+    setNote(
+      `Inquiry for ${ev.listing.rawMaterial} (${ev.listing.qualityGrade}) lot ${ev.listing.lotId}.`
+    );
+    setModalError(null);
+    setQuoteTarget(ev);
+  };
+
+  const openPoModal = (ev: MarketplaceListingMatchEvaluation) => {
+    if (ev.listing.verificationStatus !== 'Verified') {
+      showToast('Direct POs are blocked until FPO is verified. Use Request Supply instead.');
+      return;
+    }
+    const suggestedQty = ev.matchedRequest
+      ? Math.min(ev.matchedRequest.requiredQuantity, ev.listing.availableQuantity)
+      : Math.min(500, ev.listing.availableQuantity);
+    setQtyStr(String(Math.max(1, suggestedQty)));
+    setDeliveryDate(ev.matchedRequest?.requiredDeliveryDate || defaultDeliveryDateIso(5));
+    setDeliveryAddress(
+      ev.matchedRequest?.deliveryAddress ||
+        manufacturerProfile?.manufacturingUnitAddress ||
+        'Jeedimetla Industrial Area, Hyderabad, Telangana'
+    );
+    setFreightStr('2500');
+    setPaymentTerms('50% advance · Balance within 15 days');
+    setModalError(null);
+    setPoTarget(ev);
+  };
+
+  const handleConfirmQuote = async () => {
+    if (!quoteTarget) return;
+    setModalError(null);
+    const qty = Math.round(Number(qtyStr) || 0);
+    const price = Math.round(Number(targetPriceStr) || 0);
+    if (qty <= 0 || price <= 0) {
+      setModalError('Enter a valid quantity and target price above zero.');
+      return;
+    }
+    setSubmitting(true);
+    const res = await requestSupplyFromListingAction({
+      listing: quoteTarget.listing,
+      quantity: qty,
+      targetPrice: price,
+      deliveryBy: deliveryDate,
+      paymentTerms,
+      notes: note,
+      requestId: quoteTarget.matchedRequest?.id,
+    });
+    setSubmitting(false);
+    if (!res.ok) {
+      setModalError(res.error ?? 'Failed to send supply request');
+      return;
+    }
+    setQuoteTarget(null);
+  };
+
+  const handleConfirmPO = async () => {
+    if (!poTarget) return;
+    setModalError(null);
+    const qty = Math.round(Number(qtyStr) || 0);
+    const freight = Math.max(0, Math.round(Number(freightStr) || 0));
+    if (qty <= 0) {
+      setModalError('Order quantity must be greater than zero.');
+      return;
+    }
+    if (qty > poTarget.listing.availableQuantity) {
+      setModalError(
+        `Requested quantity (${qty}) exceeds available stock (${poTarget.listing.availableQuantity} ${poTarget.listing.unit}).`
+      );
+      return;
+    }
+    if (deliveryAddress.trim().length < 5) {
+      setModalError('Enter a valid plant delivery address.');
+      return;
+    }
+    setSubmitting(true);
+    const res = await createPoFromListingAction({
+      listing: poTarget.listing,
+      quantity: qty,
+      deliveryBy: deliveryDate,
+      deliveryAddress: deliveryAddress.trim(),
+      deliveryCharge: freight,
+      paymentTerms,
+      requestId: poTarget.matchedRequest?.id,
+    });
+    setSubmitting(false);
+    if (!res.ok) {
+      setModalError(res.error ?? 'Unable to issue purchase order');
+      return;
+    }
+    setPoTarget(null);
+  };
+
+  const openMediaUrl = (url: string) => {
+    if (!url) return;
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.open(url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    Linking.openURL(url).catch(() => {});
+  };
+
+  return (
+    <View style={styles.root}>
+      <TopBar title="Supplier Marketplace" showBack avatarText={avatarText} />
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        {/* Hero */}
+        <View style={styles.heroCard}>
+          <View style={styles.heroTop}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.heroKicker}>TWO-WAY FPO RAW MATERIAL MARKETPLACE</Text>
+              <Text style={styles.heroTitle}>Available Raw Materials</Text>
+            </View>
+            <Button
+              title="Refresh"
+              compact
+              variant="secondary"
+              onPress={() => loadMarketplaceData()}
+            />
+          </View>
+          <Text style={styles.heroSub}>
+            Live FPO offers are automatically scored against your active procurement requirements. Direct POs are enabled for Verified FPOs; quote negotiation is open to all suppliers.
+          </Text>
+        </View>
+
+        {marketplaceMigrationPending && (
+          <View style={styles.warnBanner}>
+            <Ionicons name="server-outline" size={18} color={Colors.turmericText} />
+            <Text style={styles.warnBannerText}>
+              Run <Text style={{ fontFamily: Fonts.sansBold }}>supabase/two_way_marketplace_migration.sql</Text> in Supabase SQL Editor to load live marketplace listings and atomic POs.
+            </Text>
+          </View>
+        )}
+
+        {marketplaceDataError && !marketplaceMigrationPending && (
+          <View style={[styles.errBox, { marginTop: 12, justifyContent: 'space-between' }]}>
+            <Ionicons name="alert-circle" size={18} color={Colors.chiliRedDark} />
+            <Text style={styles.errText}>
+              Unable to load live marketplace listings: {marketplaceDataError}
+            </Text>
+            <Button
+              title="Retry"
+              compact
+              variant="secondary"
+              onPress={() => loadMarketplaceData()}
+            />
+          </View>
+        )}
+
+        {/* Targeted Match Alerts Banner */}
+        {listingMatches.length > 0 && (
+          <View style={styles.matchBanner}>
+            <Ionicons name="sparkles" size={18} color={Colors.primaryGreen} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.matchBannerTitle}>
+                {listingMatches.length} FPO offer{listingMatches.length === 1 ? '' : 's'} matched your open procurement requests
+              </Text>
+              <Text style={styles.matchBannerSub} numberOfLines={2}>
+                Latest: {listingMatches[0].fpoName} · {listingMatches[0].rawMaterial} (Score{' '}
+                {listingMatches[0].matchScore}/100)
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => setOnlyMatched((v) => !v)}
+              style={styles.matchFilterChip}
+            >
+              <Text style={styles.matchFilterText}>
+                {onlyMatched ? 'Show All' : 'Filter Matched'}
+              </Text>
+            </Pressable>
+          </View>
+        )}
+
+        {/* Search & Filters */}
+        <View style={styles.searchWrap}>
+          <Ionicons name="search-outline" size={18} color={Colors.muted} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search mango, chilli, oil, FPO name or cluster"
+            placeholderTextColor={Colors.muted}
+            style={styles.searchInput}
+          />
+          {query.length > 0 && (
+            <Pressable onPress={() => setQuery('')}>
+              <Ionicons name="close-circle" size={17} color={Colors.muted} />
+            </Pressable>
+          )}
+        </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chipsRow}
+        >
+          {CATEGORIES.map((cat) => {
+            const active = selectedCategory === cat;
+            return (
+              <Pressable
+                key={cat}
+                onPress={() => setSelectedCategory(cat)}
+                style={[styles.filterPill, active && styles.filterPillActive]}
+              >
+                <Text style={[styles.filterPillText, active && styles.filterPillTextActive]}>
+                  {cat}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+
+        <View style={styles.sortRow}>
+          <Pressable
+            onPress={() => setOnlyMatched((v) => !v)}
+            style={[styles.matchToggleBtn, onlyMatched && styles.matchToggleBtnActive]}
+          >
+            <Ionicons
+              name={onlyMatched ? 'checkbox' : 'square-outline'}
+              size={14}
+              color={onlyMatched ? Colors.white : Colors.primaryGreen}
+            />
+            <Text style={[styles.matchToggleText, onlyMatched && { color: Colors.white }]}>
+              Matched Only
+            </Text>
+          </Pressable>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 6 }}
+          >
+            {(
+              [
+                ['match', 'Best Match'],
+                ['price_asc', 'Lowest Price'],
+                ['verified', 'Verified First'],
+                ['stock_desc', 'Highest Stock'],
+              ] as const
+            ).map(([k, lbl]) => (
+              <Pressable
+                key={k}
+                onPress={() => setSortBy(k)}
+                style={[styles.sortChip, sortBy === k && styles.sortChipActive]}
+              >
+                <Text style={[styles.sortChipText, sortBy === k && styles.sortChipTextActive]}>
+                  {lbl}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+
+        {/* Compare Bar */}
+        {compareIds.length >= 2 && (
+          <View style={styles.compareBar}>
+            <Text style={styles.compareBarText}>
+              {compareIds.length} FPO offers selected
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+              <Pressable onPress={() => setCompareIds([])}>
+                <Text style={styles.clearLink}>Clear</Text>
+              </Pressable>
+              <Button
+                title="Compare Offers"
+                variant="turmeric"
+                compact
+                onPress={() => setCompareOpen(true)}
+              />
+            </View>
+          </View>
+        )}
+
+        {/* Loading */}
+        {marketplaceLoading && evaluatedListings.length === 0 && (
+          <View style={styles.loadingCard}>
+            <ActivityIndicator size="small" color={Colors.primaryGreen} />
+            <Text style={styles.loadingText}>Loading active FPO marketplace offers...</Text>
+          </View>
+        )}
+
+        {/* Empty State */}
+        {!marketplaceLoading && !marketplaceDataError && filteredListings.length === 0 && (
+          <EmptyState
+            icon="storefront-outline"
+            title="No matching FPO listings found"
+            description={
+              marketplaceListings.length === 0
+                ? 'FPO suppliers have not published active raw material offers yet, or existing offers have expired. You can also create a procurement requirement to invite FPO bids.'
+                : 'Try clearing your search or category filters to view all active offers.'
+            }
+            actionLabel="Open Rule-Based FPO Ranking"
+            onAction={() => router.push('/manufacturer/quotation-comparison')}
+          />
+        )}
+
+        {/* Active Listings */}
+        {filteredListings.map((ev) => {
+          const item: FpoProductListing = ev.listing;
+          const isVerified = item.verificationStatus === 'Verified';
+          const isCompared = compareIds.includes(item.id);
+          const photoUrl = item.productImages[0]?.url;
+
+          return (
+            <View
+              key={item.id}
+              style={[styles.offerCard, ev.isMatch && styles.offerCardMatched]}
+            >
+              <View style={styles.offerTop}>
+                {photoUrl ? (
+                  <Image source={{ uri: photoUrl }} style={styles.thumb} />
+                ) : (
+                  <View style={styles.thumbFallback}>
+                    <Ionicons name="leaf" size={22} color={Colors.primaryGreen} />
+                  </View>
+                )}
+
+                <View style={{ flex: 1, gap: 2 }}>
+                  <View style={styles.titleRow}>
+                    <Text style={styles.materialTitle} numberOfLines={1}>
+                      {item.rawMaterial}
+                    </Text>
+                    {ev.isMatch && (
+                      <StatusBadge label={`MATCH ${ev.score}/100`} tone="green" />
+                    )}
+                  </View>
+                  <Text style={styles.gradeSub} numberOfLines={1}>
+                    {item.qualityGrade} · {item.category}
+                  </Text>
+                  <View style={styles.fpoRow}>
+                    <Text style={styles.fpoName} numberOfLines={1}>
+                      {item.fpoName}
+                    </Text>
+                    <StatusBadge
+                      label={isVerified ? 'VERIFIED FPO' : `${item.verificationStatus || 'Pending'}`}
+                      tone={isVerified ? 'green' : 'amber'}
+                    />
+                  </View>
+                </View>
+              </View>
+
+              <View style={styles.metricsGrid}>
+                <View style={styles.metricTile}>
+                  <Text style={styles.mLbl}>RATE</Text>
+                  <Text style={styles.mPrice}>
+                    {formatINR(item.pricePerUnit)}/{item.unit}
+                  </Text>
+                </View>
+                <View style={styles.metricTile}>
+                  <Text style={styles.mLbl}>AVAILABLE</Text>
+                  <Text style={styles.mVal}>
+                    {formatWeight(item.availableQuantity, item.unit)}
+                  </Text>
+                </View>
+                <View style={styles.metricTile}>
+                  <Text style={styles.mLbl}>DELIVERY</Text>
+                  <Text style={styles.mVal} numberOfLines={1}>
+                    {item.expectedDeliveryLabel}
+                  </Text>
+                </View>
+                <View style={styles.metricTile}>
+                  <Text style={styles.mLbl}>EXPIRES</Text>
+                  <Text style={styles.mVal}>{item.expiresAt}</Text>
+                </View>
+              </View>
+
+              <Text style={styles.metaText} numberOfLines={2}>
+                Origin: {item.origin} · Serves: {item.pickupDeliveryLocations.join(', ') || item.origin} ·{' '}
+                {item.qualityCertificates.length} COA cert{item.qualityCertificates.length === 1 ? '' : 's'}
+              </Text>
+
+              {ev.matchedRequest && (
+                <View style={styles.matchNote}>
+                  <Ionicons name="checkmark-circle" size={14} color={Colors.primaryGreen} />
+                  <Text style={styles.matchNoteText} numberOfLines={2}>
+                    Matches your request for {formatWeight(ev.matchedRequest.requiredQuantity, ev.matchedRequest.unit)} {ev.matchedRequest.rawMaterial} — {ev.summary}
+                  </Text>
+                </View>
+              )}
+
+              {!isVerified && (
+                <View style={styles.unverifiedGateNote}>
+                  <Ionicons name="lock-closed-outline" size={14} color={Colors.turmericText} />
+                  <Text style={styles.unverifiedGateText}>
+                    Direct PO blocked until FPO verification is approved. You can request supply & negotiate quote below.
+                  </Text>
+                </View>
+              )}
+
+              <View style={styles.cardActions}>
+                <View style={{ flex: 1 }}>
+                  <Button
+                    title="Request Supply"
+                    compact
+                    variant="secondary"
+                    onPress={() => openQuoteModal(ev)}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Button
+                    title={isVerified ? 'Issue Direct PO' : 'PO Blocked'}
+                    compact
+                    disabled={!isVerified || item.availableQuantity <= 0}
+                    onPress={() => openPoModal(ev)}
+                  />
+                </View>
+              </View>
+
+              <View style={styles.cardSecondaryRow}>
+                <Pressable onPress={() => setInspectTarget(ev)} style={styles.linkBtn}>
+                  <Ionicons name="document-text-outline" size={14} color={Colors.primaryGreen} />
+                  <Text style={styles.linkText}>Profile & Certificates</Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => toggleCompare(item.id)}
+                  style={[styles.cmpBtn, isCompared && styles.cmpBtnActive]}
+                >
+                  <Ionicons
+                    name={isCompared ? 'checkbox' : 'square-outline'}
+                    size={14}
+                    color={isCompared ? Colors.white : Colors.primaryGreen}
+                  />
+                  <Text style={[styles.cmpText, isCompared && styles.cmpTextActive]}>
+                    {isCompared ? 'Comparing' : 'Compare'}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          );
+        })}
+
+        {/* Active Quote Negotiations Section */}
+        {fpoQuotes.length > 0 && (
+          <>
+            <SectionTitle title={`Active quote negotiations (${fpoQuotes.length})`} />
+            {fpoQuotes.slice(0, 8).map((q) => {
+              const linkedListing = marketplaceListings.find((l) => l.id === q.listingId);
+              const linkedEval = evaluatedListings.find((e) => e.listing.id === q.listingId);
+              const canConvertToPo =
+                (q.status === 'QUOTED' || q.status === 'ACCEPTED') &&
+                linkedListing &&
+                linkedListing.verificationStatus === 'Verified';
+              return (
+                <View key={q.id} style={styles.quoteCard}>
+                  <View style={styles.quoteTop}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.fpoName}>{q.fpoName}</Text>
+                      <Text style={styles.materialTitle}>
+                        {q.rawMaterial} · {formatWeight(q.quantity, q.unit)}
+                      </Text>
+                    </View>
+                    <StatusBadge
+                      label={q.status}
+                      tone={
+                        q.status === 'ACCEPTED' || q.status === 'CONVERTED_TO_PO'
+                          ? 'green'
+                          : q.status === 'DECLINED'
+                          ? 'red'
+                          : 'blue'
+                      }
+                    />
+                  </View>
+                  <Text style={styles.metaText}>
+                    {q.quotedPricePerUnit
+                      ? `Supplier Quote: ${formatINR(q.quotedPricePerUnit)}/${q.unit}`
+                      : `Target Price: ${formatINR(q.targetPricePerUnit ?? 0)}/${q.unit}`}{' '}
+                    · Delivery by {q.deliveryBy}
+                  </Text>
+                  {q.notes ? <Text style={styles.metaText}>{q.notes}</Text> : null}
+                  {canConvertToPo && linkedEval && (
+                    <Button
+                      title="Accept Quote & Issue Direct PO"
+                      compact
+                      onPress={() => openPoModal(linkedEval)}
+                    />
+                  )}
+                </View>
+              );
+            })}
+          </>
+        )}
+      </ScrollView>
+
+      {/* Inspect Profile, Photos & Certificates Modal */}
+      <Modal
+        visible={Boolean(inspectTarget)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setInspectTarget(null)}
+      >
+        <Pressable style={styles.backdrop} onPress={() => setInspectTarget(null)}>
+          <Pressable style={styles.sheetLarge} onPress={(e) => e.stopPropagation()}>
+            {inspectTarget && (
+              <>
+                <View style={styles.modalHeader}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.modalKicker}>FPO LISTING & QUALITY DOSSIER</Text>
+                    <Text style={styles.modalTitle}>
+                      {inspectTarget.listing.rawMaterial} · {inspectTarget.listing.fpoName}
+                    </Text>
+                    <Text style={styles.modalSub}>
+                      Lot {inspectTarget.listing.lotId} · {inspectTarget.listing.origin}
+                    </Text>
+                  </View>
+                  <Pressable onPress={() => setInspectTarget(null)} style={styles.closeBtn}>
+                    <Ionicons name="close" size={20} color={Colors.ink} />
+                  </Pressable>
+                </View>
+
+                <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
+                  {inspectTarget.listing.productImages.length > 0 && (
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                      {inspectTarget.listing.productImages.map((img, i) => (
+                        <Pressable key={`${img.path}-${i}`} onPress={() => openMediaUrl(img.url)}>
+                          <Image source={{ uri: img.url }} style={styles.galleryImg} />
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                  )}
+
+                  <View style={styles.detailBox}>
+                    <Text style={styles.detailHead}>Commercial & Harvest Terms</Text>
+                    <Text style={styles.detailText}>
+                      Grade: {inspectTarget.listing.qualityGrade}{'\n'}
+                      Rate: {formatINR(inspectTarget.listing.pricePerUnit)}/{inspectTarget.listing.unit}{'\n'}
+                      Available: {formatWeight(inspectTarget.listing.availableQuantity, inspectTarget.listing.unit)} (MOQ {inspectTarget.listing.minOrderQuantity} {inspectTarget.listing.unit}){'\n'}
+                      Harvest Available: {inspectTarget.listing.harvestAvailableDate} · Expires: {inspectTarget.listing.expiresAt}{'\n'}
+                      Delivery: {inspectTarget.listing.expectedDeliveryLabel} · Serves: {inspectTarget.listing.pickupDeliveryLocations.join(', ')}
+                    </Text>
+                    {inspectTarget.listing.description ? (
+                      <Text style={[styles.detailText, { marginTop: 4 }]}>
+                        {inspectTarget.listing.description}
+                      </Text>
+                    ) : null}
+                  </View>
+
+                  <View style={styles.detailBox}>
+                    <Text style={styles.detailHead}>
+                      Quality Certificates ({inspectTarget.listing.qualityCertificates.length})
+                    </Text>
+                    {inspectTarget.listing.qualityCertificates.length === 0 ? (
+                      <Text style={styles.metaText}>No certificate attachments uploaded with this lot.</Text>
+                    ) : (
+                      inspectTarget.listing.qualityCertificates.map((cert, i) => (
+                        <Pressable
+                          key={`${cert.path}-${i}`}
+                          onPress={() => openMediaUrl(cert.url)}
+                          style={styles.certRow}
+                        >
+                          <Ionicons name="shield-checkmark" size={16} color={Colors.primaryGreen} />
+                          <Text style={styles.certLink} numberOfLines={1}>
+                            {cert.name}
+                          </Text>
+                          <Ionicons name="open-outline" size={14} color={Colors.primaryGreen} />
+                        </Pressable>
+                      ))
+                    )}
+                  </View>
+                </ScrollView>
+
+                <View style={styles.cardActions}>
+                  <View style={{ flex: 1 }}>
+                    <Button
+                      title="Request Supply"
+                      variant="secondary"
+                      compact
+                      onPress={() => {
+                        const target = inspectTarget;
+                        setInspectTarget(null);
+                        openQuoteModal(target);
+                      }}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Button
+                      title={
+                        inspectTarget.listing.verificationStatus === 'Verified'
+                          ? 'Issue Direct PO'
+                          : 'PO Blocked'
+                      }
+                      compact
+                      disabled={inspectTarget.listing.verificationStatus !== 'Verified'}
+                      onPress={() => {
+                        const target = inspectTarget;
+                        setInspectTarget(null);
+                        openPoModal(target);
+                      }}
+                    />
+                  </View>
+                </View>
+              </>
+            )}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Compare Modal */}
+      <Modal
+        visible={compareOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setCompareOpen(false)}
+      >
+        <Pressable style={styles.backdrop} onPress={() => setCompareOpen(false)}>
+          <Pressable style={styles.sheetLarge} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.modalHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.modalKicker}>SIDE-BY-SIDE MARKETPLACE COMPARE</Text>
+                <Text style={styles.modalTitle}>Comparing {compareItems.length} FPO Offers</Text>
+              </View>
+              <Pressable onPress={() => setCompareOpen(false)} style={styles.closeBtn}>
+                <Ionicons name="close" size={20} color={Colors.ink} />
+              </Pressable>
+            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <View style={styles.compareRow}>
+                {compareItems.map((ev) => (
+                  <View key={ev.listing.id} style={styles.compareCol}>
+                    <Text style={styles.fpoName}>{ev.listing.fpoName}</Text>
+                    <Text style={styles.materialTitle}>{ev.listing.rawMaterial}</Text>
+                    {[
+                      ['Price', `${formatINR(ev.listing.pricePerUnit)}/${ev.listing.unit}`],
+                      ['Available', formatWeight(ev.listing.availableQuantity, ev.listing.unit)],
+                      ['Grade', ev.listing.qualityGrade],
+                      ['Delivery', ev.listing.expectedDeliveryLabel],
+                      ['Verified', ev.listing.verificationStatus || 'Pending'],
+                      ['Certificates', String(ev.listing.qualityCertificates.length)],
+                      ['Match Score', `${ev.score}/100`],
+                    ].map(([lbl, val]) => (
+                      <View key={lbl} style={styles.cmpLine}>
+                        <Text style={styles.mLbl}>{lbl}</Text>
+                        <Text style={styles.mVal}>{val}</Text>
+                      </View>
+                    ))}
+                    <Button
+                      title="Request Supply"
+                      compact
+                      variant="secondary"
+                      onPress={() => {
+                        setCompareOpen(false);
+                        openQuoteModal(ev);
+                      }}
+                      style={{ marginTop: 8 }}
+                    />
+                  </View>
+                ))}
+              </View>
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Request Supply / Quote Negotiation Modal */}
+      <Modal
+        visible={Boolean(quoteTarget)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setQuoteTarget(null)}
+      >
+        <Pressable style={styles.backdrop} onPress={() => setQuoteTarget(null)}>
+          <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+            {quoteTarget && (
+              <>
+                <View style={styles.modalHeader}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.modalKicker}>REQUEST SUPPLY / NEGOTIATE QUOTE</Text>
+                    <Text style={styles.modalTitle}>{quoteTarget.listing.fpoName}</Text>
+                    <Text style={styles.modalSub}>
+                      {quoteTarget.listing.rawMaterial} · Listed {formatINR(quoteTarget.listing.pricePerUnit)}/{quoteTarget.listing.unit}
+                    </Text>
+                  </View>
+                  <Pressable onPress={() => setQuoteTarget(null)} style={styles.closeBtn}>
+                    <Ionicons name="close" size={20} color={Colors.ink} />
+                  </Pressable>
+                </View>
+
+                {modalError ? (
+                  <View style={styles.errBox}>
+                    <Ionicons name="alert-circle" size={16} color={Colors.chiliRedDark} />
+                    <Text style={styles.errText}>{modalError}</Text>
+                  </View>
+                ) : null}
+
+                <View style={styles.row2}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.fieldLabel}>Quantity ({quoteTarget.listing.unit})</Text>
+                    <TextInput
+                      value={qtyStr}
+                      onChangeText={(t) => setQtyStr(t.replace(/[^0-9]/g, ''))}
+                      keyboardType="numeric"
+                      style={styles.input}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.fieldLabel}>Target Rate (₹/{quoteTarget.listing.unit})</Text>
+                    <TextInput
+                      value={targetPriceStr}
+                      onChangeText={(t) => setTargetPriceStr(t.replace(/[^0-9]/g, ''))}
+                      keyboardType="numeric"
+                      style={styles.input}
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.row2}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.fieldLabel}>Required Delivery Date</Text>
+                    <TextInput value={deliveryDate} onChangeText={setDeliveryDate} style={styles.input} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.fieldLabel}>Payment Terms</Text>
+                    <TextInput value={paymentTerms} onChangeText={setPaymentTerms} style={styles.input} />
+                  </View>
+                </View>
+
+                <View>
+                  <Text style={styles.fieldLabel}>Negotiation Note</Text>
+                  <TextInput
+                    value={note}
+                    onChangeText={setNote}
+                    multiline
+                    style={[styles.input, { height: 74, textAlignVertical: 'top', paddingTop: 10 }]}
+                  />
+                </View>
+
+                <Button
+                  title={submitting ? 'Sending Supply Request...' : 'Send Supply Request to FPO'}
+                  loading={submitting}
+                  disabled={submitting}
+                  fullWidth
+                  onPress={handleConfirmQuote}
+                />
+              </>
+            )}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Direct PO Modal (Verified FPOs only) */}
+      <Modal
+        visible={Boolean(poTarget)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setPoTarget(null)}
+      >
+        <Pressable style={styles.backdrop} onPress={() => setPoTarget(null)}>
+          <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+            {poTarget && (
+              <>
+                <View style={styles.modalHeader}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.modalKicker}>ISSUE DIRECT PURCHASE ORDER</Text>
+                    <Text style={styles.modalTitle}>{poTarget.listing.fpoName}</Text>
+                    <Text style={styles.modalSub}>
+                      {poTarget.listing.rawMaterial} · {formatINR(poTarget.listing.pricePerUnit)}/{poTarget.listing.unit}
+                    </Text>
+                  </View>
+                  <Pressable onPress={() => setPoTarget(null)} style={styles.closeBtn}>
+                    <Ionicons name="close" size={20} color={Colors.ink} />
+                  </Pressable>
+                </View>
+
+                {modalError ? (
+                  <View style={styles.errBox}>
+                    <Ionicons name="alert-circle" size={16} color={Colors.chiliRedDark} />
+                    <Text style={styles.errText}>{modalError}</Text>
+                  </View>
+                ) : null}
+
+                <View style={styles.row2}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.fieldLabel}>
+                      Order Qty ({poTarget.listing.unit}, max {poTarget.listing.availableQuantity})
+                    </Text>
+                    <TextInput
+                      value={qtyStr}
+                      onChangeText={(t) => setQtyStr(t.replace(/[^0-9]/g, ''))}
+                      keyboardType="numeric"
+                      style={styles.input}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.fieldLabel}>Est. Freight (₹)</Text>
+                    <TextInput
+                      value={freightStr}
+                      onChangeText={(t) => setFreightStr(t.replace(/[^0-9]/g, ''))}
+                      keyboardType="numeric"
+                      style={styles.input}
+                    />
+                  </View>
+                </View>
+
+                <View>
+                  <Text style={styles.fieldLabel}>Delivery Address</Text>
+                  <TextInput value={deliveryAddress} onChangeText={setDeliveryAddress} style={styles.input} />
+                </View>
+
+                <View style={styles.summaryStrip}>
+                  <View>
+                    <Text style={styles.mLbl}>TOTAL PO VALUE</Text>
+                    <Text style={styles.metaText}>Expected delivery by {deliveryDate}</Text>
+                  </View>
+                  <Text style={styles.summaryVal}>
+                    {formatINR(
+                      (Math.round(Number(qtyStr) || 0) * poTarget.listing.pricePerUnit) +
+                        Math.max(0, Math.round(Number(freightStr) || 0))
+                    )}
+                  </Text>
+                </View>
+
+                <Button
+                  title={submitting ? 'Issuing Purchase Order...' : 'Confirm & Issue Direct PO'}
+                  loading={submitting}
+                  disabled={submitting}
+                  fullWidth
+                  onPress={handleConfirmPO}
+                />
+              </>
+            )}
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: Colors.cream },
+  scroll: { paddingHorizontal: 18, paddingBottom: 40 },
+  heroCard: {
+    marginTop: 14,
+    backgroundColor: Colors.darkGreen,
+    borderRadius: Radii.xl,
+    padding: 16,
+    gap: 6,
+  },
+  heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 },
+  heroKicker: { fontFamily: Fonts.sansBold, fontSize: 9, letterSpacing: 1, color: Colors.goldLight },
+  heroTitle: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.white, marginTop: 2 },
+  heroSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.mintText, lineHeight: 16 },
+  warnBanner: {
+    marginTop: 12,
+    flexDirection: 'row',
+    gap: 8,
+    backgroundColor: Colors.turmericBanner,
+    borderWidth: 1,
+    borderColor: '#EAD5A1',
+    borderRadius: Radii.md,
+    padding: 11,
+  },
+  warnBannerText: { flex: 1, fontFamily: Fonts.sans, fontSize: 11, color: Colors.turmericText, lineHeight: 16 },
+  matchBanner: {
+    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: Colors.paleGreen,
+    borderWidth: 1,
+    borderColor: Colors.softGreenBorder,
+    borderRadius: Radii.lg,
+    padding: 12,
+  },
+  matchBannerTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.darkGreen },
+  matchBannerSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.primaryGreen, marginTop: 2 },
+  matchFilterChip: {
+    backgroundColor: Colors.primaryGreen,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radii.md,
+  },
+  matchFilterText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.white },
+  searchWrap: {
+    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 44,
+    backgroundColor: Colors.white,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    borderRadius: Radii.lg,
+    paddingHorizontal: 12,
+  },
+  searchInput: { flex: 1, fontFamily: Fonts.sansMedium, fontSize: 13, color: Colors.ink },
+  chipsRow: { gap: 8, paddingVertical: 10 },
+  filterPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    backgroundColor: Colors.white,
+  },
+  filterPillActive: { backgroundColor: Colors.darkGreen, borderColor: Colors.darkGreen },
+  filterPillText: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.ink },
+  filterPillTextActive: { color: Colors.white },
+  sortRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
+  matchToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: Colors.softGreenBorder,
+    backgroundColor: Colors.paleGreen,
+  },
+  matchToggleBtnActive: { backgroundColor: Colors.primaryGreen, borderColor: Colors.primaryGreen },
+  matchToggleText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.primaryGreen },
+  sortChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    backgroundColor: Colors.white,
+  },
+  sortChipActive: { backgroundColor: Colors.turmericBanner, borderColor: '#E5C67E' },
+  sortChipText: { fontFamily: Fonts.sansSemiBold, fontSize: 11, color: Colors.muted },
+  sortChipTextActive: { color: Colors.turmericText },
+  compareBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: Colors.darkGreen,
+    borderRadius: Radii.md,
+    padding: 10,
+    marginBottom: 12,
+  },
+  compareBarText: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.white },
+  clearLink: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.goldLight },
+  loadingCard: {
+    backgroundColor: Colors.white,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    borderRadius: Radii.lg,
+    padding: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  loadingText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Colors.muted },
+  offerCard: {
+    backgroundColor: Colors.white,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    borderRadius: Radii.lg,
+    padding: 14,
+    marginBottom: 12,
+    gap: 10,
+  },
+  offerCardMatched: { borderColor: Colors.primaryGreen, borderWidth: 1.5 },
+  offerTop: { flexDirection: 'row', gap: 11, alignItems: 'flex-start' },
+  thumb: { width: 58, height: 58, borderRadius: Radii.md, backgroundColor: Colors.creamDark },
+  thumbFallback: {
+    width: 58,
+    height: 58,
+    borderRadius: Radii.md,
+    backgroundColor: Colors.paleGreen,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  titleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 },
+  materialTitle: { flex: 1, fontFamily: Fonts.serif, fontSize: 18, color: Colors.ink },
+  gradeSub: { fontFamily: Fonts.sansSemiBold, fontSize: 11, color: Colors.primaryGreen },
+  fpoRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 },
+  fpoName: { flexShrink: 1, fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.darkGreen },
+  metricsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    backgroundColor: Colors.creamWarm,
+    borderRadius: Radii.md,
+    padding: 10,
+  },
+  metricTile: { width: '47%', gap: 2 },
+  mLbl: { fontFamily: Fonts.sansBold, fontSize: 9, color: Colors.muted, letterSpacing: 0.5 },
+  mPrice: { fontFamily: Fonts.serif, fontSize: 17, color: Colors.darkGreen, fontVariant: ['tabular-nums'] },
+  mVal: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink, fontVariant: ['tabular-nums'] },
+  metaText: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted, lineHeight: 16 },
+  matchNote: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    backgroundColor: Colors.paleGreen,
+    borderRadius: Radii.sm,
+    padding: 8,
+  },
+  matchNoteText: { flex: 1, fontFamily: Fonts.sansMedium, fontSize: 11, color: Colors.darkGreen },
+  unverifiedGateNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: Colors.turmericBanner,
+    borderRadius: Radii.sm,
+    padding: 8,
+  },
+  unverifiedGateText: { flex: 1, fontFamily: Fonts.sansMedium, fontSize: 11, color: Colors.turmericText },
+  cardActions: { flexDirection: 'row', gap: 8 },
+  cardSecondaryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingTop: 4,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: Colors.line,
+  },
+  linkBtn: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  linkText: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.primaryGreen },
+  cmpBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: Radii.sm,
+    borderWidth: 1,
+    borderColor: Colors.softGreenBorder,
+  },
+  cmpBtnActive: { backgroundColor: Colors.primaryGreen, borderColor: Colors.primaryGreen },
+  cmpText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.primaryGreen },
+  cmpTextActive: { color: Colors.white },
+  quoteCard: {
+    backgroundColor: Colors.white,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    borderRadius: Radii.lg,
+    padding: 13,
+    marginBottom: 10,
+    gap: 6,
+  },
+  quoteTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
+  backdrop: { flex: 1, backgroundColor: 'rgba(23,62,41,0.48)', justifyContent: 'flex-end' },
+  sheet: {
+    backgroundColor: Colors.white,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    gap: 12,
+    maxHeight: '88%',
+  },
+  sheetLarge: {
+    backgroundColor: Colors.white,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    gap: 12,
+    maxHeight: '90%',
+  },
+  modalHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  modalKicker: { fontFamily: Fonts.sansBold, fontSize: 10, letterSpacing: 0.8, color: Colors.primaryGreen },
+  modalTitle: { fontFamily: Fonts.serif, fontSize: 21, color: Colors.ink, marginTop: 2 },
+  modalSub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted, marginTop: 2 },
+  closeBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: Colors.creamDark,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  galleryImg: { width: 120, height: 96, borderRadius: Radii.md, backgroundColor: Colors.creamDark },
+  detailBox: {
+    backgroundColor: Colors.creamWarm,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    borderRadius: Radii.md,
+    padding: 12,
+    gap: 6,
+  },
+  detailHead: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.darkGreen },
+  detailText: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.ink, lineHeight: 18 },
+  certRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: Colors.white,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    borderRadius: Radii.sm,
+    padding: 8,
+  },
+  certLink: { flex: 1, fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.primaryGreen },
+  compareRow: { flexDirection: 'row', gap: 12, paddingBottom: 8 },
+  compareCol: {
+    width: 210,
+    backgroundColor: Colors.creamWarm,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    borderRadius: Radii.lg,
+    padding: 12,
+    gap: 6,
+  },
+  cmpLine: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 4,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.line,
+  },
+  errBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: Colors.chiliRedSoft,
+    borderRadius: Radii.md,
+    padding: 10,
+  },
+  errText: { flex: 1, fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.chiliRedDark },
+  row2: { flexDirection: 'row', gap: 10 },
+  fieldLabel: { fontFamily: Fonts.sansSemiBold, fontSize: 11, color: Colors.ink, marginBottom: 4 },
+  input: {
+    minHeight: 42,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    borderRadius: Radii.md,
+    paddingHorizontal: 11,
+    backgroundColor: Colors.creamWarm,
+    fontFamily: Fonts.sansMedium,
+    fontSize: 13,
+    color: Colors.ink,
+  },
+  summaryStrip: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: Colors.paleGreen,
+    borderRadius: Radii.md,
+    padding: 12,
+  },
+  summaryVal: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.darkGreen, fontVariant: ['tabular-nums'] },
+});

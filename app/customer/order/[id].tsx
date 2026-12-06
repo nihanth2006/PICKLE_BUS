@@ -106,6 +106,17 @@ export default function CustomerOrderDetailScreen() {
 
         <View style={styles.actions}>
           <Button
+            title="Share Taste Feedback"
+            variant="turmeric"
+            fullWidth
+            onPress={() =>
+              router.push({
+                pathname: '/customer/taste-feedback',
+                params: { orderId: order.id },
+              })
+            }
+          />
+          <Button
             title="Track order timeline"
             fullWidth
             onPress={() => router.push(`/customer/tracking/${order.id}`)}

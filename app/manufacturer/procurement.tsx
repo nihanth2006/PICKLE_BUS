@@ -15,6 +15,8 @@ export default function ManufacturerProcurementScreen() {
   const rawMaterials = useAppStore((s) => s.supplierIngredients);
   const quotations = useAppStore((s) => s.quotations);
   const orders = useAppStore((s) => s.supplierOrders);
+  const procurementRequests = useAppStore((s) => s.procurementRequests);
+  const registeredFpos = useAppStore((s) => s.registeredFpos);
 
   const lowStock = rawMaterials.filter((i) => i.status !== 'Available');
 
@@ -26,11 +28,11 @@ export default function ManufacturerProcurementScreen() {
           <Text style={styles.kicker}>SOURCING NETWORK</Text>
           <Text style={styles.heroTitle}>Raw Ingredient Procurement</Text>
           <Text style={styles.heroSub}>
-            {quotations.length} active RFQs · {orders.length} purchase orders tracked
+            {procurementRequests.length} procurement requests · {registeredFpos.length} registered FPOs · {orders.length} POs tracked
           </Text>
           <View style={styles.heroBtns}>
             <Button
-              title="Compare FPO quotes"
+              title="Find & Rank FPOs"
               variant="turmeric"
               compact
               onPress={() => router.push('/manufacturer/quotation-comparison')}
@@ -43,6 +45,33 @@ export default function ManufacturerProcurementScreen() {
             />
           </View>
         </View>
+
+        {procurementRequests.length > 0 && (
+          <>
+            <SectionTitle title="Saved procurement requirements" />
+            {procurementRequests.map((req) => (
+              <Pressable
+                key={req.id}
+                onPress={() => router.push('/manufacturer/quotation-comparison')}
+                style={styles.card}
+              >
+                <View style={styles.topRow}>
+                  <Text style={styles.rfqId}>{req.id}</Text>
+                  <StatusBadge
+                    label={req.status}
+                    tone={req.status === 'ORDERED' ? 'green' : req.status === 'QUOTED' ? 'blue' : 'amber'}
+                  />
+                </View>
+                <Text style={styles.title}>
+                  {req.rawMaterial} · {formatWeight(req.requiredQuantity, req.unit)}
+                </Text>
+                <Text style={styles.meta}>
+                  Grade {req.qualityGrade} · Max ₹{req.maxPricePerUnit}/{req.unit} · By {req.requiredDeliveryDate}
+                </Text>
+              </Pressable>
+            ))}
+          </>
+        )}
 
         <SectionTitle title="Reorder alerts" />
         {lowStock.map((item) => (
@@ -58,10 +87,14 @@ export default function ManufacturerProcurementScreen() {
               {item.grade} · Remaining: {formatWeight(item.availableKg, item.unit)}
             </Text>
             <Button
-              title="Request / Compare quotes"
+              title="Find & Rank FPOs"
               compact
               variant="secondary"
-              onPress={() => router.push('/manufacturer/quotation-comparison')}
+              onPress={() =>
+                router.push(
+                  `/manufacturer/quotation-comparison?material=${encodeURIComponent(item.name)}` as any
+                )
+              }
               style={{ marginTop: 8 }}
             />
           </View>
@@ -81,7 +114,7 @@ export default function ManufacturerProcurementScreen() {
                 tone={q.status === 'NEW' ? 'amber' : 'blue'}
               />
             </View>
-            <Text style={styles.title}>{q.ingredientName} · {formatWeight(q.quantityKg)}</Text>
+            <Text style={styles.title}>{q.ingredientName} · {formatWeight(q.quantityKg, q.unit ?? 'kg')}</Text>
             <Text style={styles.meta}>
               Target delivery {q.deliveryBy} · {q.packaging}
             </Text>

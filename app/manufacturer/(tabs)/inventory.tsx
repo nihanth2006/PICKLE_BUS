@@ -93,7 +93,11 @@ export default function ManufacturerInventoryScreen() {
                       title="Reorder from FPO suppliers"
                       variant="secondary"
                       compact
-                      onPress={() => router.push('/manufacturer/quotation-comparison')}
+                      onPress={() =>
+                        router.push(
+                          `/manufacturer/quotation-comparison?material=${encodeURIComponent(item.name)}` as any
+                        )
+                      }
                       style={{ marginTop: 8 }}
                     />
                   )}

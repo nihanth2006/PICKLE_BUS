@@ -91,12 +91,12 @@ export default function OnboardingScreen() {
             onPress={handleNext}
           />
           <Button
-            title="Select role directly"
+            title="Sign in directly"
             variant="ghost"
             fullWidth
             onPress={() => {
               completeOnboarding();
-              router.push('/onboarding/role-select');
+              router.push('/auth/login');
             }}
           />
         </View>

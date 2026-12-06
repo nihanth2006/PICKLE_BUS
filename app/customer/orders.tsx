@@ -89,32 +89,46 @@ export default function CustomerOrdersScreen() {
                 </View>
 
                 {isDelivered ? (
-                  <View style={styles.btnRow}>
-                    <View style={styles.halfBtn}>
-                      <Button
-                        title="Return / refund"
-                        variant="secondary"
-                        compact
-                        onPress={() =>
-                          router.push({
-                            pathname: '/customer/returns',
-                            params: { orderId: order.id },
-                          })
-                        }
-                      />
-                    </View>
-                    <View style={styles.halfBtn}>
-                      <Button
-                        title="Report issue"
-                        variant="secondary"
-                        compact
-                        onPress={() =>
-                          router.push({
-                            pathname: '/customer/complaints',
-                            params: { orderId: order.id },
-                          })
-                        }
-                      />
+                  <View style={{ gap: 8 }}>
+                    <Button
+                      title="Share Taste Feedback"
+                      variant="turmeric"
+                      compact
+                      fullWidth
+                      onPress={() =>
+                        router.push({
+                          pathname: '/customer/taste-feedback',
+                          params: { orderId: order.id },
+                        })
+                      }
+                    />
+                    <View style={styles.btnRow}>
+                      <View style={styles.halfBtn}>
+                        <Button
+                          title="Return / refund"
+                          variant="secondary"
+                          compact
+                          onPress={() =>
+                            router.push({
+                              pathname: '/customer/returns',
+                              params: { orderId: order.id },
+                            })
+                          }
+                        />
+                      </View>
+                      <View style={styles.halfBtn}>
+                        <Button
+                          title="Report issue"
+                          variant="secondary"
+                          compact
+                          onPress={() =>
+                            router.push({
+                              pathname: '/customer/complaints',
+                              params: { orderId: order.id },
+                            })
+                          }
+                        />
+                      </View>
                     </View>
                   </View>
                 ) : isCancelled ? (

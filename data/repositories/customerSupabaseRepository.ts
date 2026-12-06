@@ -8,9 +8,11 @@ import {
   CustomerOrder,
   CustomerProduct,
   DeliveryAddress,
+  ManufacturerApplicationStatus,
   ProductImageRecord,
   ReturnRequest,
   Role,
+  SupplierProfile,
   TasteProfile,
 } from '@/types';
 
@@ -21,10 +23,15 @@ export interface CustomerAuthUser {
   mobile?: string;
   role?: 'customer' | 'supplier' | 'manufacturer' | 'admin';
   isAdmin?: boolean;
+  isSuperAdmin?: boolean;
+  platformRoles?: string[];
+  authorizedRoles?: Role[];
 }
 
 export interface CustomerSyncPayload {
   user: CustomerAuthUser | null;
+  authorizedRoles?: Role[];
+  supplierProfile?: SupplierProfile | null;
   categories?: CategoryRecord[];
   products?: CustomerProduct[];
   tasteProfile?: TasteProfile;
@@ -164,6 +171,163 @@ async function getAuthenticatedUserId(): Promise<string | null> {
   return data.user?.id ?? null;
 }
 
+function mapSupplierProfileRow(row: any): SupplierProfile {
+  return {
+    id: row.id,
+    orgName: row.org_name ?? '',
+    supplierType: row.supplier_type ?? 'Farmer Producer Organization',
+    contactPerson: row.contact_person ?? '',
+    email: row.email ?? '',
+    mobile: row.mobile ?? '',
+    aadhaarLast4: row.aadhaar_last4 ?? '',
+    aadhaarVerified: Boolean(row.aadhaar_verified),
+    accountHolderName: row.account_holder_name ?? '',
+    bankName: row.bank_name ?? '',
+    accountNumber: row.account_number ?? '',
+    ifscCode: row.ifsc_code ?? '',
+    branchName: row.branch_name ?? '',
+    verificationStatus: row.verification_status ?? 'Pending',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function normalizeAuthorizedRoles(input: {
+  platformRoleIds: string[];
+  isAdminFromAdminUsers: boolean;
+  profileRole?: string | null;
+  hasManufacturerProfile: boolean;
+  hasSupplierProfile: boolean;
+}): {
+  authorizedRoles: Role[];
+  isAdmin: boolean;
+  isSuperAdmin: boolean;
+  primaryRole: CustomerAuthUser['role'];
+} {
+  const roleSet = new Set<Role>();
+  let isSuperAdmin = input.isAdminFromAdminUsers || input.profileRole === 'admin';
+  let isAdmin = isSuperAdmin;
+
+  for (const r of input.platformRoleIds) {
+    if (r === 'super_admin' || r === 'verification_admin') {
+      roleSet.add('verification_admin');
+      isAdmin = true;
+      if (r === 'super_admin') isSuperAdmin = true;
+    } else if (r === 'manufacturer') {
+      roleSet.add('manufacturer');
+    } else if (r === 'supplier') {
+      roleSet.add('supplier');
+    } else if (r === 'customer') {
+      roleSet.add('customer');
+    } else if (r === 'admin') {
+      roleSet.add('verification_admin');
+      isAdmin = true;
+      isSuperAdmin = true;
+    }
+  }
+
+  if (input.isAdminFromAdminUsers || input.profileRole === 'admin') {
+    roleSet.add('verification_admin');
+    isAdmin = true;
+    isSuperAdmin = true;
+  }
+  if (input.profileRole === 'manufacturer' || input.hasManufacturerProfile) {
+    roleSet.add('manufacturer');
+  }
+  if (input.profileRole === 'supplier' || input.hasSupplierProfile) {
+    roleSet.add('supplier');
+  }
+
+  // Super Admin / Admin accounts must see ONLY the Super Admin workspace (verification_admin)
+  // and must never have customer workspace or multiple workspace selectors.
+  if (isAdmin || isSuperAdmin) {
+    roleSet.clear();
+    roleSet.add('verification_admin');
+  }
+
+  // Only treat customer_profiles.role === 'customer' as an active customer workspace
+  // when platform_user_roles does not yet have explicit role rows, or when no other role matched.
+  if (
+    !isAdmin &&
+    !isSuperAdmin &&
+    (roleSet.size === 0 ||
+      (input.platformRoleIds.length === 0 && input.profileRole === 'customer'))
+  ) {
+    roleSet.add('customer');
+  }
+
+  const ordered: Role[] = [];
+  for (const candidate of ['verification_admin', 'manufacturer', 'supplier', 'customer'] as Role[]) {
+    if (roleSet.has(candidate)) ordered.push(candidate);
+  }
+
+  let primaryRole: CustomerAuthUser['role'] = 'customer';
+  if (isAdmin) primaryRole = 'admin';
+  else if (ordered.includes('manufacturer')) primaryRole = 'manufacturer';
+  else if (ordered.includes('supplier')) primaryRole = 'supplier';
+
+  return {
+    authorizedRoles: ordered,
+    isAdmin,
+    isSuperAdmin,
+    primaryRole,
+  };
+}
+
+async function resolveAuthContextFromSupabase(userId: string) {
+  if (!supabase) {
+    return {
+      profile: null as any,
+      authorizedRoles: ['customer'] as Role[],
+      platformRoles: [] as string[],
+      isAdmin: false,
+      isSuperAdmin: false,
+      primaryRole: 'customer' as CustomerAuthUser['role'],
+      manufacturerStatus: null as ManufacturerApplicationStatus | null,
+      supplierProfile: null as SupplierProfile | null,
+    };
+  }
+
+  const [profileRes, adminRes, rolesRes, mfgRes, supRes] = await Promise.all([
+    supabase.from('customer_profiles').select('*').eq('id', userId).maybeSingle(),
+    supabase.from('admin_users').select('user_id').eq('user_id', userId).maybeSingle(),
+    supabase.from('platform_user_roles').select('role_id').eq('user_id', userId),
+    supabase.from('manufacturer_profiles').select('status').eq('id', userId).maybeSingle(),
+    supabase.from('supplier_profiles').select('*').eq('id', userId).maybeSingle(),
+  ]);
+
+  const profile = profileRes.data ?? null;
+  const platformRoleIds =
+    !rolesRes.error && Array.isArray(rolesRes.data)
+      ? rolesRes.data.map((r: any) => String(r.role_id))
+      : [];
+  const manufacturerStatus =
+    !mfgRes.error && mfgRes.data?.status
+      ? (mfgRes.data.status as ManufacturerApplicationStatus)
+      : null;
+  const supplierProfile =
+    !supRes.error && supRes.data ? mapSupplierProfileRow(supRes.data) : null;
+
+  const resolved = normalizeAuthorizedRoles({
+    platformRoleIds,
+    isAdminFromAdminUsers: Boolean(!adminRes.error && adminRes.data?.user_id),
+    profileRole: profile?.role ?? null,
+    hasManufacturerProfile: Boolean(manufacturerStatus),
+    hasSupplierProfile: Boolean(supplierProfile),
+  });
+
+  return {
+    profile,
+    authorizedRoles: resolved.authorizedRoles,
+    platformRoles: platformRoleIds,
+    isAdmin: resolved.isAdmin,
+    isSuperAdmin: resolved.isSuperAdmin,
+    primaryRole: resolved.primaryRole,
+    manufacturerStatus,
+    supplierProfile,
+  };
+}
+
 export const customerSupabaseRepository = {
   isConfigured(): boolean {
     return isSupabaseConfigured();
@@ -172,42 +336,91 @@ export const customerSupabaseRepository = {
   async signInCustomer(
     email: string,
     password: string
-  ): Promise<{ user: CustomerAuthUser | null; error?: string }> {
+  ): Promise<{
+    user: CustomerAuthUser | null;
+    authorizedRoles: Role[];
+    manufacturerStatus: ManufacturerApplicationStatus | null;
+    supplierProfile: SupplierProfile | null;
+    error?: string;
+  }> {
     if (!supabase) {
-      return { user: null, error: 'Supabase is not configured' };
+      return {
+        user: null,
+        authorizedRoles: [],
+        manufacturerStatus: null,
+        supplierProfile: null,
+        error: 'Supabase is not configured',
+      };
     }
     const { data, error } = await supabase.auth.signInWithPassword({
       email: email.trim(),
       password,
     });
     if (error || !data.user) {
-      return { user: null, error: error?.message ?? 'Invalid credentials' };
+      return {
+        user: null,
+        authorizedRoles: [],
+        manufacturerStatus: null,
+        supplierProfile: null,
+        error: error?.message ?? 'Invalid email or password',
+      };
     }
+
     const meta = data.user.user_metadata ?? {};
-    const [profileRes, adminRes] = await Promise.all([
-      supabase
-        .from('customer_profiles')
-        .select('full_name, email, mobile, role')
-        .eq('id', data.user.id)
-        .maybeSingle(),
-      supabase
-        .from('admin_users')
-        .select('user_id')
-        .eq('user_id', data.user.id)
-        .maybeSingle(),
-    ]);
-    const profile = profileRes.data;
-    const isAdmin = Boolean(adminRes.data?.user_id) || profile?.role === 'admin';
+    const ctx = await resolveAuthContextFromSupabase(data.user.id);
+
     return {
       user: {
         id: data.user.id,
-        email: profile?.email ?? data.user.email ?? email.trim(),
-        fullName: profile?.full_name ?? meta.full_name ?? (data.user.email?.split('@')[0] || 'Customer'),
-        mobile: profile?.mobile ?? meta.mobile,
-        role: (profile?.role as CustomerAuthUser['role']) ?? (meta.role as CustomerAuthUser['role']) ?? 'customer',
-        isAdmin,
+        email: ctx.profile?.email ?? data.user.email ?? email.trim(),
+        fullName:
+          ctx.profile?.full_name ??
+          meta.full_name ??
+          (data.user.email?.split('@')[0] || 'User'),
+        mobile: ctx.profile?.mobile ?? meta.mobile,
+        role: ctx.primaryRole,
+        isAdmin: ctx.isAdmin,
+        isSuperAdmin: ctx.isSuperAdmin,
+        platformRoles: ctx.platformRoles,
+        authorizedRoles: ctx.authorizedRoles,
       },
+      authorizedRoles: ctx.authorizedRoles,
+      manufacturerStatus: ctx.manufacturerStatus,
+      supplierProfile: ctx.supplierProfile,
     };
+  },
+
+  async updatePassword(newPassword: string): Promise<{ ok: boolean; error?: string }> {
+    if (!supabase) {
+      return { ok: false, error: 'Supabase is not configured' };
+    }
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    return { ok: true };
+  },
+
+  async resetPasswordForEmail(email: string): Promise<{ ok: boolean; error?: string }> {
+    if (!supabase) {
+      return { ok: false, error: 'Supabase is not configured' };
+    }
+    const trimmed = email.trim();
+    if (!trimmed) {
+      return { ok: false, error: 'Enter your email address first' };
+    }
+    const redirectTo =
+      typeof window !== 'undefined' && window.location?.origin
+        ? `${window.location.origin}/reset-password`
+        : undefined;
+    const { error } = await supabase.auth.resetPasswordForEmail(
+      trimmed,
+      redirectTo ? { redirectTo } : undefined
+    );
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    return { ok: true };
   },
 
   async signUpCustomer(params: {
@@ -215,17 +428,14 @@ export const customerSupabaseRepository = {
     password: string;
     fullName: string;
     mobile: string;
-    role?: Role;
-    fssaiNumber?: string;
-    orgName?: string;
-    productionScale?: string;
   }): Promise<{ user: CustomerAuthUser | null; error?: string; needsEmailConfirm?: boolean }> {
     if (!supabase) {
       return { user: null, error: 'Supabase is not configured' };
     }
-    const requestedRole: Role =
-      params.role === 'supplier' || params.role === 'manufacturer' ? params.role : 'customer';
 
+    // Security: NEVER pass a privileged or chosen role inside frontend signup metadata.
+    // All newly registered users start strictly with the lowest-privilege 'customer' role
+    // assigned server-side by the database trigger.
     const { data, error } = await supabase.auth.signUp({
       email: params.email.trim(),
       password: params.password,
@@ -233,10 +443,6 @@ export const customerSupabaseRepository = {
         data: {
           full_name: params.fullName.trim(),
           mobile: params.mobile.trim(),
-          role: requestedRole,
-          ...(params.fssaiNumber ? { fssai_number: params.fssaiNumber.trim() } : {}),
-          ...(params.orgName ? { org_name: params.orgName.trim() } : {}),
-          ...(params.productionScale ? { production_scale: params.productionScale } : {}),
         },
       },
     });
@@ -244,7 +450,7 @@ export const customerSupabaseRepository = {
       return { user: null, error: error.message };
     }
     if (!data.user) {
-      return { user: null, error: 'Unable to create customer account' };
+      return { user: null, error: 'Unable to create account' };
     }
     if (data.session) {
       await supabase.from('customer_profiles').upsert(
@@ -253,7 +459,7 @@ export const customerSupabaseRepository = {
           full_name: params.fullName.trim(),
           email: params.email.trim(),
           mobile: params.mobile.trim(),
-          role: requestedRole,
+          role: 'customer',
         },
         { onConflict: 'id' }
       );
@@ -264,11 +470,95 @@ export const customerSupabaseRepository = {
         email: data.user.email ?? params.email.trim(),
         fullName: params.fullName.trim(),
         mobile: params.mobile.trim(),
-        role: requestedRole,
+        role: 'customer',
         isAdmin: false,
+        authorizedRoles: ['customer'],
       },
       needsEmailConfirm: !data.session,
     };
+  },
+
+  async registerSupplierProfile(params: {
+    orgName: string;
+    supplierType: string;
+    contactPerson: string;
+    email: string;
+    mobile: string;
+    aadhaarNumber: string;
+    aadhaarVerified: boolean;
+    accountHolderName: string;
+    bankName: string;
+    accountNumber: string;
+    ifscCode: string;
+    branchName: string;
+  }): Promise<{ supplierProfile: SupplierProfile | null; error?: string }> {
+    if (!supabase) {
+      return { supplierProfile: null, error: 'Supabase is not configured' };
+    }
+    const { data: userRes } = await supabase.auth.getUser();
+    const userId = userRes.user?.id;
+    if (!userId) {
+      return { supplierProfile: null, error: 'Authenticated session required' };
+    }
+
+    const aadhaarDigits = params.aadhaarNumber.replace(/\D/g, '');
+    const aadhaarLast4 = aadhaarDigits.slice(-4);
+
+    const rpcRes = await supabase.rpc('register_supplier_onboarding', {
+      p_org_name: params.orgName.trim(),
+      p_supplier_type: params.supplierType.trim(),
+      p_contact_person: params.contactPerson.trim(),
+      p_email: params.email.trim(),
+      p_mobile: params.mobile.trim(),
+      p_aadhaar_last4: aadhaarLast4,
+      p_aadhaar_verified: params.aadhaarVerified,
+      p_account_holder_name: params.accountHolderName.trim(),
+      p_bank_name: params.bankName.trim(),
+      p_account_number: params.accountNumber.trim(),
+      p_ifsc_code: params.ifscCode.trim().toUpperCase(),
+      p_branch_name: params.branchName.trim(),
+    });
+
+    if (!rpcRes.error && rpcRes.data) {
+      return { supplierProfile: mapSupplierProfileRow(rpcRes.data) };
+    }
+
+    // Fallback when unified_auth_migration.sql has not yet been applied
+    const { data, error } = await supabase
+      .from('supplier_profiles')
+      .upsert(
+        {
+          id: userId,
+          org_name: params.orgName.trim(),
+          supplier_type: params.supplierType.trim(),
+          contact_person: params.contactPerson.trim(),
+          email: params.email.trim(),
+          mobile: params.mobile.trim(),
+          aadhaar_last4: aadhaarLast4,
+          aadhaar_verified: params.aadhaarVerified,
+          account_holder_name: params.accountHolderName.trim(),
+          bank_name: params.bankName.trim(),
+          account_number: params.accountNumber.trim(),
+          ifsc_code: params.ifscCode.trim().toUpperCase(),
+          branch_name: params.branchName.trim(),
+          verification_status: 'Pending',
+        },
+        { onConflict: 'id' }
+      )
+      .select('*')
+      .single();
+
+    if (error || !data) {
+      return {
+        supplierProfile: null,
+        error:
+          error?.message ??
+          rpcRes.error?.message ??
+          'Unable to save supplier profile. Run supabase/unified_auth_migration.sql in Supabase SQL Editor.',
+      };
+    }
+
+    return { supplierProfile: mapSupplierProfileRow(data) };
   },
 
   async signOutCustomer(): Promise<void> {
@@ -375,8 +665,7 @@ export const customerSupabaseRepository = {
       }
 
       const [
-        profileRes,
-        adminRes,
+        authCtx,
         addressesRes,
         wishlistRes,
         cartRes,
@@ -384,8 +673,7 @@ export const customerSupabaseRepository = {
         returnsRes,
         complaintsRes,
       ] = await Promise.all([
-        supabase.from('customer_profiles').select('*').eq('id', authUser.id).maybeSingle(),
-        supabase.from('admin_users').select('user_id').eq('user_id', authUser.id).maybeSingle(),
+        resolveAuthContextFromSupabase(authUser.id),
         supabase
           .from('customer_addresses')
           .select('*')
@@ -440,18 +728,22 @@ export const customerSupabaseRepository = {
       }
 
       const meta = authUser.user_metadata ?? {};
-      const profile = profileRes.data;
-      const isAdmin = Boolean(adminRes.data?.user_id) || profile?.role === 'admin';
+      const profile = authCtx.profile;
 
       return {
         user: {
           id: authUser.id,
           email: profile?.email ?? authUser.email ?? '',
-          fullName: profile?.full_name ?? meta.full_name ?? 'Customer',
+          fullName: profile?.full_name ?? meta.full_name ?? 'User',
           mobile: profile?.mobile ?? meta.mobile,
-          role: (profile?.role as CustomerAuthUser['role']) ?? 'customer',
-          isAdmin,
+          role: authCtx.primaryRole,
+          isAdmin: authCtx.isAdmin,
+          isSuperAdmin: authCtx.isSuperAdmin,
+          platformRoles: authCtx.platformRoles,
+          authorizedRoles: authCtx.authorizedRoles,
         },
+        authorizedRoles: authCtx.authorizedRoles,
+        supplierProfile: authCtx.supplierProfile,
         categories: categories ?? undefined,
         products: products ?? undefined,
         tasteProfile: parseTasteProfile(profile?.taste_profile),

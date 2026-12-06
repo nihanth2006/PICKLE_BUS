@@ -134,7 +134,7 @@ export default function ManufacturerProfileScreen() {
           fullWidth
           onPress={() => {
             signOut();
-            router.replace('/onboarding/role-select');
+            router.replace('/auth/login');
           }}
           style={{ marginTop: 10 }}
         />

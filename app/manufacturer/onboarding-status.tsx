@@ -336,7 +336,7 @@ export default function ManufacturerOnboardingStatusScreen() {
             fullWidth
             onPress={() => {
               signOut();
-              router.replace('/onboarding/role-select');
+              router.replace('/auth/login');
             }}
             style={{ marginTop: 14 }}
           />

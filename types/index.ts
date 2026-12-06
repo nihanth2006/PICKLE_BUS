@@ -1,5 +1,51 @@
 export type Role = 'customer' | 'supplier' | 'manufacturer' | 'verification_admin';
 
+export type PlatformRoleId =
+  | 'super_admin'
+  | 'verification_admin'
+  | 'manufacturer'
+  | 'supplier'
+  | 'customer';
+
+export interface VerificationAdminMember {
+  userId: string;
+  fullName: string;
+  email: string;
+  roleId: PlatformRoleId | string;
+  isSuperAdmin: boolean;
+  status: 'Active' | 'Invitation Pending';
+  assignedAt: string;
+  lastSignInAt?: string | null;
+}
+
+export interface SupplierProfile {
+  id: string;
+  orgName: string;
+  supplierType: string;
+  contactPerson: string;
+  email: string;
+  mobile: string;
+  aadhaarLast4: string;
+  aadhaarVerified: boolean;
+  accountHolderName: string;
+  bankName: string;
+  accountNumber: string;
+  ifscCode: string;
+  branchName: string;
+  verificationStatus: 'Pending' | 'Under Review' | 'Verified' | 'Rejected';
+  city?: string;
+  district?: string;
+  state?: string;
+  pinCode?: string;
+  serviceableLocations?: string[];
+  estimatedLeadDays?: number;
+  fssaiOrRegNo?: string;
+  docsVerified?: boolean;
+  description?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export type LanguageCode = 'en' | 'hi' | 'mr' | 'gu' | 'ta' | 'te';
 
 export interface DeliveryAddress {
@@ -154,6 +200,8 @@ export interface TasteProfile {
 
 export interface SupplierIngredient {
   id: string;
+  ownerId?: string;
+  fpoId?: string;
   name: string;
   category: string;
   grade: string;
@@ -166,6 +214,8 @@ export interface SupplierIngredient {
   status: 'Available' | 'Low stock' | 'Unavailable';
   origin: string;
   leadTime: string;
+  estimatedDeliveryDays?: number;
+  serviceableLocations?: string[];
   validUntil: string;
   image: string;
   description: string;
@@ -174,11 +224,17 @@ export interface SupplierIngredient {
 
 export interface QuotationRequest {
   id: string;
+  ownerId?: string;
+  fpoId?: string;
+  requestId?: string;
+  ingredientId?: string;
   manufacturerName: string;
   location: string;
   ingredientName: string;
   grade: string;
   quantityKg: number;
+  unit?: 'kg' | 'quintal' | 'L';
+  maxBudgetPerUnit?: number;
   deliveryBy: string;
   deadline: string;
   timeRemaining: string;
@@ -193,6 +249,11 @@ export interface QuotationRequest {
 
 export interface SupplierOrder {
   id: string;
+  ownerId?: string;
+  fpoId?: string;
+  fpoName?: string;
+  requestId?: string;
+  ingredientId?: string;
   manufacturerName: string;
   address: string;
   createdDate: string;
@@ -201,12 +262,15 @@ export interface SupplierOrder {
   grade: string;
   lotId: string;
   quantityKg: number;
+  unit?: 'kg' | 'quintal' | 'L';
   pricePerKg: number;
   deliveryCharge: number;
   totalValue: number;
   paymentTerms: string;
   status: 'NEW' | 'CONFIRMED' | 'PREPARING' | 'DISPATCHED' | 'COMPLETED';
   image: string;
+  splitGroupId?: string;
+  idempotencyKey?: string;
 }
 
 export interface ShipmentTracking {
@@ -491,3 +555,361 @@ export interface ManufacturerApplicationDetail {
   products: ManufacturerProduct[];
 }
 
+export type ProcurementUnit = 'kg' | 'L';
+
+export type EligibilityStatus = 'eligible' | 'partially_eligible' | 'ineligible';
+
+export interface ProcurementRequirement {
+  id: string;
+  manufacturerId?: string;
+  rawMaterial: string;
+  unit: ProcurementUnit;
+  requiredQuantity: number;
+  qualityGrade: string;
+  maxPricePerUnit: number;
+  requiredDeliveryDate: string;
+  deliveryAddress: string;
+  deliveryCityState?: string;
+  notes?: string;
+  status: 'DRAFT' | 'EVALUATED' | 'QUOTED' | 'ORDERED' | 'PARTIALLY_ORDERED';
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface RegisteredFpoRecord {
+  id: string;
+  orgName: string;
+  supplierType: string;
+  contactPerson: string;
+  email: string;
+  mobile: string;
+  city: string;
+  district: string;
+  state: string;
+  pinCode: string;
+  locationLabel: string;
+  serviceableLocations: string[];
+  estimatedLeadDays: number;
+  fssaiOrRegNo: string;
+  verificationStatus: 'Pending' | 'Under Review' | 'Verified' | 'Rejected';
+  aadhaarVerified: boolean;
+  docsVerified: boolean;
+  description: string;
+  inventory: SupplierIngredient[];
+  qualityRecords: QualityRecord[];
+  shipments: ShipmentTracking[];
+  quotations: QuotationRequest[];
+}
+
+export interface EligibilityCheckItem {
+  key: 'product' | 'stock' | 'location' | 'budget' | 'documents';
+  label: string;
+  status: 'PASS' | 'PARTIAL' | 'FAIL';
+  detail: string;
+}
+
+export interface FpoScoreBreakdown {
+  qualityScore: number;
+  deliveryScore: number;
+  priceScore: number;
+  availabilityScore: number;
+  totalScore: number;
+  weights: {
+    quality: 30;
+    delivery: 25;
+    price: 25;
+    availability: 20;
+  };
+}
+
+export interface FpoRankingResult {
+  id: string;
+  requestId: string;
+  fpoId: string;
+  fpoName: string;
+  fpoLocation: string;
+  fssaiOrRegNo: string;
+  supplierType: string;
+  contactPerson: string;
+  mobile: string;
+  matchedIngredientId?: string;
+  matchedIngredientName?: string;
+  matchedGrade?: string;
+  matchedLotId?: string;
+  unit: ProcurementUnit;
+  pricePerUnit: number;
+  availableQuantity: number;
+  minOrderQuantity: number;
+  estimatedDeliveryDays: number;
+  estimatedDeliveryLabel: string;
+  verificationStatus: 'Pending' | 'Under Review' | 'Verified' | 'Rejected';
+  docsVerified: boolean;
+  eligibilityStatus: EligibilityStatus;
+  eligibilityChecks: EligibilityCheckItem[];
+  eligibilitySummary: string;
+  rankPosition: number;
+  breakdown: FpoScoreBreakdown;
+  explanationPoints: string[];
+  activeQuote?: QuotationRequest;
+  fpoRecord: RegisteredFpoRecord;
+}
+
+export interface SplitAllocationItem {
+  fpoId: string;
+  fpoName: string;
+  fpoLocation: string;
+  ingredientId: string;
+  lotId: string;
+  grade: string;
+  unit: ProcurementUnit;
+  allocatedQuantity: number;
+  availableQuantity: number;
+  pricePerUnit: number;
+  lineTotal: number;
+  estimatedDeliveryLabel: string;
+  score: number;
+  eligibilityStatus: EligibilityStatus;
+}
+
+export interface SplitAllocationPlan {
+  requestId: string;
+  rawMaterial: string;
+  unit: ProcurementUnit;
+  targetQuantity: number;
+  allocatedQuantity: number;
+  shortfallQuantity: number;
+  isFullyCovered: boolean;
+  weightedAvgPrice: number;
+  totalEstimatedCost: number;
+  allocations: SplitAllocationItem[];
+}
+
+export interface MarketplaceMediaAttachment {
+  name: string;
+  path: string;
+  url: string;
+  mimeType: string;
+}
+
+export type FpoListingStatus = 'ACTIVE' | 'LOW_STOCK' | 'SOLD_OUT' | 'EXPIRED' | 'ARCHIVED';
+
+export interface FpoProductListing {
+  id: string;
+  fpoId: string;
+  fpoName: string;
+  rawMaterial: string;
+  category: string;
+  qualityGrade: string;
+  unit: 'kg' | 'quintal' | 'L';
+  availableQuantity: number;
+  reservedQuantity: number;
+  minOrderQuantity: number;
+  pricePerUnit: number;
+  harvestAvailableDate: string;
+  expectedDeliveryDays: number;
+  expectedDeliveryLabel: string;
+  pickupDeliveryLocations: string[];
+  origin: string;
+  lotId: string;
+  description: string;
+  productImages: MarketplaceMediaAttachment[];
+  qualityCertificates: MarketplaceMediaAttachment[];
+  expiresAt: string;
+  status: FpoListingStatus;
+  linkedIngredientId?: string;
+  verificationStatus?: 'Pending' | 'Under Review' | 'Verified' | 'Rejected';
+  docsVerified?: boolean;
+  fpoCity?: string;
+  fpoDistrict?: string;
+  fpoState?: string;
+  fssaiOrRegNo?: string;
+  contactPerson?: string;
+  mobile?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type FpoRecipientStatus = 'NEW' | 'VIEWED' | 'QUOTED' | 'ACCEPTED' | 'DECLINED' | 'ORDERED';
+
+export interface FpoRequestRecipient {
+  id: string;
+  requestId: string;
+  manufacturerId: string;
+  manufacturerName: string;
+  fpoId: string;
+  fpoName: string;
+  matchedListingId?: string;
+  matchedIngredientId?: string;
+  rawMaterial: string;
+  qualityGrade: string;
+  requiredQuantity: number;
+  unit: ProcurementUnit;
+  maxPricePerUnit: number;
+  requiredDeliveryDate: string;
+  deliveryAddress: string;
+  deliveryCityState: string;
+  notes: string;
+  matchScore: number;
+  eligibilityStatus: EligibilityStatus;
+  eligibilitySummary: string;
+  status: FpoRecipientStatus;
+  supplierNote: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ManufacturerListingMatch {
+  id: string;
+  listingId: string;
+  fpoId: string;
+  fpoName: string;
+  requestId: string;
+  manufacturerId: string;
+  rawMaterial: string;
+  matchScore: number;
+  eligibilityStatus: EligibilityStatus;
+  matchSummary: string;
+  notified: boolean;
+  createdAt?: string;
+}
+
+export type FpoQuoteStatus =
+  | 'REQUESTED'
+  | 'DRAFT'
+  | 'QUOTED'
+  | 'NEGOTIATING'
+  | 'ACCEPTED'
+  | 'DECLINED'
+  | 'CONVERTED_TO_PO';
+
+export interface FpoMarketplaceQuote {
+  id: string;
+  requestId?: string;
+  recipientId?: string;
+  listingId?: string;
+  manufacturerId: string;
+  manufacturerName: string;
+  fpoId: string;
+  fpoName: string;
+  initiatedBy: 'manufacturer' | 'supplier';
+  rawMaterial: string;
+  qualityGrade: string;
+  quantity: number;
+  unit: 'kg' | 'quintal' | 'L';
+  targetPricePerUnit?: number;
+  quotedPricePerUnit?: number;
+  deliveryCharge: number;
+  deliveryBy: string;
+  packaging: string;
+  paymentTerms: string;
+  notes: string;
+  status: FpoQuoteStatus;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type ProcurementNotificationEventType =
+  | 'REQUEST_SENT_TO_FPO'
+  | 'LISTING_MATCHED_MANUFACTURER'
+  | 'QUOTE_SUBMITTED'
+  | 'SUPPLY_REQUESTED'
+  | 'PO_CREATED'
+  | 'PO_STATUS_CHANGED';
+
+export interface ProcurementNotification {
+  id: string;
+  recipientUserId: string;
+  recipientRole: 'supplier' | 'manufacturer';
+  eventType: ProcurementNotificationEventType;
+  title: string;
+  body: string;
+  targetRoute: string;
+  referenceId?: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface MarketplaceListingMatchEvaluation {
+  listing: FpoProductListing;
+  matchedRequest: ProcurementRequirement | null;
+  isMatch: boolean;
+  eligibilityStatus: EligibilityStatus;
+  score: number;
+  breakdown: FpoScoreBreakdown;
+  checks: EligibilityCheckItem[];
+  summary: string;
+}
+
+export type SpiceFeedbackOption = 'Too mild' | 'Slightly mild' | 'Just right' | 'Too spicy' | 'Extremely spicy';
+export type SournessFeedbackOption = 'Not sour enough' | 'Slightly sour' | 'Just right' | 'Too sour' | 'Extremely sour';
+export type SaltinessFeedbackOption = 'Not salty enough' | 'Slightly low' | 'Just right' | 'Too salty' | 'Extremely salty';
+export type OilLevelFeedbackOption = 'Too little oil' | 'Slightly less oil' | 'Just right' | 'Too much oil';
+export type SweetnessFeedbackOption = 'Not sweet enough' | 'Slightly sweet' | 'Balanced' | 'Too sweet';
+export type AdditionalTasteIssue =
+  | 'Bitter taste'
+  | 'Unusual taste'
+  | 'Unusual smell'
+  | 'Unpleasant mango texture'
+  | 'Hard mango pieces'
+  | 'Too much chilli flavour'
+  | 'Too much salt flavour'
+  | 'Other';
+
+export type TasteComplaintCategory =
+  | 'Spice Level'
+  | 'Sourness'
+  | 'Saltiness'
+  | 'Oil Level'
+  | 'Sweetness'
+  | 'Bitterness'
+  | 'Aroma and Smell'
+  | 'Texture'
+  | 'Other Taste Issues';
+
+export type InvestigationStatus =
+  | 'New'
+  | 'Under Review'
+  | 'Investigation in Progress'
+  | 'Action Required'
+  | 'Investigation Completed'
+  | 'Closed';
+
+export interface TasteInternalNote {
+  id: string;
+  author: string;
+  note: string;
+  createdAt: string;
+}
+
+export interface TasteFeedbackSubmission {
+  id: string;
+  customerId: string;
+  customerName: string;
+  orderId: string;
+  productId: string;
+  productName: string;
+  batchRef?: string;
+  spiceFeedback: SpiceFeedbackOption;
+  sournessFeedback: SournessFeedbackOption;
+  saltinessFeedback: SaltinessFeedbackOption;
+  oilFeedback: OilLevelFeedbackOption;
+  sweetnessFeedback: SweetnessFeedbackOption;
+  additionalIssues: AdditionalTasteIssue[];
+  overallRating: number;
+  wouldBuyAgain: 'Yes' | 'Maybe' | 'No';
+  writtenComment?: string;
+  photoUrl?: string;
+  categories: {
+    category: TasteComplaintCategory;
+    subcategory: string;
+    confidence: number;
+  }[];
+  investigationStatus: InvestigationStatus;
+  assignedOwner?: string;
+  internalNotes?: TasteInternalNote[];
+  findings?: string;
+  possibleCauses?: string[];
+  correctiveActions?: string[];
+  completedAt?: string;
+  createdAt: string;
+}

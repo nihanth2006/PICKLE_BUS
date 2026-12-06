@@ -56,6 +56,12 @@ export default function ManufacturerMoreScreen() {
       route: '/manufacturer/procurement',
     },
     {
+      icon: 'storefront-outline',
+      title: 'Supplier Marketplace',
+      sub: 'Browse live FPO raw materials, compare & order',
+      route: '/manufacturer/supplier-marketplace',
+    },
+    {
       icon: 'git-compare-outline',
       title: 'Quotation comparison',
       sub: 'Weighted FPO scoring & ranking',
@@ -66,6 +72,12 @@ export default function ManufacturerMoreScreen() {
       title: 'Purchase orders',
       sub: 'Track active & received raw deliveries',
       route: '/manufacturer/purchase-orders',
+    },
+    {
+      icon: 'sparkles-outline',
+      title: 'Taste Complaint Classification',
+      sub: 'Sensory feedback intelligence & batch investigations',
+      route: '/manufacturer/taste-complaint-classification',
     },
     {
       icon: 'warning-outline',

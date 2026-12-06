@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Colors, Fonts, Radii } from '@/constants/theme';
@@ -14,6 +14,7 @@ import { SupportTicketValues, supportTicketSchema } from '@/services';
 const CATEGORIES = ['Taste concern', 'Leakage', 'Damaged package', 'Incorrect product'];
 
 export default function CustomerComplaintsScreen() {
+  const router = useRouter();
   const params = useLocalSearchParams<{ orderId?: string }>();
   const orders = useAppStore((s) => s.customerOrders);
   const complaints = useAppStore((s) => s.customerComplaints);
@@ -105,6 +106,22 @@ export default function CustomerComplaintsScreen() {
         <Text style={styles.subtitle}>
           Share accurate details and batch/lot reference if visible on the jar label.
         </Text>
+
+        <View style={{ backgroundColor: Colors.paleGreen, borderRadius: Radii.md, padding: 12, borderWidth: 1, borderColor: Colors.softGreenBorder, marginBottom: 10, gap: 6 }}>
+          <Text style={{ fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.primaryGreen }}>
+            Looking for specific Taste & Sensory Feedback?
+          </Text>
+          <Text style={{ fontFamily: Fonts.sans, fontSize: 11, color: Colors.ink, lineHeight: 15 }}>
+            Use the Taste Complaint Detective to provide calibrated ratings for spice, sourness, salt, oil, and aroma.
+          </Text>
+          <Button
+            title="Open Taste Complaint Detective"
+            variant="turmeric"
+            compact
+            onPress={() => router.push({ pathname: '/customer/taste-feedback', params: { orderId: selectedOrder } })}
+            style={{ marginTop: 4 }}
+          />
+        </View>
 
         <Text style={styles.label}>Select order *</Text>
         <FilterChips

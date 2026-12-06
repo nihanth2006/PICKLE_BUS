@@ -62,9 +62,9 @@ export default function LanguageScreen() {
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
         <Button
-          title="Continue to role selection"
+          title="Continue to sign in"
           fullWidth
-          onPress={() => router.push('/onboarding/role-select')}
+          onPress={() => router.push('/auth/login')}
         />
       </View>
     </View>
