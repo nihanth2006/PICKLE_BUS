@@ -17,8 +17,10 @@ import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
 import { manufacturerSupabaseRepository } from '@/data/repositories/manufacturerSupabaseRepository';
 import { useAppStore } from '@/store/useAppStore';
 import { TasteAttributeSubmission } from '@/types';
+import { useTranslation } from '@/lib/i18n';
 
 export default function AdminTasteApprovalsScreen() {
+  const { t } = useTranslation();
   const router = useRouter();
   const customerUser = useAppStore((state) => state.customerUser);
   const showToast = useAppStore((state) => state.showToast);
@@ -69,14 +71,14 @@ export default function AdminTasteApprovalsScreen() {
   if (!isAdmin) {
     return (
       <BurgundyCanvas>
-        <TopBar title="Taste approvals" showBack />
+        <TopBar title={t('manufacturer.screens.tasteApprovals')} showBack />
         <View style={styles.center}>
           <Ionicons name="shield-outline" size={34} color={Burgundy.redText} />
-          <Text style={styles.title}>Administrator Access Required</Text>
+          <Text style={styles.title}>{t('manufacturer.catalog.tasteAppHeroTitle')}</Text>
           <Text style={styles.body}>
-            Only authorized administrators can approve published product taste attributes.
+            {t('register.adminNotice')}
           </Text>
-          <Button title="Return" onPress={() => router.back()} />
+          <Button title={t('actions.goBack')} onPress={() => router.back()} />
         </View>
       </BurgundyCanvas>
     );
@@ -84,18 +86,17 @@ export default function AdminTasteApprovalsScreen() {
 
   return (
     <BurgundyCanvas>
-      <TopBar title="Taste approvals" showBack />
+      <TopBar title={t('manufacturer.screens.tasteApprovals')} showBack />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.title}>Taste attribute review</Text>
+            <Text style={styles.title}>{t('manufacturer.catalog.tasteAppHeroTitle')}</Text>
             <Text style={styles.body}>
-              Approved submissions replace the suggested catalog profile. Manufacturers cannot
-              publish these changes directly.
+              {t('manufacturer.more.tasteApprovalsSub')}
             </Text>
           </View>
           <Button
-            title="Refresh"
+            title={t('actions.refresh')}
             variant="secondary"
             compact
             loading={loading}
@@ -112,8 +113,8 @@ export default function AdminTasteApprovalsScreen() {
           <View style={styles.empty}>
             <FrostedBackdrop />
             <Ionicons name="checkmark-done-outline" size={30} color={Burgundy.mintText} />
-            <Text style={styles.emptyTitle}>No pending taste submissions</Text>
-            <Text style={styles.body}>New manufacturer proposals will appear here for review.</Text>
+            <Text style={styles.emptyTitle}>{t('actions.none')}</Text>
+            <Text style={styles.body}>{t('manufacturer.more.tasteApprovalsSub')}</Text>
           </View>
         ) : (
           submissions.map((submission) => (
@@ -136,14 +137,14 @@ export default function AdminTasteApprovalsScreen() {
                 onChangeText={(value) =>
                   setReviewNotes((current) => ({ ...current, [submission.id]: value }))
                 }
-                placeholder="Review note (required to reject)"
+                placeholder={t('manufacturer.catalog.decisionReasonPlaceholder')}
                 placeholderTextColor={Burgundy.creamMuted}
                 style={styles.input}
               />
               <View style={styles.actions}>
                 <View style={styles.actionButton}>
                   <Button
-                    title="Approve & publish"
+                    title={t('manufacturer.catalog.tasteAppApproveBtn')}
                     compact
                     loading={reviewingId === submission.id}
                     disabled={reviewingId !== null && reviewingId !== submission.id}
@@ -152,7 +153,7 @@ export default function AdminTasteApprovalsScreen() {
                 </View>
                 <View style={styles.actionButton}>
                   <Button
-                    title="Reject"
+                    title={t('manufacturer.catalog.tasteAppRejectBtn')}
                     variant="danger"
                     compact
                     loading={reviewingId === submission.id}

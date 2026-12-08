@@ -11,21 +11,38 @@ import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/common/EmptyState';
 import { useAppStore } from '@/store/useAppStore';
 import { formatINR } from '@/utils/format';
-
-const METHODS = [
-  { key: 'UPI · ananya@upi', title: 'UPI', sub: 'ananya@upi · Instant verification (simulated)', icon: 'phone-portrait-outline' as const },
-  { key: 'Card · •••• 4821', title: 'Credit / Debit Card', sub: 'HDFC Visa •••• 4821 (simulated)', icon: 'card-outline' as const },
-  { key: 'Cash on Delivery', title: 'Cash on Delivery', sub: 'Pay on doorstep delivery', icon: 'cash-outline' as const },
-];
+import { useTranslation } from '@/lib/i18n';
 
 export default function CustomerPaymentScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { t } = useTranslation();
   const cart = useAppStore((s) => s.cart);
   const promoCode = useAppStore((s) => s.promoCode);
   const placeCustomerOrder = useAppStore((s) => s.placeCustomerOrder);
 
-  const [method, setMethod] = useState(METHODS[0].key);
+  const methods = [
+    {
+      key: 'UPI · ananya@upi',
+      title: t('customer.checkout.upi', 'UPI (GPay, PhonePe, Paytm)'),
+      sub: t('customer.checkout.upiSub', 'ananya@upi · Instant verification (simulated)'),
+      icon: 'phone-portrait-outline' as const,
+    },
+    {
+      key: 'Card · •••• 4821',
+      title: t('customer.checkout.card', 'Debit / Credit Card'),
+      sub: t('customer.checkout.cardSub', 'HDFC Visa •••• 4821 (simulated)'),
+      icon: 'card-outline' as const,
+    },
+    {
+      key: 'Cash on Delivery',
+      title: t('customer.checkout.cod', 'Cash on Delivery'),
+      sub: t('customer.checkout.codSub', 'Pay on doorstep delivery'),
+      icon: 'cash-outline' as const,
+    },
+  ];
+
+  const [method, setMethod] = useState(methods[0].key);
   const [processing, setProcessing] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -43,12 +60,12 @@ export default function CustomerPaymentScreen() {
   if (cart.length === 0 && !processing) {
     return (
       <BurgundyCanvas style={styles.root}>
-        <TopBar title="Simulated payment" showBack />
+        <TopBar title={t('customer.checkout.simulatedPaymentTitle', 'Simulated payment')} showBack />
         <EmptyState
           icon="cart-outline"
-          title="No items to pay for"
-          description="Your cart is currently empty. Add pickle jars before completing payment."
-          actionLabel="Explore pickles"
+          title={t('customer.checkout.noPayItemsTitle', 'No items to pay for')}
+          description={t('customer.checkout.noPayItemsDesc', 'Your cart is currently empty. Add pickle jars before completing payment.')}
+          actionLabel={t('customer.cart.browsePickles', 'Explore pickles')}
           onAction={() => router.replace('/customer/(tabs)/explore')}
         />
       </BurgundyCanvas>
@@ -71,29 +88,29 @@ export default function CustomerPaymentScreen() {
 
   return (
     <BurgundyCanvas style={styles.root}>
-      <TopBar title="Simulated payment" showBack />
+      <TopBar title={t('customer.checkout.simulatedPaymentTitle', 'Simulated payment')} showBack />
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={[styles.protoBanner, WebGlassStyle.card(18)]}>
           <FrostedBackdrop intensity={20} variant="default" highlightOpacity={0.18} />
           <Ionicons name="information-circle-outline" size={20} color={Burgundy.goldLight} />
           <View style={styles.protoCopy}>
-            <Text style={styles.protoTitle}>SIMULATED PROTOTYPE PAYMENT</Text>
+            <Text style={styles.protoTitle}>{t('customer.checkout.protoBannerTitle', 'SIMULATED PROTOTYPE PAYMENT')}</Text>
             <Text style={styles.protoSub}>
-              No real payment gateway is connected. Confirmation happens only after you tap Confirm & pay.
+              {t('customer.checkout.protoBannerSub', 'No real payment gateway is connected. Confirmation happens only after you tap Confirm & pay.')}
             </Text>
           </View>
         </View>
 
         <View style={[styles.amountBox, WebGlassStyle.elevated(24)]}>
           <FrostedBackdrop intensity={28} variant="elevated" highlightOpacity={0.24} />
-          <Text style={styles.amountLabel}>AMOUNT PAYABLE</Text>
+          <Text style={styles.amountLabel}>{t('customer.checkout.amountPayable', 'AMOUNT PAYABLE')}</Text>
           <Text style={styles.amountValue}>{formatINR(total)}</Text>
         </View>
 
-        <Text style={styles.sectionTitle}>Select payment method</Text>
+        <Text style={styles.sectionTitle}>{t('customer.checkout.selectMethod', 'Select payment method')}</Text>
 
         <View style={styles.list}>
-          {METHODS.map((m) => {
+          {methods.map((m) => {
             const active = m.key === method;
             return (
               <Pressable
@@ -132,7 +149,7 @@ export default function CustomerPaymentScreen() {
         <FrostedBackdrop intensity={36} variant="capsule" highlightOpacity={0.2} />
         <View style={styles.footerInner}>
           <Button
-            title={`Confirm & pay · ${formatINR(total)}`}
+            title={t('customer.checkout.payNow', 'Confirm & pay · {{amount}}', { amount: formatINR(total) })}
             loading={processing}
             fullWidth
             onPress={handlePay}

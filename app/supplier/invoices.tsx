@@ -11,8 +11,10 @@ import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/common/EmptyState';
 import { useAppStore } from '@/store/useAppStore';
 import { formatINR } from '@/utils/format';
+import { translateStatus, useTranslation } from '@/lib/i18n';
 
 export default function SupplierInvoicesScreen() {
+  const { t } = useTranslation();
   const invoices = useAppStore((s) => s.invoices);
   const createInvoice = useAppStore((s) => s.createInvoice);
   const markInvoicePaid = useAppStore((s) => s.markInvoicePaid);
@@ -39,7 +41,7 @@ export default function SupplierInvoicesScreen() {
   const handleCreate = () => {
     const amt = Number(amountStr) || 0;
     if (!buyerName.trim() || !poId.trim() || amt <= 0) {
-      showToast('Enter buyer, PO reference, and valid amount');
+      showToast(t('supplier.invoices.errInvalid'));
       return;
     }
     createInvoice(buyerName.trim(), poId.trim(), amt);
@@ -49,19 +51,19 @@ export default function SupplierInvoicesScreen() {
   return (
     <BurgundyCanvas>
       <View style={styles.root}>
-        <TopBar title="Invoices" showBack avatarText="GS" />
+        <TopBar title={t('supplier.screens.invoices')} showBack avatarText="GS" />
         <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
           <View style={styles.heroCard}>
             <FrostedBackdrop variant="elevated" intensity={30} />
-            <Text style={styles.kicker}>OUTSTANDING RECEIVABLES</Text>
+            <Text style={styles.kicker}>{t('supplier.invoices.heroKicker')}</Text>
             <Text style={styles.heroVal}>{formatINR(outstanding)}</Text>
             <Text style={styles.heroSub}>
-              Settled this month: {formatINR(paidTotal)} · GST compliant billing
+              {t('supplier.invoices.settledMonth', { amount: formatINR(paidTotal) })}
             </Text>
           </View>
 
           <Button
-            title="Generate new GST invoice"
+            title={t('supplier.invoices.generateBtn')}
             fullWidth
             leftIcon={<Ionicons name="add-circle-outline" size={18} color={Burgundy.creamBtnText} />}
             onPress={() => setModalOpen(true)}
@@ -72,18 +74,30 @@ export default function SupplierInvoicesScreen() {
           activeKey={tab}
           onSelect={setTab}
           tabs={[
-            { key: 'All', label: 'All', badge: invoices.length },
-            { key: 'Pending', label: 'Pending', badge: invoices.filter((i) => i.status === 'Pending').length },
-            { key: 'Overdue', label: 'Overdue', badge: invoices.filter((i) => i.status === 'Overdue').length },
-            { key: 'Paid', label: 'Paid', badge: invoices.filter((i) => i.status === 'Paid').length },
+            { key: 'All', label: t('supplier.invoices.tabAll'), badge: invoices.length },
+            {
+              key: 'Pending',
+              label: t('supplier.invoices.tabPending'),
+              badge: invoices.filter((i) => i.status === 'Pending').length,
+            },
+            {
+              key: 'Overdue',
+              label: t('supplier.invoices.tabOverdue'),
+              badge: invoices.filter((i) => i.status === 'Overdue').length,
+            },
+            {
+              key: 'Paid',
+              label: t('supplier.invoices.tabPaid'),
+              badge: invoices.filter((i) => i.status === 'Paid').length,
+            },
           ]}
         />
 
         {filtered.length === 0 ? (
           <EmptyState
             icon="receipt-outline"
-            title="No invoices found"
-            description="Invoices generated for purchase orders will appear here."
+            title={t('supplier.invoices.emptyTitle')}
+            description={t('supplier.invoices.emptyDesc')}
           />
         ) : (
           filtered.map((inv) => {
@@ -94,11 +108,15 @@ export default function SupplierInvoicesScreen() {
                 <FrostedBackdrop />
                 <View style={styles.topRow}>
                   <Text style={styles.invId}>{inv.id}</Text>
-                  <StatusBadge label={inv.status} tone={tone} />
+                  <StatusBadge label={translateStatus(inv.status)} tone={tone} />
                 </View>
                 <Text style={styles.buyer}>{inv.buyerName}</Text>
                 <Text style={styles.meta}>
-                  PO: {inv.poId} · Issued {inv.issuedDate} · GSTIN {inv.gstin}
+                  {t('supplier.invoices.poMetaLine', {
+                    po: inv.poId,
+                    date: inv.issuedDate,
+                    gstin: inv.gstin,
+                  })}
                 </Text>
                 <View style={styles.bottomRow}>
                   <View>
@@ -109,7 +127,7 @@ export default function SupplierInvoicesScreen() {
                   </View>
                   {inv.status !== 'Paid' && (
                     <Button
-                      title="Mark paid"
+                      title={t('supplier.invoices.markPaidBtn')}
                       compact
                       variant="secondary"
                       onPress={() => markInvoicePaid(inv.id)}
@@ -126,18 +144,18 @@ export default function SupplierInvoicesScreen() {
           <Pressable style={styles.backdrop} onPress={() => setModalOpen(false)}>
             <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
               <FrostedBackdrop variant="elevated" intensity={38} />
-              <Text style={styles.modalTitle}>Create GST invoice</Text>
+              <Text style={styles.modalTitle}>{t('supplier.invoices.modalTitle')}</Text>
               <TextInput
                 value={buyerName}
                 onChangeText={setBuyerName}
-                placeholder="Manufacturer / Buyer name"
+                placeholder={t('supplier.invoices.buyerPlaceholder')}
                 placeholderTextColor={Burgundy.creamMuted}
                 style={styles.input}
               />
               <TextInput
                 value={poId}
                 onChangeText={setPoId}
-                placeholder="Purchase Order ID"
+                placeholder={t('supplier.invoices.poPlaceholder')}
                 placeholderTextColor={Burgundy.creamMuted}
                 style={styles.input}
               />
@@ -145,11 +163,11 @@ export default function SupplierInvoicesScreen() {
                 value={amountStr}
                 onChangeText={setAmountStr}
                 keyboardType="numeric"
-                placeholder="Invoice amount (₹)"
+                placeholder={t('supplier.invoices.amountPlaceholder')}
                 placeholderTextColor={Burgundy.creamMuted}
                 style={styles.input}
               />
-              <Button title="Issue invoice" fullWidth onPress={handleCreate} />
+              <Button title={t('supplier.invoices.issueBtn')} fullWidth onPress={handleCreate} />
             </Pressable>
           </Pressable>
         </Modal>

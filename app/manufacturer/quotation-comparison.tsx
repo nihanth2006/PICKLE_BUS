@@ -37,6 +37,7 @@ import {
   RequestQuoteModal,
   SplitProcurementModal,
 } from '@/components/manufacturer/FpoProcurementModals';
+import { translateStatus, useTranslation } from '@/lib/i18n';
 
 function defaultDeliveryDateIso(daysAhead = 5): string {
   const dt = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
@@ -44,6 +45,7 @@ function defaultDeliveryDateIso(daysAhead = 5): string {
 }
 
 export default function QuotationComparisonScreen() {
+  const { t } = useTranslation();
   const router = useRouter();
   const params = useLocalSearchParams<{ material?: string }>();
 
@@ -401,7 +403,7 @@ export default function QuotationComparisonScreen() {
 
   return (
     <BurgundyCanvas>
-      <TopBar title="FPO Ranking & Sourcing" showBack avatarText={avatarText} />
+      <TopBar title={t('manufacturer.screens.quotationComparison')} showBack avatarText={avatarText} />
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         {/* Header Hero */}
@@ -409,8 +411,8 @@ export default function QuotationComparisonScreen() {
           <FrostedBackdrop variant="elevated" intensity={28} />
           <View style={styles.heroTop}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.heroKicker}>RULE-BASED PROCUREMENT ENGINE</Text>
-              <Text style={styles.heroTitle}>Raw Material FPO Matching</Text>
+              <Text style={styles.heroKicker}>{t('manufacturer.procurement.rankingHeroKicker')}</Text>
+              <Text style={styles.heroTitle}>{t('manufacturer.procurement.rankingHeroTitle')}</Text>
             </View>
             <Pressable
               onPress={() => setFormCollapsed((v) => !v)}
@@ -422,12 +424,12 @@ export default function QuotationComparisonScreen() {
                 color={Burgundy.goldLight}
               />
               <Text style={styles.toggleFormText}>
-                {formCollapsed ? 'Edit / Add Request' : 'Collapse Form'}
+                {formCollapsed ? t('manufacturer.procurement.newRequirementBtn') : t('actions.close')}
               </Text>
             </Pressable>
           </View>
           <Text style={styles.heroSub}>
-            Deterministic weighted scoring: Quality (30%) · Delivery (25%) · Price (25%) · Stock Availability (20%)
+            {t('manufacturer.procurement.qualityScore')} (30%) · {t('manufacturer.procurement.deliveryScore')} (25%) · {t('manufacturer.procurement.priceScore')} (25%) · {t('manufacturer.procurement.availableQty')} (20%)
           </Text>
         </View>
 
@@ -436,11 +438,11 @@ export default function QuotationComparisonScreen() {
           <View style={styles.requestsBarWrap}>
             <View style={styles.requestsBarHeader}>
               <Text style={styles.sectionKicker}>
-                PROCUREMENT REQUESTS ({procurementRequests.length})
+                {t('manufacturer.procurement.savedRequirements')} ({procurementRequests.length})
               </Text>
               <Pressable onPress={handleStartNewRequest} style={styles.addReqChip}>
                 <Ionicons name="add" size={14} color={Burgundy.goldLight} />
-                <Text style={styles.addReqText}>Add another material</Text>
+                <Text style={styles.addReqText}>{t('manufacturer.procurement.newRequirementBtn')}</Text>
               </Pressable>
             </View>
             <ScrollView
@@ -471,7 +473,7 @@ export default function QuotationComparisonScreen() {
                         {req.rawMaterial}
                       </Text>
                       <StatusBadge
-                        label={req.status}
+                        label={translateStatus(req.status)}
                         tone={
                           req.status === 'ORDERED'
                             ? 'green'
@@ -491,7 +493,7 @@ export default function QuotationComparisonScreen() {
                         style={styles.miniIconAction}
                       >
                         <Ionicons name="pencil-outline" size={13} color={Burgundy.goldLight} />
-                        <Text style={styles.miniActionTxt}>Edit</Text>
+                        <Text style={styles.miniActionTxt}>{t('actions.edit')}</Text>
                       </Pressable>
                       <Pressable
                         onPress={() => removeProcurementRequest(req.id)}
@@ -514,16 +516,16 @@ export default function QuotationComparisonScreen() {
             <FrostedBackdrop intensity={22} />
             <View style={styles.formHeaderRow}>
               <Text style={styles.formHeading}>
-                {editingRequestId ? 'Update Procurement Requirement' : 'Enter Raw Material Requirement'}
+                {editingRequestId ? t('actions.edit') : t('manufacturer.procurement.newRequirementBtn')}
               </Text>
               {editingRequestId && (
                 <Pressable onPress={() => setEditingRequestId(null)}>
-                  <Text style={styles.cancelEdit}>Cancel edit</Text>
+                  <Text style={styles.cancelEdit}>{t('actions.cancel')}</Text>
                 </Pressable>
               )}
             </View>
 
-            <Text style={styles.fieldLabel}>Select Raw Material / Product</Text>
+            <Text style={styles.fieldLabel}>{t('supplier.publishRaw.rawMaterialLabel')}</Text>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -548,17 +550,17 @@ export default function QuotationComparisonScreen() {
             <TextInput
               value={rawMaterial}
               onChangeText={setRawMaterial}
-              placeholder="Or type custom raw material name"
+              placeholder={t('supplier.publishRaw.rawMaterialPlaceholder')}
               placeholderTextColor={Burgundy.creamMuted}
               style={styles.input}
             />
 
             <View style={styles.row2}>
               <View style={[styles.fieldWrap, { flex: 1.3 }]}>
-                <Text style={styles.fieldLabel}>Required Quantity</Text>
+                <Text style={styles.fieldLabel}>{t('supplier.incoming.qtyNeededKicker')}</Text>
                 <TextInput
                   value={quantityStr}
-                  onChangeText={(t) => setQuantityStr(t.replace(/[^0-9]/g, ''))}
+                  onChangeText={(v) => setQuantityStr(v.replace(/[^0-9]/g, ''))}
                   keyboardType="numeric"
                   placeholder="e.g. 1200"
                   placeholderTextColor={Burgundy.creamMuted}
@@ -566,7 +568,7 @@ export default function QuotationComparisonScreen() {
                 />
               </View>
               <View style={[styles.fieldWrap, { flex: 0.9 }]}>
-                <Text style={styles.fieldLabel}>Unit</Text>
+                <Text style={styles.fieldLabel}>{t('supplier.publishRaw.unitLabel')}</Text>
                 <View style={styles.unitSwitch}>
                   {(['kg', 'L'] as ProcurementUnit[]).map((u) => (
                     <Pressable
@@ -584,7 +586,7 @@ export default function QuotationComparisonScreen() {
             </View>
 
             <View style={styles.fieldWrap}>
-              <Text style={styles.fieldLabel}>Required Quality Grade</Text>
+              <Text style={styles.fieldLabel}>{t('supplier.publishRaw.gradeLabel')}</Text>
               {selectedMaterialPreset && (
                 <ScrollView
                   horizontal
@@ -615,7 +617,7 @@ export default function QuotationComparisonScreen() {
               <TextInput
                 value={qualityGrade}
                 onChangeText={setQualityGrade}
-                placeholder="e.g. Totapuri · Grade A"
+                placeholder={t('supplier.publishRaw.gradePlaceholder')}
                 placeholderTextColor={Burgundy.creamMuted}
                 style={styles.input}
               />
@@ -623,10 +625,12 @@ export default function QuotationComparisonScreen() {
 
             <View style={styles.row2}>
               <View style={[styles.fieldWrap, { flex: 1 }]}>
-                <Text style={styles.fieldLabel}>Max Budget (₹/{unit})</Text>
+                <Text style={styles.fieldLabel}>
+                  {t('supplier.incoming.maxBudgetKicker')} (₹/{unit})
+                </Text>
                 <TextInput
                   value={maxPriceStr}
-                  onChangeText={(t) => setMaxPriceStr(t.replace(/[^0-9]/g, ''))}
+                  onChangeText={(v) => setMaxPriceStr(v.replace(/[^0-9]/g, ''))}
                   keyboardType="numeric"
                   placeholder="e.g. 46"
                   placeholderTextColor={Burgundy.creamMuted}
@@ -634,7 +638,7 @@ export default function QuotationComparisonScreen() {
                 />
               </View>
               <View style={[styles.fieldWrap, { flex: 1 }]}>
-                <Text style={styles.fieldLabel}>Required Delivery Date</Text>
+                <Text style={styles.fieldLabel}>{t('manufacturer.procurement.fpoModals.deliveryByField')}</Text>
                 <TextInput
                   value={deliveryDate}
                   onChangeText={setDeliveryDate}
@@ -646,22 +650,22 @@ export default function QuotationComparisonScreen() {
             </View>
 
             <View style={styles.fieldWrap}>
-              <Text style={styles.fieldLabel}>Manufacturing Unit Delivery Address</Text>
+              <Text style={styles.fieldLabel}>{t('manufacturer.procurement.fpoModals.deliveryAddressField')}</Text>
               <TextInput
                 value={deliveryAddress}
                 onChangeText={setDeliveryAddress}
-                placeholder="Plant address, city, state, pin code"
+                placeholder={t('manufacturer.procurement.fpoModals.deliveryAddressField')}
                 placeholderTextColor={Burgundy.creamMuted}
                 style={styles.input}
               />
             </View>
 
             <View style={styles.fieldWrap}>
-              <Text style={styles.fieldLabel}>Procurement Notes (Optional)</Text>
+              <Text style={styles.fieldLabel}>{t('manufacturer.procurement.fpoModals.notesField')}</Text>
               <TextInput
                 value={notes}
                 onChangeText={setNotes}
-                placeholder="Packaging, moisture tolerance, or split preference"
+                placeholder={t('manufacturer.procurement.fpoModals.notesField')}
                 placeholderTextColor={Burgundy.creamMuted}
                 style={styles.input}
               />
@@ -677,10 +681,8 @@ export default function QuotationComparisonScreen() {
             <Button
               title={
                 evaluating
-                  ? 'Evaluating Registered FPOs...'
-                  : editingRequestId
-                  ? 'Update & Re-Rank FPOs'
-                  : 'Search & Rank Registered FPOs'
+                  ? t('actions.loading')
+                  : t('manufacturer.procurement.openRfqRanking')
               }
               loading={evaluating}
               disabled={evaluating}
@@ -726,19 +728,19 @@ export default function QuotationComparisonScreen() {
             <View style={styles.reqSummaryCard}>
               <FrostedBackdrop variant="elevated" intensity={24} />
               <View style={{ flex: 1 }}>
-                <Text style={styles.sectionKicker}>ACTIVE REQUIREMENT EVALUATION</Text>
+                <Text style={styles.sectionKicker}>{t('manufacturer.procurement.savedRequirements')}</Text>
                 <Text style={styles.reqSummaryTitle}>
                   {activeRequest.rawMaterial} · {formatWeight(activeRequest.requiredQuantity, activeRequest.unit)}
                 </Text>
                 <Text style={styles.reqSummaryMeta}>
-                  Grade: {activeRequest.qualityGrade} · Max {formatINR(activeRequest.maxPricePerUnit)}/{activeRequest.unit} · By {activeRequest.requiredDeliveryDate}
+                  {activeRequest.qualityGrade} · ≤ {formatINR(activeRequest.maxPricePerUnit)}/{activeRequest.unit} · {activeRequest.requiredDeliveryDate}
                 </Text>
                 <Text style={styles.reqSummaryAddr} numberOfLines={1}>
-                  Deliver to: {activeRequest.deliveryAddress}
+                  {activeRequest.deliveryAddress}
                 </Text>
               </View>
               <Button
-                title="Refresh FPOs"
+                title={t('actions.refresh')}
                 variant="secondary"
                 compact
                 onPress={() => loadRegisteredFpos()}
@@ -752,16 +754,14 @@ export default function QuotationComparisonScreen() {
                 <View style={styles.splitBannerHead}>
                   <Ionicons name="git-branch-outline" size={18} color={Burgundy.goldLight} />
                   <Text style={styles.splitBannerTitle}>
-                    Split Procurement Recommended
+                    {t('manufacturer.procurement.splitOrderBtn')}
                   </Text>
                 </View>
                 <Text style={styles.splitBannerBody}>
-                  No single fully eligible FPO holds all {activeRequest.requiredQuantity} {activeRequest.unit}. You can split this order across {splitPreview.allocations.length} FPOs to cover{' '}
-                  {splitPreview.allocatedQuantity} {activeRequest.unit} at an average rate of{' '}
-                  {formatINR(splitPreview.weightedAvgPrice)}/{activeRequest.unit}.
+                  {splitPreview.allocations.length} FPOs · {splitPreview.allocatedQuantity} {activeRequest.unit} · {formatINR(splitPreview.weightedAvgPrice)}/{activeRequest.unit}
                 </Text>
                 <Button
-                  title="Open Split Order Planner"
+                  title={t('manufacturer.procurement.splitOrderBtn')}
                   variant="turmeric"
                   compact
                   onPress={() => {
@@ -777,10 +777,10 @@ export default function QuotationComparisonScreen() {
               <View style={styles.splitSecondaryRow}>
                 <FrostedBackdrop intensity={20} />
                 <Text style={styles.splitSecondaryText}>
-                  Want to diversify supply risk across multiple FPOs?
+                  {t('manufacturer.procurement.splitOrderBtn')}
                 </Text>
                 <Button
-                  title="Split Order"
+                  title={t('manufacturer.procurement.splitOrderBtn')}
                   variant="secondary"
                   compact
                   leftIcon={<Ionicons name="git-branch-outline" size={14} color={Burgundy.cream} />}
@@ -800,10 +800,10 @@ export default function QuotationComparisonScreen() {
             >
               {(
                 [
-                  ['all', `All (${counts.all})`],
-                  ['eligible', `Eligible (${counts.eligible})`],
-                  ['partially_eligible', `Partial (${counts.partial})`],
-                  ['ineligible', `Ineligible (${counts.ineligible})`],
+                  ['all', `${t('manufacturer.complaints.filterAll')} (${counts.all})`],
+                  ['eligible', `${t('statuses.APPROVED')} (${counts.eligible})`],
+                  ['partially_eligible', `${t('statuses.PARTIAL')} (${counts.partial})`],
+                  ['ineligible', `${t('statuses.BLOCKED')} (${counts.ineligible})`],
                 ] as const
               ).map(([key, label]) => {
                 const active = eligibilityFilter === key;
@@ -827,14 +827,14 @@ export default function QuotationComparisonScreen() {
               <View style={styles.compareBar}>
                 <FrostedBackdrop variant="elevated" intensity={26} />
                 <Text style={styles.compareBarText}>
-                  {compareIds.length} FPOs selected for comparison
+                  {t('manufacturer.procurement.compareSelected', { count: compareIds.length })}
                 </Text>
                 <View style={styles.compareBarBtns}>
                   <Pressable onPress={() => setCompareIds([])}>
-                    <Text style={styles.clearText}>Clear</Text>
+                    <Text style={styles.clearText}>{t('actions.reset')}</Text>
                   </Pressable>
                   <Button
-                    title="Compare Now"
+                    title={t('manufacturer.procurement.compareSelected', { count: compareIds.length })}
                     variant="turmeric"
                     compact
                     onPress={() => setCompareOpen(true)}
@@ -930,13 +930,13 @@ export default function QuotationComparisonScreen() {
                       </Text>
                     </View>
                     <View style={styles.metricTile}>
-                      <Text style={styles.tileLabel}>AVAILABLE</Text>
+                      <Text style={styles.tileLabel}>{t('manufacturer.procurement.availableQty')}</Text>
                       <Text style={styles.tileVal}>
                         {formatWeight(item.availableQuantity, item.unit)}
                       </Text>
                     </View>
                     <View style={styles.metricTile}>
-                      <Text style={styles.tileLabel}>DELIVERY</Text>
+                      <Text style={styles.tileLabel}>{t('manufacturer.procurement.deliveryWindow')}</Text>
                       <Text style={styles.tileVal} numberOfLines={1}>
                         {item.estimatedDeliveryLabel}
                       </Text>
@@ -944,7 +944,7 @@ export default function QuotationComparisonScreen() {
                     <View style={styles.metricTile}>
                       <Text style={styles.tileLabel}>DOCS</Text>
                       <StatusBadge
-                        label={item.docsVerified ? 'Verified' : item.verificationStatus}
+                        label={item.docsVerified ? translateStatus('Verified') : translateStatus(item.verificationStatus)}
                         tone={
                           item.docsVerified
                             ? 'green'
@@ -960,10 +960,10 @@ export default function QuotationComparisonScreen() {
                   <View style={styles.breakdownBox}>
                     {(
                       [
-                        ['Quality (30%)', item.breakdown.qualityScore, Burgundy.mintText],
-                        ['Delivery (25%)', item.breakdown.deliveryScore, Burgundy.blueText],
-                        ['Price (25%)', item.breakdown.priceScore, Burgundy.gold],
-                        ['Stock Avail. (20%)', item.breakdown.availabilityScore, Burgundy.cream],
+                        [`${t('manufacturer.procurement.qualityScore')} (30%)`, item.breakdown.qualityScore, Burgundy.mintText],
+                        [`${t('manufacturer.procurement.deliveryScore')} (25%)`, item.breakdown.deliveryScore, Burgundy.blueText],
+                        [`${t('manufacturer.procurement.priceScore')} (25%)`, item.breakdown.priceScore, Burgundy.gold],
+                        [`${t('manufacturer.procurement.reliabilityScore')} (20%)`, item.breakdown.availabilityScore, Burgundy.cream],
                       ] as const
                     ).map(([lbl, scoreVal, barColor]) => (
                       <View key={lbl} style={styles.barRow}>
@@ -1000,7 +1000,7 @@ export default function QuotationComparisonScreen() {
                       style={styles.expandBtn}
                     >
                       <Text style={styles.expandBtnText}>
-                        {isExpanded ? 'Hide score breakdown & checks' : 'Why this score? View 5 checks'}
+                        {isExpanded ? t('actions.close') : t('manufacturer.procurement.scoreLabel')}
                       </Text>
                       <Ionicons
                         name={isExpanded ? 'chevron-up' : 'chevron-down'}
@@ -1011,7 +1011,7 @@ export default function QuotationComparisonScreen() {
 
                     {isExpanded && (
                       <View style={styles.expandedDetails}>
-                        <Text style={styles.detailSubhead}>RULE-BASED SCORE EXPLANATION</Text>
+                        <Text style={styles.detailSubhead}>{t('manufacturer.procurement.scoreLabel')}</Text>
                         {item.explanationPoints.map((pt) => (
                           <Text key={pt} style={styles.detailPoint}>
                             • {pt}
@@ -1019,7 +1019,7 @@ export default function QuotationComparisonScreen() {
                         ))}
 
                         <Text style={[styles.detailSubhead, { marginTop: 6 }]}>
-                          ELIGIBILITY VERIFICATION (5 CHECKS)
+                          {t('manufacturer.procurement.qualityScore')}
                         </Text>
                         {item.eligibilityChecks.map((chk) => (
                           <View key={chk.key} style={styles.chkRow}>
@@ -1050,7 +1050,7 @@ export default function QuotationComparisonScreen() {
 
                   {item.verificationStatus !== 'Verified' && (
                     <Text style={styles.chkDetail}>
-                      Direct PO blocked until FPO verification is approved — Request Quote remains open for negotiation.
+                      {t('manufacturer.procurement.blockedUnverifiedTip')}
                     </Text>
                   )}
 
@@ -1060,10 +1060,10 @@ export default function QuotationComparisonScreen() {
                       <Button
                         title={
                           item.verificationStatus !== 'Verified'
-                            ? 'PO Blocked (Unverified)'
+                            ? t('statuses.BLOCKED')
                             : item.availableQuantity > 0 && item.availableQuantity < activeRequest.requiredQuantity
-                            ? `PO (${item.availableQuantity} ${item.unit})`
-                            : 'Issue PO'
+                            ? `${t('manufacturer.procurement.issuePoBtn')} (${item.availableQuantity} ${item.unit})`
+                            : t('manufacturer.procurement.issuePoBtn')
                         }
                         compact
                         disabled={
@@ -1080,7 +1080,7 @@ export default function QuotationComparisonScreen() {
                     </View>
                     <View style={{ flex: 1 }}>
                       <Button
-                        title="Request Quote"
+                        title={t('manufacturer.procurement.requestQuoteBtn')}
                         variant="secondary"
                         compact
                         onPress={() => {
@@ -1097,7 +1097,7 @@ export default function QuotationComparisonScreen() {
                       style={styles.textLinkBtn}
                     >
                       <Ionicons name="business-outline" size={14} color={Burgundy.goldLight} />
-                      <Text style={styles.textLinkLbl}>View FPO Profile</Text>
+                      <Text style={styles.textLinkLbl}>{t('manufacturer.procurement.fpoModals.fpoProfileTitle')}</Text>
                     </Pressable>
 
                     <Pressable
@@ -1115,7 +1115,7 @@ export default function QuotationComparisonScreen() {
                           isCompared && styles.compareToggleTextActive,
                         ]}
                       >
-                        {isCompared ? 'Comparing' : 'Compare'}
+                        {t('manufacturer.procurement.compareSelected', { count: compareIds.length })}
                       </Text>
                     </Pressable>
 
@@ -1127,7 +1127,7 @@ export default function QuotationComparisonScreen() {
                       style={styles.textLinkBtn}
                     >
                       <Ionicons name="chatbubble-outline" size={14} color={Burgundy.goldLight} />
-                      <Text style={styles.textLinkLbl}>Chat</Text>
+                      <Text style={styles.textLinkLbl}>{t('nav.messages')}</Text>
                     </Pressable>
                   </View>
                 </View>
@@ -1139,9 +1139,9 @@ export default function QuotationComparisonScreen() {
                 <View key={q.id} style={styles.rankCard}>
                   <FrostedBackdrop intensity={22} />
                   <View style={styles.nameBadgeRow}>
-                    <Text style={styles.fpoName}>{q.fpoName} · Quote Response</Text>
+                    <Text style={styles.fpoName}>{q.fpoName}</Text>
                     <StatusBadge
-                      label={q.status}
+                      label={translateStatus(q.status)}
                       tone={
                         q.status === 'ACCEPTED' || q.status === 'CONVERTED_TO_PO'
                           ? 'green'
@@ -1153,9 +1153,9 @@ export default function QuotationComparisonScreen() {
                   </View>
                   <Text style={styles.fpoLoc}>
                     {q.quotedPricePerUnit
-                      ? `Quoted ${formatINR(q.quotedPricePerUnit)}/${q.unit}`
-                      : `Target ${formatINR(q.targetPricePerUnit ?? 0)}/${q.unit}`}{' '}
-                    · Freight {formatINR(q.deliveryCharge)} · {q.paymentTerms}
+                      ? `${formatINR(q.quotedPricePerUnit)}/${q.unit}`
+                      : `${formatINR(q.targetPricePerUnit ?? 0)}/${q.unit}`}{' '}
+                    · {formatINR(q.deliveryCharge)} · {q.paymentTerms}
                   </Text>
                   {q.notes ? <Text style={styles.detailPoint}>{q.notes}</Text> : null}
                 </View>

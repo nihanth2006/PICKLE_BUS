@@ -15,11 +15,13 @@ import { formatINR } from '@/utils/format';
 import { getProductImageSource, IMAGES } from '@/data/mock/images';
 import { getComboOffer } from '@/data/mock/comboOffers';
 import { CartItem, CustomerProduct } from '@/types';
+import { translateCombo, translateProductName, translateWeight, useTranslation } from '@/lib/i18n';
 
 interface ComboCartRowProps {
   item: CartItem;
   offer: NonNullable<ReturnType<typeof getComboOffer>>;
   products: CustomerProduct[];
+  language: string;
   onRemove: () => void;
   onChangeQuantity: (delta: number) => void;
 }
@@ -28,9 +30,12 @@ function ComboCartRow({
   item,
   offer,
   products,
+  language,
   onRemove,
   onChangeQuantity,
 }: ComboCartRowProps) {
+  const { t } = useTranslation();
+  const comboInfo = translateCombo(offer.id, language) || { title: offer.title, description: offer.description };
   return (
     <View style={[styles.comboCartRow, WebGlassStyle.card(22)]}>
       <FrostedBackdrop intensity={24} variant="default" highlightOpacity={0.22} />
@@ -50,14 +55,14 @@ function ComboCartRow({
 
       <View style={styles.comboCartCopy}>
         <View style={styles.comboCartBadges}>
-          <Text style={styles.comboCartBadge}>Combo Pack</Text>
-          <Text style={styles.comboSavingsBadge}>Save {offer.savingsPercent}%</Text>
+          <Text style={styles.comboCartBadge}>{t('customer.comboBadge', 'Combo Pack')}</Text>
+          <Text style={styles.comboSavingsBadge}>{t('customer.savePercent', 'Save {{pct}}%', { pct: offer.savingsPercent })}</Text>
         </View>
-        <Text style={styles.comboCartTitle}>{offer.title}</Text>
-        <Text style={styles.comboCartDescription}>{offer.description}</Text>
+        <Text style={styles.comboCartTitle}>{comboInfo.title}</Text>
+        <Text style={styles.comboCartDescription}>{comboInfo.description}</Text>
         {offer.items.map((offerItem) => (
           <Text key={offerItem.productId} style={styles.comboCartIncluded} numberOfLines={1}>
-            ✓ {offerItem.name} (250 g)
+            ✓ {translateProductName(offerItem.name, language)} ({translateWeight('250 g', language)})
           </Text>
         ))}
         <View style={styles.comboCartPrices}>
@@ -67,7 +72,7 @@ function ComboCartRow({
       </View>
 
       <View style={styles.comboCartActions}>
-        <Pressable onPress={onRemove} hitSlop={8} accessibilityLabel={`Remove ${offer.title}`}>
+        <Pressable onPress={onRemove} hitSlop={8} accessibilityLabel={`Remove ${comboInfo.title}`}>
           <Ionicons name="trash-outline" size={17} color={Burgundy.redText} />
         </Pressable>
         <View style={styles.stepper}>
@@ -95,9 +100,11 @@ function ComboCartRow({
 export default function CustomerCartScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { t } = useTranslation();
   const cart = useAppStore((s) => s.cart);
   const products = useAppStore((s) => s.customerProducts);
   const promoCode = useAppStore((s) => s.promoCode);
+  const language = useAppStore((s) => s.language);
   const updateCartQty = useAppStore((s) => s.updateCartQty);
   const removeFromCart = useAppStore((s) => s.removeFromCart);
   const applyPromoCode = useAppStore((s) => s.applyPromoCode);
@@ -117,13 +124,13 @@ export default function CustomerCartScreen() {
 
   return (
     <BurgundyCanvas style={styles.root}>
-      <TopBar title="Your cart" showBack />
+      <TopBar title={t('customer.cart.title', 'Your cart')} showBack />
       {cart.length === 0 ? (
         <EmptyState
           icon="cart-outline"
-          title="Your cart is empty"
-          description="Add small-batch Andhra, Lemon, or Gongura pickles to get started."
-          actionLabel="Explore pickles"
+          title={t('customer.cart.emptyTitle', 'Your cart is empty')}
+          description={t('customer.cart.emptyDesc', 'Add small-batch Andhra, Lemon, or Gongura pickles to get started.')}
+          actionLabel={t('customer.cart.browsePickles', 'Explore pickles')}
           onAction={() => router.replace('/customer/(tabs)/explore')}
         />
       ) : (
@@ -141,6 +148,7 @@ export default function CustomerCartScreen() {
                     item={item}
                     offer={offer}
                     products={products}
+                    language={language}
                     onRemove={() => removeFromCart(item.productId, item.sizeLabel)}
                     onChangeQuantity={(delta) =>
                       updateCartQty(item.productId, item.sizeLabel, delta)
@@ -154,8 +162,8 @@ export default function CustomerCartScreen() {
                   <FrostedBackdrop intensity={24} variant="default" highlightOpacity={0.2} />
                   <Image source={getProductImageSource(item.image)} style={styles.thumb} contentFit="cover" />
                   <View style={styles.itemCopy}>
-                    <Text style={styles.itemName}>{item.name}</Text>
-                    <Text style={styles.itemMeta}>{item.sizeLabel} · {item.maker}</Text>
+                    <Text style={styles.itemName}>{translateProductName(item.name, language)}</Text>
+                    <Text style={styles.itemMeta}>{translateWeight(item.sizeLabel, language)} · {item.maker}</Text>
                     <Text style={styles.itemPrice}>
                       {formatINR(item.unitPrice * item.quantity)}
                     </Text>
@@ -196,7 +204,9 @@ export default function CustomerCartScreen() {
                 <Text style={styles.couponPct}>％</Text>
               </View>
               <Text style={styles.couponText}>
-                {promoCode ? `Promo applied: ${promoCode}` : 'Apply a promo code (try AVAKAYA10)'}
+                {promoCode
+                  ? t('customer.cart.promoApplied', 'Promo applied: {{code}}', { code: promoCode })
+                  : t('customer.cart.applyPromoPrompt', 'Apply a promo code (try AVAKAYA10)')}
               </Text>
               <Ionicons name="chevron-forward" size={16} color={Burgundy.creamMuted} />
             </Pressable>
@@ -206,14 +216,14 @@ export default function CustomerCartScreen() {
                 <TextInput
                   value={promoInput}
                   onChangeText={setPromoInput}
-                  placeholder="Enter AVAKAYA10"
+                  placeholder={t('customer.cart.enterPromo', 'Enter AVAKAYA10')}
                   placeholderTextColor={Burgundy.creamMuted}
                   autoCapitalize="characters"
                   style={styles.promoInput}
                 />
                 {promoCode ? (
                   <Button
-                    title="Remove"
+                    title={t('common.actions.remove', 'Remove')}
                     variant="secondary"
                     compact
                     onPress={() => {
@@ -223,7 +233,7 @@ export default function CustomerCartScreen() {
                   />
                 ) : null}
                 <Button
-                  title="Apply"
+                  title={t('common.actions.apply', 'Apply')}
                   compact
                   onPress={() => applyPromoCode(promoInput)}
                 />
@@ -232,29 +242,29 @@ export default function CustomerCartScreen() {
 
             <View style={[styles.summaryCard, WebGlassStyle.elevated(24)]}>
               <FrostedBackdrop intensity={26} variant="elevated" highlightOpacity={0.22} />
-              <Text style={styles.summaryHeading}>Price details</Text>
+              <Text style={styles.summaryHeading}>{t('customer.cart.priceDetails', 'Price details')}</Text>
               <View style={styles.priceRow}>
-                <Text style={styles.priceLabel}>Subtotal</Text>
+                <Text style={styles.priceLabel}>{t('customer.cart.subtotal', 'Subtotal')}</Text>
                 <Text style={styles.priceValue}>{formatINR(subtotal)}</Text>
               </View>
               {discount > 0 && (
                 <View style={styles.priceRow}>
-                  <Text style={styles.priceLabel}>Promo discount (10%)</Text>
+                  <Text style={styles.priceLabel}>{t('customer.cart.promoDiscount', 'Promo discount (10%)')}</Text>
                   <Text style={[styles.priceValue, styles.greenText]}>
                     −{formatINR(discount)}
                   </Text>
                 </View>
               )}
               <View style={styles.priceRow}>
-                <Text style={styles.priceLabel}>Delivery</Text>
-                <Text style={[styles.priceValue, styles.greenText]}>FREE</Text>
+                <Text style={styles.priceLabel}>{t('customer.cart.delivery', 'Delivery')}</Text>
+                <Text style={[styles.priceValue, styles.greenText]}>{t('customer.cart.free', 'FREE')}</Text>
               </View>
               <View style={styles.priceRow}>
-                <Text style={styles.priceLabel}>Applicable tax (GST)</Text>
+                <Text style={styles.priceLabel}>{t('customer.cart.gstLabel', 'Applicable tax (GST)')}</Text>
                 <Text style={styles.priceValue}>{formatINR(tax)}</Text>
               </View>
               <View style={styles.totalRow}>
-                <Text style={styles.totalLabel}>Total payable</Text>
+                <Text style={styles.totalLabel}>{t('customer.cart.total', 'Total payable')}</Text>
                 <Text style={styles.totalValue}>{formatINR(total)}</Text>
               </View>
             </View>
@@ -264,12 +274,12 @@ export default function CustomerCartScreen() {
             <FrostedBackdrop intensity={36} variant="capsule" highlightOpacity={0.2} />
             <View style={styles.footerInner}>
               <View>
-                <Text style={styles.footerSmall}>Total</Text>
+                <Text style={styles.footerSmall}>{t('customer.cart.totalShort', 'Total')}</Text>
                 <Text style={styles.footerTotal}>{formatINR(total)}</Text>
               </View>
               <View style={styles.checkoutBtn}>
                 <Button
-                  title="Proceed to checkout"
+                  title={t('customer.cart.checkout', 'Proceed to checkout')}
                   fullWidth
                   onPress={() => router.push('/customer/checkout')}
                 />

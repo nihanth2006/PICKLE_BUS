@@ -9,8 +9,10 @@ import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
 import { useAppStore } from '@/store/useAppStore';
+import { translateStatus, useTranslation } from '@/lib/i18n';
 
 export default function ManufacturerComplaintsScreen() {
+  const { t } = useTranslation();
   const router = useRouter();
   const complaints = useAppStore((s) => s.manufacturerComplaints);
   const updateComplaintSeverity = useAppStore((s) => s.updateComplaintSeverity);
@@ -19,14 +21,14 @@ export default function ManufacturerComplaintsScreen() {
 
   return (
     <BurgundyCanvas>
-      <TopBar title="Customer Complaints" showBack avatarText="SL" />
+      <TopBar title={t('manufacturer.screens.complaints')} showBack avatarText="SL" />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.summaryCard}>
           <FrostedBackdrop variant="elevated" intensity={28} />
-          <Text style={styles.sumKicker}>QUALITY FEEDBACK TRIAGE</Text>
-          <Text style={styles.sumVal}>{openCount} open reports</Text>
+          <Text style={styles.sumKicker}>{t('manufacturer.complaints.openIssues')}</Text>
+          <Text style={styles.sumVal}>{t('manufacturer.more.complaintsBatchLinksSub', { count: openCount })}</Text>
           <Text style={styles.sumSub}>
-            Linked directly to production batches for root-cause corrective action
+            {t('manufacturer.dashboard.linkedToBatchesSub')}
           </Text>
         </View>
 
@@ -34,7 +36,7 @@ export default function ManufacturerComplaintsScreen() {
           <FrostedBackdrop />
           <Ionicons name="sparkles-outline" size={16} color={Burgundy.goldLight} />
           <Text style={styles.disclaimerText}>
-            Suggested categories are demo-assisted classifications and always require human QA verification before batch recall or CAPA.
+            {t('manufacturer.complaints.tasteIntelSub')}
           </Text>
         </View>
 
@@ -46,7 +48,7 @@ export default function ManufacturerComplaintsScreen() {
               <FrostedBackdrop />
               <View style={styles.topRow}>
                 <Text style={styles.cmpId}>{cmp.id} · {cmp.customerCity}</Text>
-                <StatusBadge label={cmp.severity} tone={tone} />
+                <StatusBadge label={translateStatus(cmp.severity)} tone={tone} />
               </View>
               <Text style={styles.prodName}>{cmp.productName}</Text>
               <Text style={styles.quote}>{cmp.quote}</Text>
@@ -59,21 +61,23 @@ export default function ManufacturerComplaintsScreen() {
                 style={styles.batchLink}
               >
                 <Ionicons name="flask-outline" size={14} color={Burgundy.goldLight} />
-                <Text style={styles.batchLinkText}>Inspect Batch {cmp.linkedBatch} →</Text>
+                <Text style={styles.batchLinkText}>
+                  {t('manufacturer.complaints.batchIdPrefix', { id: cmp.linkedBatch })} →
+                </Text>
               </Pressable>
 
               {cmp.severity !== 'RESOLVED' && (
                 <View style={styles.actions}>
                   <View style={{ flex: 1 }}>
                     <Button
-                      title="Mark resolved"
+                      title={t('manufacturer.complaints.markResolved')}
                       compact
                       onPress={() => updateComplaintSeverity(cmp.id, 'RESOLVED')}
                     />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Button
-                      title="Escalate High"
+                      title={translateStatus('HIGH')}
                       variant="secondary"
                       compact
                       onPress={() => updateComplaintSeverity(cmp.id, 'HIGH')}

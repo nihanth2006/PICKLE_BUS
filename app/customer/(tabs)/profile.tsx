@@ -7,12 +7,15 @@ import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { useAppStore } from '@/store/useAppStore';
+import { useTranslation } from '@/lib/i18n';
 
 export default function CustomerProfileScreen() {
   const router = useRouter();
+  const language = useAppStore((s) => s.language);
   const wishlistCount = useAppStore((s) => s.wishlistIds.length);
   const selectedAddress = useAppStore((s) => s.selectedAddress);
   const customerUser = useAppStore((s) => s.customerUser);
+  const { t } = useTranslation();
 
   const displayName = customerUser?.fullName.trim() || 'Customer';
   const initials = displayName
@@ -28,19 +31,59 @@ export default function CustomerProfileScreen() {
     sub: string;
     route: string;
   }[] = [
-    { icon: 'receipt-outline', title: 'My orders', sub: 'Track, return or review', route: '/customer/orders' },
-    { icon: 'location-outline', title: 'Addresses', sub: selectedAddress, route: '/customer/addresses' },
-    { icon: 'heart-outline', title: 'Wishlist', sub: `${wishlistCount} saved products`, route: '/customer/wishlist' },
-    { icon: 'return-up-back-outline', title: 'Returns & refunds', sub: 'Eligibility & request status', route: '/customer/returns' },
-    { icon: 'restaurant-outline', title: 'Taste Complaint Detective', sub: 'Calibrated sensory feedback & reports', route: '/customer/taste-feedback' },
-    { icon: 'warning-outline', title: 'Complaints', sub: 'Report quality or packaging issue', route: '/customer/complaints' },
-    { icon: 'help-buoy-outline', title: 'Customer support', sub: 'FAQs & active tickets', route: '/customer/support' },
-    { icon: 'settings-outline', title: 'Settings', sub: 'Language, privacy and demo controls', route: '/customer/settings' },
+    {
+      icon: 'receipt-outline',
+      title: t('customer.profile.menu.ordersTitle', 'My orders'),
+      sub: t('customer.profile.menu.ordersSub', 'Track, return or review'),
+      route: '/customer/orders',
+    },
+    {
+      icon: 'location-outline',
+      title: t('customer.profile.menu.addressesTitle', 'Addresses'),
+      sub: selectedAddress,
+      route: '/customer/addresses',
+    },
+    {
+      icon: 'heart-outline',
+      title: t('customer.profile.menu.wishlistTitle', 'Wishlist'),
+      sub: t('customer.profile.menu.wishlistSub', '{{count}} saved products', { count: wishlistCount }),
+      route: '/customer/wishlist',
+    },
+    {
+      icon: 'return-up-back-outline',
+      title: t('customer.profile.menu.returnsTitle', 'Returns & refunds'),
+      sub: t('customer.profile.menu.returnsSub', 'Eligibility & request status'),
+      route: '/customer/returns',
+    },
+    {
+      icon: 'restaurant-outline',
+      title: t('customer.profile.menu.tasteDetectiveTitle', 'Taste Complaint Detective'),
+      sub: t('customer.profile.menu.tasteDetectiveSub', 'Calibrated sensory feedback & reports'),
+      route: '/customer/taste-feedback',
+    },
+    {
+      icon: 'warning-outline',
+      title: t('customer.profile.menu.complaintsTitle', 'Complaints'),
+      sub: t('customer.profile.menu.complaintsSub', 'Report quality or packaging issue'),
+      route: '/customer/complaints',
+    },
+    {
+      icon: 'help-buoy-outline',
+      title: t('customer.profile.menu.supportTitle', 'Customer support'),
+      sub: t('customer.profile.menu.supportSub', 'FAQs & active tickets'),
+      route: '/customer/support',
+    },
+    {
+      icon: 'settings-outline',
+      title: t('customer.profile.menu.settingsTitle', 'Settings'),
+      sub: t('customer.profile.menu.settingsSub', 'Language, privacy and demo controls'),
+      route: '/customer/settings',
+    },
   ];
 
   return (
     <BurgundyCanvas themeKey="profile">
-      <TopBar title="Profile" showCart />
+      <TopBar title={t('customer.profile.title', 'Profile')} showCart />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <View style={styles.avatar}>
@@ -49,8 +92,8 @@ export default function CustomerProfileScreen() {
           <Text style={styles.name}>{displayName}</Text>
           <Text style={styles.sub}>
             {customerUser?.email
-              ? `${customerUser.email} · Customer account`
-              : 'Customer account · Banjara Hills, Hyderabad'}
+              ? `${customerUser.email} · ${t('customer.profile.customerAccount', 'Customer account')}`
+              : t('customer.profile.defaultLocation', 'Customer account · Banjara Hills, Hyderabad')}
           </Text>
         </View>
 

@@ -11,8 +11,10 @@ import { SearchBar } from '@/components/common/SearchBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
 import { useAppStore } from '@/store/useAppStore';
+import { translateStatus, useTranslation } from '@/lib/i18n';
 
 export default function SupplierQualityScreen() {
+  const { t } = useTranslation();
   const router = useRouter();
   const records = useAppStore((s) => s.qualityRecords);
   const addQualityRecord = useAppStore((s) => s.addQualityRecord);
@@ -41,7 +43,7 @@ export default function SupplierQualityScreen() {
 
   const handleAdd = () => {
     if (!ingName.trim() || !lotId.trim()) {
-      showToast('Enter ingredient name and lot ID');
+      showToast(t('supplier.quality.errMissingFields'));
       return;
     }
     addQualityRecord(ingName.trim(), lotId.trim(), notes.trim());
@@ -51,34 +53,34 @@ export default function SupplierQualityScreen() {
   return (
     <BurgundyCanvas>
       <View style={styles.root}>
-        <TopBar title="Quality & Certificates" showBack avatarText="GS" />
+        <TopBar title={t('supplier.screens.quality')} showBack avatarText="GS" />
         <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
           <View style={styles.summaryRow}>
             <View style={styles.sumCard}>
               <FrostedBackdrop />
               <Text style={[styles.sumVal, { color: Burgundy.mintText }]}>{accepted}</Text>
-              <Text style={styles.sumLbl}>Accepted</Text>
+              <Text style={styles.sumLbl}>{t('supplier.quality.accepted')}</Text>
             </View>
             <View style={styles.sumCard}>
               <FrostedBackdrop />
               <Text style={[styles.sumVal, { color: Burgundy.goldLight }]}>{reviewDue}</Text>
-              <Text style={styles.sumLbl}>Review due</Text>
+              <Text style={styles.sumLbl}>{t('supplier.quality.reviewDue')}</Text>
             </View>
             <View style={styles.sumCard}>
               <FrostedBackdrop />
               <Text style={[styles.sumVal, { color: Burgundy.redText }]}>{issues}</Text>
-              <Text style={styles.sumLbl}>Open issues</Text>
+              <Text style={styles.sumLbl}>{t('supplier.quality.openIssues')}</Text>
             </View>
           </View>
 
           <SearchBar
             value={query}
             onChangeText={setQuery}
-            placeholder="Search lot ID, ingredient or certificate..."
+            placeholder={t('supplier.quality.searchPlaceholder')}
           />
 
           <Button
-            title="Log new QA inspection"
+            title={t('supplier.quality.logQaBtn')}
             variant="secondary"
             fullWidth
             leftIcon={<Ionicons name="shield-checkmark-outline" size={17} color={Burgundy.cream} />}
@@ -105,10 +107,15 @@ export default function SupplierQualityScreen() {
                 <View style={{ flex: 1, gap: 2 }}>
                   <View style={styles.titleRow}>
                     <Text style={styles.title}>{rec.ingredientName}</Text>
-                    <StatusBadge label={rec.status} tone={tone} />
+                    <StatusBadge label={translateStatus(rec.status)} tone={tone} />
                   </View>
                   <Text style={styles.cert}>{rec.certificateNo}</Text>
-                  <Text style={styles.meta}>Lot {rec.lotId} · Moisture {rec.moisturePct}</Text>
+                  <Text style={styles.meta}>
+                    {t('supplier.quality.lotMoistureLine', {
+                      lot: rec.lotId,
+                      pct: rec.moisturePct,
+                    })}
+                  </Text>
                 </View>
               </View>
               <Text style={styles.grade}>{rec.gradeResult}</Text>
@@ -121,30 +128,30 @@ export default function SupplierQualityScreen() {
           <Pressable style={styles.backdrop} onPress={() => setModalOpen(false)}>
             <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
               <FrostedBackdrop variant="elevated" intensity={38} />
-              <Text style={styles.modalTitle}>New lot QA inspection</Text>
+              <Text style={styles.modalTitle}>{t('supplier.quality.newQaModalTitle')}</Text>
               <TextInput
                 value={ingName}
                 onChangeText={setIngName}
-                placeholder="Ingredient name"
+                placeholder={t('supplier.quality.ingNamePlaceholder')}
                 placeholderTextColor={Burgundy.creamMuted}
                 style={styles.input}
               />
               <TextInput
                 value={lotId}
                 onChangeText={setLotId}
-                placeholder="Lot ID"
+                placeholder={t('supplier.quality.lotIdPlaceholder')}
                 placeholderTextColor={Burgundy.creamMuted}
                 style={styles.input}
               />
               <TextInput
                 value={notes}
                 onChangeText={setNotes}
-                placeholder="Inspection findings"
+                placeholder={t('supplier.quality.findingsPlaceholder')}
                 placeholderTextColor={Burgundy.creamMuted}
                 multiline
                 style={[styles.input, { minHeight: 72, textAlignVertical: 'top', paddingTop: 10 }]}
               />
-              <Button title="Save QA record" fullWidth onPress={handleAdd} />
+              <Button title={t('supplier.quality.saveQaBtn')} fullWidth onPress={handleAdd} />
             </Pressable>
           </Pressable>
         </Modal>

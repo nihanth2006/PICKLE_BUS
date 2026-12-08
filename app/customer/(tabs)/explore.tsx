@@ -11,6 +11,7 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { ProductTile } from '@/components/cards/ProductTile';
 import { projectCustomerProductAvailability } from '@/services/productionBatchEngine';
 import { useAppStore } from '@/store/useAppStore';
+import { useTranslation, translateCategory, translateProductName } from '@/lib/i18n';
 
 const FILTER_OPTIONS = [
   'All',
@@ -29,8 +30,11 @@ const SORT_OPTIONS = ['Popular', 'Price: Low', 'Rating'] as const;
 
 export default function CustomerExploreScreen() {
   const params = useLocalSearchParams<{ category?: string }>();
+  const language = useAppStore((s) => s.language);
   const rawProducts = useAppStore((s) => s.customerProducts);
   const finishedInventoryLots = useAppStore((s) => s.finishedInventoryLots);
+  const { t } = useTranslation();
+
   const products = useMemo(
     () => projectCustomerProductAvailability(rawProducts, finishedInventoryLots),
     [rawProducts, finishedInventoryLots]
@@ -48,7 +52,8 @@ export default function CustomerExploreScreen() {
 
   const filtered = products
     .filter((p) => {
-      const matchesQ = (p.name + p.subtitle + p.maker + p.category)
+      const translatedName = translateProductName(p.name, language);
+      const matchesQ = (p.name + p.subtitle + p.maker + p.category + translatedName)
         .toLowerCase()
         .includes(query.toLowerCase());
       if (!matchesQ) return false;
@@ -63,9 +68,13 @@ export default function CustomerExploreScreen() {
       return b.reviewsCount - a.reviewsCount;
     });
 
+  const sortLabelKey =
+    sortBy === 'Price: Low' ? 'sortPriceLow' : sortBy === 'Rating' ? 'sortRating' : 'sortPopular';
+  const translatedSortOpt = t(`customer.explore.${sortLabelKey}`, sortBy);
+
   return (
     <BurgundyCanvas themeKey="explore">
-      <TopBar title="Explore" showCart />
+      <TopBar title={t('customer.explore.title', 'Explore')} showCart />
       <FlatList
         data={filtered}
         keyExtractor={(item) => item.id}
@@ -77,20 +86,31 @@ export default function CustomerExploreScreen() {
         ListHeaderComponent={
           <View>
             <View style={styles.lead}>
-              <Text style={styles.kicker}>DISCOVER YOUR NEXT FAVOURITE</Text>
-              <Text style={styles.title}>Pickles for every palate.</Text>
+              <Text style={styles.kicker}>
+                {t('customer.explore.kicker', 'DISCOVER YOUR NEXT FAVOURITE')}
+              </Text>
+              <Text style={styles.title}>
+                {t('customer.explore.headline', 'Pickles for every palate.')}
+              </Text>
             </View>
 
             <SearchBar
               value={query}
               onChangeText={setQuery}
-              placeholder="Search by product, flavour or maker"
+              placeholder={t('customer.explore.searchPlaceholder', 'Search by product, flavour or maker')}
             />
 
-            <FilterChips options={FILTER_OPTIONS} selected={filter} onSelect={setFilter} />
+            <FilterChips
+              options={FILTER_OPTIONS}
+              selected={filter}
+              onSelect={setFilter}
+              getLabel={(opt) => translateCategory(t, opt)}
+            />
 
             <View style={styles.sortRow}>
-              <Text style={styles.countText}>{filtered.length} pickles found</Text>
+              <Text style={styles.countText}>
+                {t('customer.explore.picklesFound', '{{count}} pickles found', { count: filtered.length })}
+              </Text>
               <Pressable
                 onPress={() => {
                   const idx = SORT_OPTIONS.indexOf(sortBy);
@@ -99,7 +119,9 @@ export default function CustomerExploreScreen() {
                 style={styles.sortBtn}
               >
                 <Ionicons name="swap-vertical" size={14} color={Burgundy.goldLight} />
-                <Text style={styles.sortText}>Sort: {sortBy}</Text>
+                <Text style={styles.sortText}>
+                  {t('customer.explore.sortLabel', 'Sort: {{option}}', { option: translatedSortOpt })}
+                </Text>
               </Pressable>
             </View>
           </View>
@@ -107,9 +129,9 @@ export default function CustomerExploreScreen() {
         ListEmptyComponent={
           <EmptyState
             icon="search-outline"
-            title="No matching pickles"
-            description="Try a different spice level, ingredient, or clear filters."
-            actionLabel="Reset filters"
+            title={t('customer.explore.emptyTitle', 'No matching pickles')}
+            description={t('customer.explore.emptyDesc', 'Try a different spice level, ingredient, or clear filters.')}
+            actionLabel={t('customer.explore.resetFilters', 'Reset filters')}
             onAction={() => {
               setQuery('');
               setFilter('All');

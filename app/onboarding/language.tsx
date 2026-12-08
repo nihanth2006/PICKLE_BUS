@@ -56,6 +56,13 @@ export default function LanguageScreen() {
                 onPress={() => {
                   setLanguage(lang.code);
                   showToast(`Language set to ${lang.name}`);
+                  if (isSettingsReturn) {
+                    if (router.canGoBack()) {
+                      router.back();
+                    } else {
+                      router.replace('/customer/settings');
+                    }
+                  }
                 }}
                 style={({ pressed }) => [
                   styles.card,

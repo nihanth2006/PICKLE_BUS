@@ -11,8 +11,10 @@ import { Button } from '@/components/common/Button';
 import { SectionTitle } from '@/components/common/SectionTitle';
 import { useAppStore } from '@/store/useAppStore';
 import { formatWeight } from '@/utils/format';
+import { translateStatus, useTranslation } from '@/lib/i18n';
 
 export default function ManufacturerProcurementScreen() {
+  const { t } = useTranslation();
   const router = useRouter();
   const rawMaterials = useAppStore((s) => s.supplierIngredients);
   const quotations = useAppStore((s) => s.quotations);
@@ -24,24 +26,24 @@ export default function ManufacturerProcurementScreen() {
 
   return (
     <BurgundyCanvas>
-      <TopBar title="Procurement Hub" showBack avatarText="SL" />
+      <TopBar title={t('manufacturer.screens.procurement')} showBack avatarText="SL" />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.heroCard}>
           <FrostedBackdrop variant="elevated" intensity={28} />
-          <Text style={styles.kicker}>SOURCING NETWORK</Text>
-          <Text style={styles.heroTitle}>Raw Ingredient Procurement</Text>
+          <Text style={styles.kicker}>{t('manufacturer.procurement.hubHeroKicker')}</Text>
+          <Text style={styles.heroTitle}>{t('manufacturer.procurement.hubHeroTitle')}</Text>
           <Text style={styles.heroSub}>
-            {procurementRequests.length} procurement requests · {registeredFpos.length} registered FPOs · {orders.length} POs tracked
+            {procurementRequests.length} · {registeredFpos.length} · {orders.length} {t('manufacturer.screens.purchaseOrders')}
           </Text>
           <View style={styles.heroBtns}>
             <Button
-              title="Find & Rank FPOs"
+              title={t('manufacturer.dashboard.rankFposBtn')}
               variant="turmeric"
               compact
               onPress={() => router.push('/manufacturer/quotation-comparison')}
             />
             <Button
-              title="Purchase orders"
+              title={t('manufacturer.screens.purchaseOrders')}
               variant="secondary"
               compact
               onPress={() => router.push('/manufacturer/purchase-orders')}
@@ -51,7 +53,7 @@ export default function ManufacturerProcurementScreen() {
 
         {procurementRequests.length > 0 && (
           <>
-            <SectionTitle title="Saved procurement requirements" />
+            <SectionTitle title={t('manufacturer.procurement.savedRequirements')} />
             {procurementRequests.map((req) => (
               <Pressable
                 key={req.id}
@@ -62,7 +64,7 @@ export default function ManufacturerProcurementScreen() {
                 <View style={styles.topRow}>
                   <Text style={styles.rfqId}>{req.id}</Text>
                   <StatusBadge
-                    label={req.status}
+                    label={translateStatus(req.status)}
                     tone={req.status === 'ORDERED' ? 'green' : req.status === 'QUOTED' ? 'blue' : 'amber'}
                   />
                 </View>
@@ -70,29 +72,29 @@ export default function ManufacturerProcurementScreen() {
                   {req.rawMaterial} · {formatWeight(req.requiredQuantity, req.unit)}
                 </Text>
                 <Text style={styles.meta}>
-                  Grade {req.qualityGrade} · Max ₹{req.maxPricePerUnit}/{req.unit} · By {req.requiredDeliveryDate}
+                  {req.qualityGrade} · ≤ ₹{req.maxPricePerUnit}/{req.unit} · {req.requiredDeliveryDate}
                 </Text>
               </Pressable>
             ))}
           </>
         )}
 
-        <SectionTitle title="Reorder alerts" />
+        <SectionTitle title={t('manufacturer.procurement.lowStockAlerts')} />
         {lowStock.map((item) => (
           <View key={item.id} style={styles.card}>
             <FrostedBackdrop />
             <View style={styles.topRow}>
               <Text style={styles.title}>{item.name}</Text>
               <StatusBadge
-                label={item.status}
+                label={translateStatus(item.status)}
                 tone={item.status === 'Unavailable' ? 'red' : 'amber'}
               />
             </View>
             <Text style={styles.meta}>
-              {item.grade} · Remaining: {formatWeight(item.availableKg, item.unit)}
+              {item.grade} · {t('manufacturer.procurement.availableQty')}: {formatWeight(item.availableKg, item.unit)}
             </Text>
             <Button
-              title="Find & Rank FPOs"
+              title={t('manufacturer.dashboard.rankFposBtn')}
               compact
               variant="secondary"
               onPress={() =>
@@ -105,7 +107,7 @@ export default function ManufacturerProcurementScreen() {
           </View>
         ))}
 
-        <SectionTitle title="Active supplier RFQs" />
+        <SectionTitle title={t('manufacturer.procurement.activeRfqHeading')} />
         {quotations.map((q) => (
           <Pressable
             key={q.id}
@@ -116,13 +118,13 @@ export default function ManufacturerProcurementScreen() {
             <View style={styles.topRow}>
               <Text style={styles.rfqId}>{q.id}</Text>
               <StatusBadge
-                label={q.status}
+                label={translateStatus(q.status)}
                 tone={q.status === 'NEW' ? 'amber' : 'blue'}
               />
             </View>
             <Text style={styles.title}>{q.ingredientName} · {formatWeight(q.quantityKg, q.unit ?? 'kg')}</Text>
             <Text style={styles.meta}>
-              Target delivery {q.deliveryBy} · {q.packaging}
+              {t('manufacturer.procurement.deliveryWindow')}: {q.deliveryBy} · {q.packaging}
             </Text>
           </Pressable>
         ))}
@@ -134,8 +136,8 @@ export default function ManufacturerProcurementScreen() {
           <FrostedBackdrop variant="elevated" intensity={24} />
           <Ionicons name="chatbubble-ellipses-outline" size={20} color={Burgundy.goldLight} />
           <View style={{ flex: 1 }}>
-            <Text style={styles.chatTitle}>Open supplier conversations</Text>
-            <Text style={styles.chatSub}>Negotiate freight, crate sizes & QA records</Text>
+            <Text style={styles.chatTitle}>{t('manufacturer.more.supplierMessages')}</Text>
+            <Text style={styles.chatSub}>{t('manufacturer.more.procurementHubSub')}</Text>
           </View>
           <Ionicons name="chevron-forward" size={16} color={Burgundy.creamMuted} />
         </Pressable>

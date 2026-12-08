@@ -30,18 +30,20 @@ import {
   batchStep5PackagingSchema,
 } from '@/services';
 import { useAppStore } from '@/store/useAppStore';
+import { useTranslation } from '@/lib/i18n';
 
-const STEP_LABELS = [
-  'Product & Recipe',
-  'Lots',
-  'Allocation',
-  'Team & Stages',
-  'Quality & Curing',
-  'Review',
+const STEP_TITLE_KEYS = [
+  'manufacturer.createBatch.step1Title',
+  'manufacturer.createBatch.step2Title',
+  'manufacturer.createBatch.step3Title',
+  'manufacturer.createBatch.step4Title',
+  'manufacturer.createBatch.step5Title',
+  'manufacturer.createBatch.step6Title',
 ] as const;
 
 export default function ManufacturerCreateBatchScreen() {
   const router = useRouter();
+  const { t } = useTranslation();
   const batches = useAppStore((s) => s.batches);
   const recipes = useAppStore((s) => s.pickleRecipes);
   const lots = useAppStore((s) => s.inventoryLots);
@@ -64,7 +66,7 @@ export default function ManufacturerCreateBatchScreen() {
   if (!draft) {
     return (
       <BurgundyCanvas style={styles.loadingRoot}>
-        <TopBar title="Create Production Batch" showBack avatarText="SL" />
+        <TopBar title={t('manufacturer.production.createBatchTitle')} showBack avatarText="SL" />
         <ActivityIndicator size="large" color={Burgundy.gold} style={{ marginTop: 48 }} />
       </BurgundyCanvas>
     );
@@ -201,27 +203,31 @@ export default function ManufacturerCreateBatchScreen() {
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-      <TopBar title="Create Production Batch" showBack avatarText="SL" />
+      <TopBar title={t('manufacturer.production.createBatchTitle')} showBack avatarText="SL" />
 
       {/* 6-Step Progress Bar */}
       <View style={styles.stepperWrap}>
         <FrostedBackdrop variant="capsule" intensity={30} />
         <View style={styles.stepperHead}>
           <Text style={styles.stepTitleText}>
-            Step {currentStep} of 6 · {STEP_LABELS[currentStep - 1]}
+            {t('manufacturer.createBatch.stepProgress', {
+              step: currentStep,
+              title: t(STEP_TITLE_KEYS[currentStep - 1]),
+            })}
           </Text>
           <Pressable onPress={() => initOrLoadBatchDraft(true)}>
-            <Text style={styles.resetText}>New draft</Text>
+            <Text style={styles.resetText}>{t('actions.reset')}</Text>
           </Pressable>
         </View>
         <View style={styles.progressDots}>
-          {STEP_LABELS.map((label, idx) => {
+          {STEP_TITLE_KEYS.map((key, idx) => {
+            const label = t(key);
             const stepNum = idx + 1;
             const active = stepNum === currentStep;
             const done = stepNum < currentStep;
             return (
               <Pressable
-                key={label}
+                key={key}
                 onPress={() => {
                   if (stepNum <= currentStep) {
                     setErrorMsg(null);
@@ -322,14 +328,14 @@ export default function ManufacturerCreateBatchScreen() {
         <FrostedBackdrop variant="capsule" intensity={34} />
         <View style={styles.footerTopRow}>
           <Button
-            title={currentStep === 1 ? 'Cancel' : 'Back'}
+            title={currentStep === 1 ? t('actions.cancel') : t('actions.back')}
             variant="secondary"
             compact
             onPress={handleBack}
             style={{ flex: 1 }}
           />
           <Button
-            title={submitting ? 'Saving...' : 'Save as Draft'}
+            title={submitting ? t('actions.loading') : t('manufacturer.createBatch.saveDraftBtn')}
             variant="secondary"
             compact
             disabled={submitting}
@@ -340,13 +346,17 @@ export default function ManufacturerCreateBatchScreen() {
 
         {currentStep < 6 ? (
           <Button
-            title={`Continue to ${STEP_LABELS[currentStep]}`}
+            title={`${t('actions.continue')}: ${t(STEP_TITLE_KEYS[currentStep])}`}
             fullWidth
             onPress={handleContinue}
           />
         ) : (
           <Button
-            title={submitting ? 'Creating & allocating...' : 'CREATE & ALLOCATE BATCH'}
+            title={
+              submitting
+                ? t('manufacturer.createBatch.creatingBtn')
+                : t('manufacturer.createBatch.confirmStartBtn')
+            }
             fullWidth
             disabled={submitting}
             leftIcon={<Ionicons name="checkmark-circle-outline" size={18} color={Burgundy.creamBtnText} />}

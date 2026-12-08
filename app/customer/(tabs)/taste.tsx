@@ -8,98 +8,95 @@ import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
 import { useAppStore } from '@/store/useAppStore';
+import { useTranslation } from '@/lib/i18n';
 import { TasteIngredient, TasteProfile } from '@/types';
-
-const QUESTIONS: {
-  key: keyof TasteProfile;
-  emoji: string;
-  title: string;
-  subtitle: string;
-  options: { label: string; desc: string }[];
-}[] = [
-  {
-    key: 'heatLevel',
-    emoji: '🌶️',
-    title: 'How much heat makes you happy?',
-    subtitle: 'Choose the level you usually enjoy. You can update this later.',
-    options: [
-      { label: 'Mild', desc: 'A gentle warmth' },
-      { label: 'Medium', desc: 'A noticeable kick' },
-      { label: 'Spicy', desc: 'Bold and fiery' },
-      { label: 'Extra spicy', desc: 'Bring the heat' },
-    ],
-  },
-  {
-    key: 'tanginess',
-    emoji: '🍋',
-    title: 'What level of tanginess do you prefer?',
-    subtitle: 'From mellow sun-cured fruit to crisp sour punch.',
-    options: [
-      { label: 'Mildly tangy', desc: 'Soft & mellow finish' },
-      { label: 'Balanced', desc: 'Equal spice and tang' },
-      { label: 'Sharp & sour', desc: 'Authentic lip-smacking zing' },
-    ],
-  },
-  {
-    key: 'oilBase',
-    emoji: '🫙',
-    title: 'Preferred traditional oil base?',
-    subtitle: 'Regional recipes use distinct cold-pressed oils.',
-    options: [
-      { label: 'Sesame oil', desc: 'Classic Andhra Avakaya richness' },
-      { label: 'Groundnut oil', desc: 'Light, nutty everyday aroma' },
-      { label: 'Mustard oil', desc: 'Pungent North Indian style' },
-    ],
-  },
-  {
-    key: 'favouriteBase',
-    emoji: '🥭',
-    title: 'Which hero ingredients sound best?',
-    subtitle: 'Choose one or more bases you enjoy in daily meals.',
-    options: [
-      { label: 'Mango', desc: 'Raw Totapuri pieces' },
-      { label: 'Gongura', desc: 'Red-stem sorrel leaves' },
-      { label: 'Lemon', desc: 'Sun-matured Kagzi nimbu' },
-      { label: 'Amla', desc: 'Whole Indian gooseberry' },
-      { label: 'Chilli', desc: 'A bold, fiery classic' },
-      { label: 'Tomato', desc: 'Sun-dried country tomato' },
-    ],
-  },
-  {
-    key: 'garlicPreference',
-    emoji: '🧄',
-    title: 'How about crushed garlic?',
-    subtitle: 'Choose whether you enjoy garlic tempering.',
-    options: [
-      { label: 'With garlic', desc: 'Rich, aromatic tadka' },
-      { label: 'No garlic / Jain', desc: 'Pure spice & hing finish' },
-    ],
-  },
-  {
-    key: 'jarSize',
-    emoji: '📦',
-    title: 'Usual household jar size?',
-    subtitle: 'Helps us highlight your best value pack.',
-    options: [
-      { label: '250 g', desc: 'Trial & single-person jar' },
-      { label: '500 g', desc: 'Family favourite' },
-      { label: '1 kg', desc: 'Pantry stock-up pack' },
-    ],
-  },
-];
 
 export default function CustomerTasteMatcherScreen() {
   const router = useRouter();
+  const language = useAppStore((s) => s.language);
   const tasteProfile = useAppStore((s) => s.tasteProfile);
   const saveTasteProfile = useAppStore((s) => s.saveTasteProfile);
   const showToast = useAppStore((s) => s.showToast);
+  const { t } = useTranslation();
 
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState<TasteProfile>(tasteProfile);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const q = QUESTIONS[step];
+  const QUESTIONS = [
+    {
+      key: 'heatLevel' as const,
+      emoji: '🌶️',
+      title: t('customer.taste.questions.heatLevel.title', 'How much heat makes you happy?'),
+      subtitle: t('customer.taste.questions.heatLevel.subtitle', 'Choose the level you usually enjoy. You can update this later.'),
+      options: [
+        { label: t('customer.taste.questions.heatLevel.options.Mild.label', 'Mild'), desc: t('customer.taste.questions.heatLevel.options.Mild.desc', 'A gentle warmth') },
+        { label: t('customer.taste.questions.heatLevel.options.Medium.label', 'Medium'), desc: t('customer.taste.questions.heatLevel.options.Medium.desc', 'A noticeable kick') },
+        { label: t('customer.taste.questions.heatLevel.options.Spicy.label', 'Spicy'), desc: t('customer.taste.questions.heatLevel.options.Spicy.desc', 'Bold and fiery') },
+        { label: t('customer.taste.questions.heatLevel.options.Extra spicy.label', 'Extra spicy'), desc: t('customer.taste.questions.heatLevel.options.Extra spicy.desc', 'Bring the heat') },
+      ],
+    },
+    {
+      key: 'tanginess' as const,
+      emoji: '🍋',
+      title: t('customer.taste.questions.tanginess.title', 'What level of tanginess do you prefer?'),
+      subtitle: t('customer.taste.questions.tanginess.subtitle', 'From mellow sun-cured fruit to crisp sour punch.'),
+      options: [
+        { label: t('customer.taste.questions.tanginess.options.Mildly tangy.label', 'Mildly tangy'), desc: t('customer.taste.questions.tanginess.options.Mildly tangy.desc', 'Soft & mellow finish') },
+        { label: t('customer.taste.questions.tanginess.options.Balanced.label', 'Balanced'), desc: t('customer.taste.questions.tanginess.options.Balanced.desc', 'Equal spice and tang') },
+        { label: t('customer.taste.questions.tanginess.options.Sharp & sour.label', 'Sharp & sour'), desc: t('customer.taste.questions.tanginess.options.Sharp & sour.desc', 'Authentic lip-smacking zing') },
+      ],
+    },
+    {
+      key: 'oilBase' as const,
+      emoji: '🫙',
+      title: t('customer.taste.questions.oilBase.title', 'Preferred traditional oil base?'),
+      subtitle: t('customer.taste.questions.oilBase.subtitle', 'Regional recipes use distinct cold-pressed oils.'),
+      options: [
+        { label: t('customer.taste.questions.oilBase.options.Sesame oil.label', 'Sesame oil'), desc: t('customer.taste.questions.oilBase.options.Sesame oil.desc', 'Classic Andhra Avakaya richness') },
+        { label: t('customer.taste.questions.oilBase.options.Groundnut oil.label', 'Groundnut oil'), desc: t('customer.taste.questions.oilBase.options.Groundnut oil.desc', 'Light, nutty everyday aroma') },
+        { label: t('customer.taste.questions.oilBase.options.Mustard oil.label', 'Mustard oil'), desc: t('customer.taste.questions.oilBase.options.Mustard oil.desc', 'Pungent North Indian style') },
+      ],
+    },
+    {
+      key: 'favouriteBase' as const,
+      emoji: '🥭',
+      title: t('customer.taste.questions.favouriteBase.title', 'Which hero ingredients sound best?'),
+      subtitle: t('customer.taste.questions.favouriteBase.subtitle', 'Choose one or more bases you enjoy in daily meals.'),
+      options: [
+        { label: t('customer.taste.questions.favouriteBase.options.Mango.label', 'Mango'), desc: t('customer.taste.questions.favouriteBase.options.Mango.desc', 'Raw Totapuri pieces') },
+        { label: t('customer.taste.questions.favouriteBase.options.Gongura.label', 'Gongura'), desc: t('customer.taste.questions.favouriteBase.options.Gongura.desc', 'Red-stem sorrel leaves') },
+        { label: t('customer.taste.questions.favouriteBase.options.Lemon.label', 'Lemon'), desc: t('customer.taste.questions.favouriteBase.options.Lemon.desc', 'Sun-matured Kagzi nimbu') },
+        { label: t('customer.taste.questions.favouriteBase.options.Amla.label', 'Amla'), desc: t('customer.taste.questions.favouriteBase.options.Amla.desc', 'Whole Indian gooseberry') },
+        { label: t('customer.taste.questions.favouriteBase.options.Chilli.label', 'Chilli'), desc: t('customer.taste.questions.favouriteBase.options.Chilli.desc', 'A bold, fiery classic') },
+        { label: t('customer.taste.questions.favouriteBase.options.Tomato.label', 'Tomato'), desc: t('customer.taste.questions.favouriteBase.options.Tomato.desc', 'Sun-dried country tomato') },
+      ],
+    },
+    {
+      key: 'garlicPreference' as const,
+      emoji: '🧄',
+      title: t('customer.taste.questions.garlicPreference.title', 'How about crushed garlic?'),
+      subtitle: t('customer.taste.questions.garlicPreference.subtitle', 'Choose whether you enjoy garlic tempering.'),
+      options: [
+        { label: t('customer.taste.questions.garlicPreference.options.With garlic.label', 'With garlic'), desc: t('customer.taste.questions.garlicPreference.options.With garlic.desc', 'Rich, aromatic tadka') },
+        { label: t('customer.taste.questions.garlicPreference.options.No garlic / Jain.label', 'No garlic / Jain'), desc: t('customer.taste.questions.garlicPreference.options.No garlic / Jain.desc', 'Pure spice & hing finish') },
+      ],
+    },
+    {
+      key: 'jarSize' as const,
+      emoji: '📦',
+      title: t('customer.taste.questions.jarSize.title', 'Usual household jar size?'),
+      subtitle: t('customer.taste.questions.jarSize.subtitle', 'Helps us highlight your best value pack.'),
+      options: [
+        { label: t('customer.taste.questions.jarSize.options.250 g.label', '250 g'), desc: t('customer.taste.questions.jarSize.options.250 g.desc', 'Trial & single-person jar') },
+        { label: t('customer.taste.questions.jarSize.options.500 g.label', '500 g'), desc: t('customer.taste.questions.jarSize.options.500 g.desc', 'Family favourite') },
+        { label: t('customer.taste.questions.jarSize.options.1 kg.label', '1 kg'), desc: t('customer.taste.questions.jarSize.options.1 kg.desc', 'Pantry stock-up pack') },
+      ],
+    },
+  ];
+
+  const q = QUESTIONS[step] || QUESTIONS[0];
   const currentVal = draft[q.key];
 
   const handleSelect = (val: string) => {
@@ -118,7 +115,7 @@ export default function CustomerTasteMatcherScreen() {
 
   const handleNext = async () => {
     if (q.key === 'favouriteBase' && draft.favouriteBase.length === 0) {
-      showToast('Choose at least one hero ingredient.');
+      showToast(t('customer.taste.chooseHero', 'Choose at least one hero ingredient.'));
       return;
     }
     if (step < QUESTIONS.length - 1) {
@@ -129,7 +126,7 @@ export default function CustomerTasteMatcherScreen() {
       const result = await saveTasteProfile(draft);
       setSaving(false);
       if (!result.ok) {
-        const message = result.error ?? 'Unable to save your taste preferences.';
+        const message = result.error ?? t('customer.taste.saveError', 'Unable to save your taste preferences.');
         setSaveError(message);
         showToast(message);
         return;
@@ -140,12 +137,12 @@ export default function CustomerTasteMatcherScreen() {
 
   return (
     <BurgundyCanvas themeKey="taste">
-      <TopBar title="Taste matcher" showBack />
+      <TopBar title={t('customer.taste.title', 'Taste matcher')} showBack />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.progressRow}>
-          <Text style={styles.progressKicker}>YOUR TASTE PROFILE</Text>
+          <Text style={styles.progressKicker}>{t('customer.taste.kicker', 'YOUR TASTE PROFILE')}</Text>
           <Text style={styles.progressCount}>
-            {step + 1} of {QUESTIONS.length}
+            {t('customer.taste.progressCount', '{{current}} of {{total}}', { current: step + 1, total: QUESTIONS.length })}
           </Text>
         </View>
         <View style={styles.track}>
@@ -205,7 +202,7 @@ export default function CustomerTasteMatcherScreen() {
           {step > 0 && (
             <View style={styles.backBtn}>
               <Button
-                title="Previous"
+                title={t('customer.taste.previous', 'Previous')}
                 variant="secondary"
                 onPress={() => setStep(step - 1)}
               />
@@ -215,10 +212,10 @@ export default function CustomerTasteMatcherScreen() {
             <Button
               title={
                 saving
-                  ? 'Saving preferences...'
+                  ? t('customer.taste.saving', 'Saving preferences...')
                   : step === QUESTIONS.length - 1
-                    ? 'Show my matches'
-                    : 'Next question'
+                    ? t('customer.taste.showMatches', 'Show my matches')
+                    : t('customer.taste.nextQuestion', 'Next question')
               }
               fullWidth
               disabled={saving}
@@ -231,7 +228,7 @@ export default function CustomerTasteMatcherScreen() {
         {saving && <ActivityIndicator color={Burgundy.goldLight} style={{ marginTop: 10 }} />}
         {saveError && <Text style={styles.error}>{saveError}</Text>}
         <Text style={styles.note}>
-          Suggestions are preference-based and do not guarantee an identical taste experience.
+          {t('customer.taste.disclaimer', 'Suggestions are preference-based and do not guarantee an identical taste experience.')}
         </Text>
       </ScrollView>
     </BurgundyCanvas>

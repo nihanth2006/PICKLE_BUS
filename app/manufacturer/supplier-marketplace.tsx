@@ -26,6 +26,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { evaluateMarketplaceListingsForBuyer } from '@/services/fpoRankingEngine';
 import { FpoProductListing, MarketplaceListingMatchEvaluation } from '@/types';
 import { formatINR, formatWeight } from '@/utils/format';
+import { translateCategory, translateStatus, useTranslation } from '@/lib/i18n';
 
 type SortKey = 'match' | 'price_asc' | 'verified' | 'stock_desc';
 const CATEGORIES = ['All', 'Fruit & vegetables', 'Spices', 'Oil', 'Salt & herbs'];
@@ -35,6 +36,7 @@ function defaultDeliveryDateIso(days = 5): string {
 }
 
 export default function SupplierMarketplaceScreen() {
+  const { t } = useTranslation();
   const router = useRouter();
   const customerUser = useAppStore((s) => s.customerUser);
   const manufacturerProfile = useAppStore((s) => s.manufacturerProfile);
@@ -253,25 +255,25 @@ export default function SupplierMarketplaceScreen() {
 
   return (
     <BurgundyCanvas>
-      <TopBar title="Supplier Marketplace" showBack avatarText={avatarText} />
+      <TopBar title={t('manufacturer.screens.supplierMarketplace')} showBack avatarText={avatarText} />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         {/* Hero */}
         <View style={styles.heroCard}>
           <FrostedBackdrop variant="elevated" intensity={30} />
           <View style={styles.heroTop}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.heroKicker}>TWO-WAY FPO RAW MATERIAL MARKETPLACE</Text>
-              <Text style={styles.heroTitle}>Available Raw Materials</Text>
+              <Text style={styles.heroKicker}>{t('manufacturer.procurement.marketplaceHeroKicker')}</Text>
+              <Text style={styles.heroTitle}>{t('manufacturer.procurement.marketplaceHeroTitle')}</Text>
             </View>
             <Button
-              title="Refresh"
+              title={t('actions.refresh')}
               compact
               variant="secondary"
               onPress={() => loadMarketplaceData()}
             />
           </View>
           <Text style={styles.heroSub}>
-            Live FPO offers are automatically scored against your active procurement requirements. Direct POs are enabled for Verified FPOs; quote negotiation is open to all suppliers.
+            {t('manufacturer.dashboard.browseMarketplaceFallback')}
           </Text>
         </View>
 
@@ -331,7 +333,7 @@ export default function SupplierMarketplaceScreen() {
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Search mango, chilli, oil, FPO name or cluster"
+            placeholder={t('manufacturer.procurement.searchMarketplace')}
             placeholderTextColor={Burgundy.creamMuted}
             style={styles.searchInput}
           />
@@ -356,7 +358,7 @@ export default function SupplierMarketplaceScreen() {
                 style={[styles.filterPill, active && styles.filterPillActive]}
               >
                 <Text style={[styles.filterPillText, active && styles.filterPillTextActive]}>
-                  {cat}
+                  {translateCategory(cat)}
                 </Text>
               </Pressable>
             );
@@ -374,7 +376,7 @@ export default function SupplierMarketplaceScreen() {
               color={onlyMatched ? Burgundy.cream : Burgundy.goldLight}
             />
             <Text style={[styles.matchToggleText, onlyMatched && { color: Burgundy.cream }]}>
-              Matched Only
+              {t('manufacturer.procurement.scoreLabel')}
             </Text>
           </Pressable>
 
@@ -385,10 +387,10 @@ export default function SupplierMarketplaceScreen() {
           >
             {(
               [
-                ['match', 'Best Match'],
-                ['price_asc', 'Lowest Price'],
-                ['verified', 'Verified First'],
-                ['stock_desc', 'Highest Stock'],
+                ['match', t('manufacturer.procurement.scoreLabel')],
+                ['price_asc', t('manufacturer.procurement.priceScore')],
+                ['verified', t('manufacturer.procurement.qualityScore')],
+                ['stock_desc', t('manufacturer.procurement.availableQty')],
               ] as const
             ).map(([k, lbl]) => (
               <Pressable
@@ -409,14 +411,14 @@ export default function SupplierMarketplaceScreen() {
           <View style={styles.compareBar}>
             <FrostedBackdrop variant="elevated" intensity={26} />
             <Text style={styles.compareBarText}>
-              {compareIds.length} FPO offers selected
+              {t('manufacturer.procurement.compareSelected', { count: compareIds.length })}
             </Text>
             <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
               <Pressable onPress={() => setCompareIds([])}>
-                <Text style={styles.clearLink}>Clear</Text>
+                <Text style={styles.clearLink}>{t('actions.reset')}</Text>
               </Pressable>
               <Button
-                title="Compare Offers"
+                title={t('manufacturer.procurement.compareSelected', { count: compareIds.length })}
                 variant="turmeric"
                 compact
                 onPress={() => setCompareOpen(true)}
@@ -430,7 +432,7 @@ export default function SupplierMarketplaceScreen() {
           <View style={styles.loadingCard}>
             <FrostedBackdrop />
             <ActivityIndicator size="small" color={Burgundy.gold} />
-            <Text style={styles.loadingText}>Loading active FPO marketplace offers...</Text>
+            <Text style={styles.loadingText}>{t('actions.loading')}</Text>
           </View>
         )}
 
@@ -438,13 +440,9 @@ export default function SupplierMarketplaceScreen() {
         {!marketplaceLoading && !marketplaceDataError && filteredListings.length === 0 && (
           <EmptyState
             icon="storefront-outline"
-            title="No matching FPO listings found"
-            description={
-              marketplaceListings.length === 0
-                ? 'FPO suppliers have not published active raw material offers yet, or existing offers have expired. You can also create a procurement requirement to invite FPO bids.'
-                : 'Try clearing your search or category filters to view all active offers.'
-            }
-            actionLabel="Open Rule-Based FPO Ranking"
+            title={t('supplier.inventory.emptyTitle')}
+            description={t('manufacturer.dashboard.browseMarketplaceFallback')}
+            actionLabel={t('manufacturer.procurement.openRfqRanking')}
             onAction={() => router.push('/manufacturer/quotation-comparison')}
           />
         )}
@@ -488,7 +486,7 @@ export default function SupplierMarketplaceScreen() {
                       {item.fpoName}
                     </Text>
                     <StatusBadge
-                      label={isVerified ? 'VERIFIED FPO' : `${item.verificationStatus || 'Pending'}`}
+                      label={translateStatus(item.verificationStatus || 'Pending')}
                       tone={isVerified ? 'green' : 'amber'}
                     />
                   </View>
@@ -497,39 +495,38 @@ export default function SupplierMarketplaceScreen() {
 
               <View style={styles.metricsGrid}>
                 <View style={styles.metricTile}>
-                  <Text style={styles.mLbl}>RATE</Text>
+                  <Text style={styles.mLbl}>{t('supplier.inventory.rate')}</Text>
                   <Text style={styles.mPrice}>
                     {formatINR(item.pricePerUnit)}/{item.unit}
                   </Text>
                 </View>
                 <View style={styles.metricTile}>
-                  <Text style={styles.mLbl}>AVAILABLE</Text>
+                  <Text style={styles.mLbl}>{t('manufacturer.procurement.availableQty')}</Text>
                   <Text style={styles.mVal}>
                     {formatWeight(item.availableQuantity, item.unit)}
                   </Text>
                 </View>
                 <View style={styles.metricTile}>
-                  <Text style={styles.mLbl}>DELIVERY</Text>
+                  <Text style={styles.mLbl}>{t('manufacturer.procurement.deliveryWindow')}</Text>
                   <Text style={styles.mVal} numberOfLines={1}>
                     {item.expectedDeliveryLabel}
                   </Text>
                 </View>
                 <View style={styles.metricTile}>
-                  <Text style={styles.mLbl}>EXPIRES</Text>
+                  <Text style={styles.mLbl}>{t('manufacturer.procurement.minOrder')}</Text>
                   <Text style={styles.mVal}>{item.expiresAt}</Text>
                 </View>
               </View>
 
               <Text style={styles.metaText} numberOfLines={2}>
-                Origin: {item.origin} · Serves: {item.pickupDeliveryLocations.join(', ') || item.origin} ·{' '}
-                {item.qualityCertificates.length} COA cert{item.qualityCertificates.length === 1 ? '' : 's'}
+                {item.origin} · {item.pickupDeliveryLocations.join(', ') || item.origin} · {item.qualityCertificates.length} COA
               </Text>
 
               {ev.matchedRequest && (
                 <View style={styles.matchNote}>
                   <Ionicons name="checkmark-circle" size={14} color={Burgundy.mintText} />
                   <Text style={styles.matchNoteText} numberOfLines={2}>
-                    Matches your request for {formatWeight(ev.matchedRequest.requiredQuantity, ev.matchedRequest.unit)} {ev.matchedRequest.rawMaterial} — {ev.summary}
+                    {formatWeight(ev.matchedRequest.requiredQuantity, ev.matchedRequest.unit)} {ev.matchedRequest.rawMaterial} — {ev.summary}
                   </Text>
                 </View>
               )}
@@ -538,7 +535,7 @@ export default function SupplierMarketplaceScreen() {
                 <View style={styles.unverifiedGateNote}>
                   <Ionicons name="lock-closed-outline" size={14} color={Burgundy.goldLight} />
                   <Text style={styles.unverifiedGateText}>
-                    Direct PO blocked until FPO verification is approved. You can request supply & negotiate quote below.
+                    {t('manufacturer.procurement.blockedUnverifiedTip')}
                   </Text>
                 </View>
               )}
@@ -546,7 +543,7 @@ export default function SupplierMarketplaceScreen() {
               <View style={styles.cardActions}>
                 <View style={{ flex: 1 }}>
                   <Button
-                    title="Request Supply"
+                    title={t('manufacturer.procurement.requestQuoteBtn')}
                     compact
                     variant="secondary"
                     onPress={() => openQuoteModal(ev)}
@@ -554,7 +551,7 @@ export default function SupplierMarketplaceScreen() {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Button
-                    title={isVerified ? 'Issue Direct PO' : 'PO Blocked'}
+                    title={isVerified ? t('manufacturer.procurement.issuePoBtn') : t('statuses.BLOCKED')}
                     compact
                     disabled={!isVerified || item.availableQuantity <= 0}
                     onPress={() => openPoModal(ev)}
@@ -565,7 +562,7 @@ export default function SupplierMarketplaceScreen() {
               <View style={styles.cardSecondaryRow}>
                 <Pressable onPress={() => setInspectTarget(ev)} style={styles.linkBtn}>
                   <Ionicons name="document-text-outline" size={14} color={Burgundy.goldLight} />
-                  <Text style={styles.linkText}>Profile & Certificates</Text>
+                  <Text style={styles.linkText}>{t('manufacturer.procurement.fpoModals.fpoProfileTitle')}</Text>
                 </Pressable>
 
                 <Pressable
@@ -578,7 +575,7 @@ export default function SupplierMarketplaceScreen() {
                     color={isCompared ? Burgundy.cream : Burgundy.goldLight}
                   />
                   <Text style={[styles.cmpText, isCompared && styles.cmpTextActive]}>
-                    {isCompared ? 'Comparing' : 'Compare'}
+                    {t('manufacturer.procurement.compareSelected', { count: compareIds.length })}
                   </Text>
                 </Pressable>
               </View>
@@ -589,7 +586,7 @@ export default function SupplierMarketplaceScreen() {
         {/* Active Quote Negotiations Section */}
         {fpoQuotes.length > 0 && (
           <>
-            <SectionTitle title={`Active quote negotiations (${fpoQuotes.length})`} />
+            <SectionTitle title={`${t('manufacturer.screens.quotationComparison')} (${fpoQuotes.length})`} />
             {fpoQuotes.slice(0, 8).map((q) => {
               const linkedListing = marketplaceListings.find((l) => l.id === q.listingId);
               const linkedEval = evaluatedListings.find((e) => e.listing.id === q.listingId);
@@ -608,7 +605,7 @@ export default function SupplierMarketplaceScreen() {
                       </Text>
                     </View>
                     <StatusBadge
-                      label={q.status}
+                      label={translateStatus(q.status)}
                       tone={
                         q.status === 'ACCEPTED' || q.status === 'CONVERTED_TO_PO'
                           ? 'green'
@@ -620,14 +617,14 @@ export default function SupplierMarketplaceScreen() {
                   </View>
                   <Text style={styles.metaText}>
                     {q.quotedPricePerUnit
-                      ? `Supplier Quote: ${formatINR(q.quotedPricePerUnit)}/${q.unit}`
-                      : `Target Price: ${formatINR(q.targetPricePerUnit ?? 0)}/${q.unit}`}{' '}
-                    · Delivery by {q.deliveryBy}
+                      ? `${formatINR(q.quotedPricePerUnit)}/${q.unit}`
+                      : `${formatINR(q.targetPricePerUnit ?? 0)}/${q.unit}`}{' '}
+                    · {q.deliveryBy}
                   </Text>
                   {q.notes ? <Text style={styles.metaText}>{q.notes}</Text> : null}
                   {canConvertToPo && linkedEval && (
                     <Button
-                      title="Accept Quote & Issue Direct PO"
+                      title={t('manufacturer.procurement.issuePoBtn')}
                       compact
                       onPress={() => openPoModal(linkedEval)}
                     />
@@ -827,10 +824,10 @@ export default function SupplierMarketplaceScreen() {
               <>
                 <View style={styles.modalHeader}>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.modalKicker}>REQUEST SUPPLY / NEGOTIATE QUOTE</Text>
+                    <Text style={styles.modalKicker}>{t('manufacturer.procurement.fpoModals.supplyInquiryTitle')}</Text>
                     <Text style={styles.modalTitle}>{quoteTarget.listing.fpoName}</Text>
                     <Text style={styles.modalSub}>
-                      {quoteTarget.listing.rawMaterial} · Listed {formatINR(quoteTarget.listing.pricePerUnit)}/{quoteTarget.listing.unit}
+                      {quoteTarget.listing.rawMaterial} · {formatINR(quoteTarget.listing.pricePerUnit)}/{quoteTarget.listing.unit}
                     </Text>
                   </View>
                   <Pressable onPress={() => setQuoteTarget(null)} style={styles.closeBtn}>
@@ -847,20 +844,24 @@ export default function SupplierMarketplaceScreen() {
 
                 <View style={styles.row2}>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.fieldLabel}>Quantity ({quoteTarget.listing.unit})</Text>
+                    <Text style={styles.fieldLabel}>
+                      {t('manufacturer.procurement.fpoModals.qtyField', { unit: quoteTarget.listing.unit })}
+                    </Text>
                     <TextInput
                       value={qtyStr}
-                      onChangeText={(t) => setQtyStr(t.replace(/[^0-9]/g, ''))}
+                      onChangeText={(v) => setQtyStr(v.replace(/[^0-9]/g, ''))}
                       keyboardType="numeric"
                       placeholderTextColor={Burgundy.creamMuted}
                       style={styles.input}
                     />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.fieldLabel}>Target Rate (₹/{quoteTarget.listing.unit})</Text>
+                    <Text style={styles.fieldLabel}>
+                      {t('manufacturer.procurement.fpoModals.targetPriceField', { unit: quoteTarget.listing.unit })}
+                    </Text>
                     <TextInput
                       value={targetPriceStr}
-                      onChangeText={(t) => setTargetPriceStr(t.replace(/[^0-9]/g, ''))}
+                      onChangeText={(v) => setTargetPriceStr(v.replace(/[^0-9]/g, ''))}
                       keyboardType="numeric"
                       placeholderTextColor={Burgundy.creamMuted}
                       style={styles.input}
@@ -870,7 +871,7 @@ export default function SupplierMarketplaceScreen() {
 
                 <View style={styles.row2}>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.fieldLabel}>Required Delivery Date</Text>
+                    <Text style={styles.fieldLabel}>{t('manufacturer.procurement.fpoModals.deliveryByField')}</Text>
                     <TextInput
                       value={deliveryDate}
                       onChangeText={setDeliveryDate}
@@ -879,7 +880,7 @@ export default function SupplierMarketplaceScreen() {
                     />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.fieldLabel}>Payment Terms</Text>
+                    <Text style={styles.fieldLabel}>{t('manufacturer.procurement.fpoModals.paymentTermsField')}</Text>
                     <TextInput
                       value={paymentTerms}
                       onChangeText={setPaymentTerms}
@@ -890,7 +891,7 @@ export default function SupplierMarketplaceScreen() {
                 </View>
 
                 <View>
-                  <Text style={styles.fieldLabel}>Negotiation Note</Text>
+                  <Text style={styles.fieldLabel}>{t('manufacturer.procurement.fpoModals.notesField')}</Text>
                   <TextInput
                     value={note}
                     onChangeText={setNote}
@@ -901,7 +902,7 @@ export default function SupplierMarketplaceScreen() {
                 </View>
 
                 <Button
-                  title={submitting ? 'Sending Supply Request...' : 'Send Supply Request to FPO'}
+                  title={submitting ? t('actions.loading') : t('manufacturer.procurement.fpoModals.sendSupplyReqBtn')}
                   loading={submitting}
                   disabled={submitting}
                   fullWidth
@@ -927,7 +928,7 @@ export default function SupplierMarketplaceScreen() {
               <>
                 <View style={styles.modalHeader}>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.modalKicker}>ISSUE DIRECT PURCHASE ORDER</Text>
+                    <Text style={styles.modalKicker}>{t('manufacturer.procurement.fpoModals.issuePoTitle')}</Text>
                     <Text style={styles.modalTitle}>{poTarget.listing.fpoName}</Text>
                     <Text style={styles.modalSub}>
                       {poTarget.listing.rawMaterial} · {formatINR(poTarget.listing.pricePerUnit)}/{poTarget.listing.unit}
@@ -948,21 +949,21 @@ export default function SupplierMarketplaceScreen() {
                 <View style={styles.row2}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.fieldLabel}>
-                      Order Qty ({poTarget.listing.unit}, max {poTarget.listing.availableQuantity})
+                      {t('manufacturer.procurement.fpoModals.qtyField', { unit: poTarget.listing.unit })} ({poTarget.listing.availableQuantity})
                     </Text>
                     <TextInput
                       value={qtyStr}
-                      onChangeText={(t) => setQtyStr(t.replace(/[^0-9]/g, ''))}
+                      onChangeText={(v) => setQtyStr(v.replace(/[^0-9]/g, ''))}
                       keyboardType="numeric"
                       placeholderTextColor={Burgundy.creamMuted}
                       style={styles.input}
                     />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.fieldLabel}>Est. Freight (₹)</Text>
+                    <Text style={styles.fieldLabel}>{t('supplier.quotations.freightField')}</Text>
                     <TextInput
                       value={freightStr}
-                      onChangeText={(t) => setFreightStr(t.replace(/[^0-9]/g, ''))}
+                      onChangeText={(v) => setFreightStr(v.replace(/[^0-9]/g, ''))}
                       keyboardType="numeric"
                       placeholderTextColor={Burgundy.creamMuted}
                       style={styles.input}
@@ -971,7 +972,7 @@ export default function SupplierMarketplaceScreen() {
                 </View>
 
                 <View>
-                  <Text style={styles.fieldLabel}>Delivery Address</Text>
+                  <Text style={styles.fieldLabel}>{t('manufacturer.procurement.fpoModals.deliveryAddressField')}</Text>
                   <TextInput
                     value={deliveryAddress}
                     onChangeText={setDeliveryAddress}
@@ -983,8 +984,8 @@ export default function SupplierMarketplaceScreen() {
                 <View style={styles.summaryStrip}>
                   <FrostedBackdrop variant="elevated" intensity={24} />
                   <View>
-                    <Text style={styles.mLbl}>TOTAL PO VALUE</Text>
-                    <Text style={styles.metaText}>Expected delivery by {deliveryDate}</Text>
+                    <Text style={styles.mLbl}>{t('manufacturer.procurement.fpoModals.estimatedTotal')}</Text>
+                    <Text style={styles.metaText}>{deliveryDate}</Text>
                   </View>
                   <Text style={styles.summaryVal}>
                     {formatINR(
@@ -995,7 +996,7 @@ export default function SupplierMarketplaceScreen() {
                 </View>
 
                 <Button
-                  title={submitting ? 'Issuing Purchase Order...' : 'Confirm & Issue Direct PO'}
+                  title={submitting ? t('actions.loading') : t('manufacturer.procurement.fpoModals.confirmPoBtn')}
                   loading={submitting}
                   disabled={submitting}
                   fullWidth

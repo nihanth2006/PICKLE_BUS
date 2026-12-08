@@ -9,8 +9,10 @@ import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
 import { useAppStore } from '@/store/useAppStore';
 import { formatINR, formatWeight } from '@/utils/format';
+import { translateStatus, useTranslation } from '@/lib/i18n';
 
 export default function ManufacturerPurchaseOrdersScreen() {
+  const { t } = useTranslation();
   const orders = useAppStore((s) => s.supplierOrders);
   const createManufacturerPO = useAppStore((s) => s.createManufacturerPO);
   const showToast = useAppStore((s) => s.showToast);
@@ -25,7 +27,7 @@ export default function ManufacturerPurchaseOrdersScreen() {
     const qty = Number(qtyStr) || 0;
     const price = Number(priceStr) || 0;
     if (!supplierName.trim() || !ingredientName.trim() || qty <= 0 || price <= 0) {
-      showToast('Enter valid supplier, ingredient, quantity, and price');
+      showToast(t('toasts.errPoQtyPositive'));
       return;
     }
     createManufacturerPO(supplierName.trim(), ingredientName.trim(), qty, price);
@@ -34,15 +36,15 @@ export default function ManufacturerPurchaseOrdersScreen() {
 
   return (
     <BurgundyCanvas>
-      <TopBar title="Purchase Orders" showBack avatarText="SL" />
+      <TopBar title={t('manufacturer.screens.purchaseOrders')} showBack avatarText="SL" />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.headRow}>
           <View>
-            <Text style={styles.title}>Outgoing POs</Text>
-            <Text style={styles.sub}>Raw material orders to verified FPOs</Text>
+            <Text style={styles.title}>{t('manufacturer.procurement.poHeroTitle')}</Text>
+            <Text style={styles.sub}>{t('manufacturer.more.purchaseOrdersSub')}</Text>
           </View>
           <Button
-            title="New PO"
+            title={t('manufacturer.procurement.issuePoBtn')}
             compact
             leftIcon={<Ionicons name="add" size={16} color={Burgundy.creamBtnText} />}
             onPress={() => setModalOpen(true)}
@@ -61,13 +63,13 @@ export default function ManufacturerPurchaseOrdersScreen() {
                   <Text style={styles.poId}>{po.id}</Text>
                   {po.splitGroupId ? <StatusBadge label="SPLIT PO" tone="blue" /> : null}
                 </View>
-                <StatusBadge label={po.status} tone={tone} />
+                <StatusBadge label={translateStatus(po.status)} tone={tone} />
               </View>
               <Text style={styles.ingName}>
                 {po.ingredientName} · {formatWeight(po.quantityKg, unit)}
               </Text>
               <Text style={styles.meta}>
-                FPO: {po.fpoName || po.manufacturerName} · Deliver by {po.deliveryBy}
+                {po.fpoName || po.manufacturerName} · {t('manufacturer.procurement.deliveryWindow')}: {po.deliveryBy}
               </Text>
               <View style={styles.bottomRow}>
                 <Text style={styles.val}>{formatINR(po.totalValue)}</Text>
@@ -82,18 +84,18 @@ export default function ManufacturerPurchaseOrdersScreen() {
         <Pressable style={styles.backdrop} onPress={() => setModalOpen(false)}>
           <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
             <FrostedBackdrop variant="elevated" intensity={38} />
-            <Text style={styles.modalTitle}>Create purchase order</Text>
+            <Text style={styles.modalTitle}>{t('manufacturer.procurement.fpoModals.issuePoTitle')}</Text>
             <TextInput
               value={supplierName}
               onChangeText={setSupplierName}
-              placeholder="FPO / Supplier name"
+              placeholder={t('manufacturer.procurement.fpoModals.fpoProfileTitle')}
               placeholderTextColor={Burgundy.creamMuted}
               style={styles.input}
             />
             <TextInput
               value={ingredientName}
               onChangeText={setIngredientName}
-              placeholder="Ingredient name"
+              placeholder={t('supplier.ingredients.namePlaceholder')}
               placeholderTextColor={Burgundy.creamMuted}
               style={styles.input}
             />
@@ -101,7 +103,7 @@ export default function ManufacturerPurchaseOrdersScreen() {
               value={qtyStr}
               onChangeText={setQtyStr}
               keyboardType="numeric"
-              placeholder="Quantity (kg)"
+              placeholder={t('manufacturer.procurement.fpoModals.qtyField', { unit: t('units.kg') })}
               placeholderTextColor={Burgundy.creamMuted}
               style={styles.input}
             />
@@ -109,11 +111,11 @@ export default function ManufacturerPurchaseOrdersScreen() {
               value={priceStr}
               onChangeText={setPriceStr}
               keyboardType="numeric"
-              placeholder="Agreed rate (₹/kg)"
+              placeholder={t('manufacturer.procurement.fpoModals.targetPriceField', { unit: t('units.kg') })}
               placeholderTextColor={Burgundy.creamMuted}
               style={styles.input}
             />
-            <Button title="Send purchase order" fullWidth onPress={handleCreate} />
+            <Button title={t('manufacturer.procurement.fpoModals.confirmPoBtn')} fullWidth onPress={handleCreate} />
           </Pressable>
         </Pressable>
       </Modal>

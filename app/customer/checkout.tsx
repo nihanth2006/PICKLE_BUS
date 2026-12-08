@@ -11,10 +11,13 @@ import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/common/EmptyState';
 import { useAppStore } from '@/store/useAppStore';
 import { formatINR } from '@/utils/format';
+import { translateProductName, translateWeight, useTranslation } from '@/lib/i18n';
 
 export default function CustomerCheckoutScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { t } = useTranslation();
+  const language = useAppStore((s) => s.language);
   const cart = useAppStore((s) => s.cart);
   const promoCode = useAppStore((s) => s.promoCode);
   const selectedAddress = useAppStore((s) => s.selectedAddress);
@@ -25,7 +28,7 @@ export default function CustomerCheckoutScreen() {
 
   const [editingAddr, setEditingAddr] = useState(false);
   const [addrInput, setAddrInput] = useState(selectedAddress);
-  const [slot, setSlot] = useState('Morning · 9 AM – 1 PM');
+  const [slotId, setSlotId] = useState<'morning' | 'evening'>('morning');
 
   useEffect(() => {
     setAddrInput(selectedAddress);
@@ -36,15 +39,20 @@ export default function CustomerCheckoutScreen() {
   const tax = Math.round((subtotal - discount) * 0.085);
   const total = subtotal - discount + tax;
 
+  const slots = [
+    { id: 'morning' as const, label: t('customer.checkout.slotMorning', 'Morning · 9 AM – 1 PM') },
+    { id: 'evening' as const, label: t('customer.checkout.slotEvening', 'Evening · 4 PM – 8 PM') },
+  ];
+
   if (cart.length === 0) {
     return (
       <BurgundyCanvas style={styles.root}>
-        <TopBar title="Checkout" showBack />
+        <TopBar title={t('customer.checkout.title', 'Checkout')} showBack />
         <EmptyState
           icon="cart-outline"
-          title="Your cart is empty"
-          description="Add pickle jars to your cart before proceeding to checkout."
-          actionLabel="Explore pickles"
+          title={t('customer.checkout.emptyTitle', 'Your cart is empty')}
+          description={t('customer.checkout.emptyDesc', 'Add pickle jars to your cart before proceeding to checkout.')}
+          actionLabel={t('customer.cart.browsePickles', 'Explore pickles')}
           onAction={() => router.replace('/customer/(tabs)/explore')}
         />
       </BurgundyCanvas>
@@ -57,137 +65,143 @@ export default function CustomerCheckoutScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.root}
       >
-        <TopBar title="Checkout" showBack />
+        <TopBar title={t('customer.checkout.title', 'Checkout')} showBack />
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <View style={[styles.card, WebGlassStyle.card(22)]}>
-          <FrostedBackdrop intensity={24} variant="default" highlightOpacity={0.22} />
-          <View style={styles.cardTop}>
-            <Text style={styles.cardTitle}>Deliver to</Text>
-            <Pressable
-              onPress={() => {
-                setAddrInput(selectedAddress);
-                setEditingAddr(!editingAddr);
-              }}
-            >
-              <Text style={styles.editLink}>{editingAddr ? 'Cancel' : 'Change'}</Text>
-            </Pressable>
+          <View style={[styles.card, WebGlassStyle.card(22)]}>
+            <FrostedBackdrop intensity={24} variant="default" highlightOpacity={0.22} />
+            <View style={styles.cardTop}>
+              <Text style={styles.cardTitle}>{t('customer.checkout.deliverTo', 'Deliver to')}</Text>
+              <Pressable
+                onPress={() => {
+                  setAddrInput(selectedAddress);
+                  setEditingAddr(!editingAddr);
+                }}
+              >
+                <Text style={styles.editLink}>
+                  {editingAddr ? t('common.actions.cancel', 'Cancel') : t('customer.checkout.change', 'Change')}
+                </Text>
+              </Pressable>
+            </View>
+            <Text style={styles.buyerName}>
+              {customerUser
+                ? `${customerUser.fullName} · ${customerUser.mobile || customerUser.email}`
+                : 'Ananya Reddy · +91 98765 43210'}
+            </Text>
+            {editingAddr ? (
+              <View style={styles.editBox}>
+                <Text style={styles.selectAddrTitle}>{t('customer.checkout.selectAddrTitle', 'Select delivery address:')}</Text>
+                {addresses.map((a) => {
+                  const full = `${a.line1}, ${a.line2}`;
+                  const isSelected = selectedAddress === full || a.isDefault;
+                  return (
+                    <Pressable
+                      key={a.id}
+                      onPress={() => {
+                        setDefaultAddress(a.id);
+                        setEditingAddr(false);
+                        showToast(t('customer.checkout.selectedAddrToast', 'Selected {{label}} address', { label: a.label }));
+                      }}
+                      style={[styles.addrChoice, isSelected && styles.addrChoiceActive]}
+                    >
+                      <View style={styles.addrChoiceTop}>
+                        <Text style={styles.addrChoiceLabel}>{a.label}</Text>
+                        {isSelected && <Text style={styles.addrChoiceSelected}>{t('customer.checkout.selectedBadge', 'Selected')}</Text>}
+                      </View>
+                      <Text style={styles.addrChoiceText}>{full}</Text>
+                    </Pressable>
+                  );
+                })}
+                <Button
+                  title={t('customer.checkout.manageAddresses', 'Manage saved addresses')}
+                  variant="secondary"
+                  compact
+                  onPress={() => {
+                    setEditingAddr(false);
+                    router.push('/customer/addresses');
+                  }}
+                />
+              </View>
+            ) : (
+              <Text style={styles.addrText}>{selectedAddress}</Text>
+            )}
           </View>
-          <Text style={styles.buyerName}>
-            {customerUser
-              ? `${customerUser.fullName} · ${customerUser.mobile || customerUser.email}`
-              : 'Ananya Reddy · +91 98765 43210'}
-          </Text>
-          {editingAddr ? (
-            <View style={styles.editBox}>
-              <Text style={styles.selectAddrTitle}>Select delivery address:</Text>
-              {addresses.map((a) => {
-                const full = `${a.line1}, ${a.line2}`;
-                const isSelected = selectedAddress === full || a.isDefault;
+
+          <View style={[styles.card, WebGlassStyle.card(22)]}>
+            <FrostedBackdrop intensity={24} variant="default" highlightOpacity={0.22} />
+            <Text style={styles.cardTitle}>{t('customer.checkout.deliveryWindow', 'Delivery window')}</Text>
+            <View style={styles.slotList}>
+              {slots.map((s) => {
+                const active = slotId === s.id;
                 return (
                   <Pressable
-                    key={a.id}
-                    onPress={() => {
-                      setDefaultAddress(a.id);
-                      setEditingAddr(false);
-                      showToast(`Selected ${a.label} address`);
-                    }}
-                    style={[styles.addrChoice, isSelected && styles.addrChoiceActive]}
+                    key={s.id}
+                    onPress={() => setSlotId(s.id)}
+                    style={[styles.slotRow, active && styles.slotActive]}
                   >
-                    <View style={styles.addrChoiceTop}>
-                      <Text style={styles.addrChoiceLabel}>{a.label}</Text>
-                      {isSelected && <Text style={styles.addrChoiceSelected}>Selected</Text>}
-                    </View>
-                    <Text style={styles.addrChoiceText}>{full}</Text>
+                    <Ionicons
+                      name={active ? 'radio-button-on' : 'radio-button-off'}
+                      size={18}
+                      color={active ? Burgundy.goldLight : Burgundy.creamMuted}
+                    />
+                    <Text style={[styles.slotText, active && styles.slotTextActive]}>{s.label}</Text>
                   </Pressable>
                 );
               })}
-              <Button
-                title="Manage saved addresses"
-                variant="secondary"
-                compact
-                onPress={() => {
-                  setEditingAddr(false);
-                  router.push('/customer/addresses');
-                }}
-              />
             </View>
-          ) : (
-            <Text style={styles.addrText}>{selectedAddress}</Text>
-          )}
-        </View>
-
-        <View style={[styles.card, WebGlassStyle.card(22)]}>
-          <FrostedBackdrop intensity={24} variant="default" highlightOpacity={0.22} />
-          <Text style={styles.cardTitle}>Delivery window</Text>
-          <View style={styles.slotList}>
-            {['Morning · 9 AM – 1 PM', 'Evening · 4 PM – 8 PM'].map((s) => {
-              const active = slot === s;
-              return (
-                <Pressable
-                  key={s}
-                  onPress={() => setSlot(s)}
-                  style={[styles.slotRow, active && styles.slotActive]}
-                >
-                  <Ionicons
-                    name={active ? 'radio-button-on' : 'radio-button-off'}
-                    size={18}
-                    color={active ? Burgundy.goldLight : Burgundy.creamMuted}
-                  />
-                  <Text style={[styles.slotText, active && styles.slotTextActive]}>{s}</Text>
-                </Pressable>
-              );
-            })}
           </View>
-        </View>
 
-        <View style={[styles.card, WebGlassStyle.elevated(24)]}>
-          <FrostedBackdrop intensity={26} variant="elevated" highlightOpacity={0.22} />
-          <Text style={styles.cardTitle}>Order summary ({cart.length} items)</Text>
-          {cart.map((item) => (
-            <View key={`${item.productId}-${item.sizeLabel}`} style={styles.itemLine}>
-              <Text style={styles.itemText}>
-                {item.name} ({item.sizeLabel}) × {item.quantity}
-              </Text>
-              <Text style={styles.itemPrice}>
-                {formatINR(item.unitPrice * item.quantity)}
-              </Text>
-            </View>
-          ))}
-          <View style={styles.divider} />
-          <View style={styles.itemLine}>
-            <Text style={styles.itemText}>Subtotal</Text>
-            <Text style={styles.itemPrice}>{formatINR(subtotal)}</Text>
-          </View>
-          {discount > 0 && (
+          <View style={[styles.card, WebGlassStyle.elevated(24)]}>
+            <FrostedBackdrop intensity={26} variant="elevated" highlightOpacity={0.22} />
+            <Text style={styles.cardTitle}>
+              {t('customer.checkout.orderSummary', 'Order summary ({{count}} items)', { count: cart.length })}
+            </Text>
+            {cart.map((item) => (
+              <View key={`${item.productId}-${item.sizeLabel}`} style={styles.itemLine}>
+                <Text style={styles.itemText}>
+                  {translateProductName(item.name, language)} ({translateWeight(item.sizeLabel, language)}) × {item.quantity}
+                </Text>
+                <Text style={styles.itemPrice}>
+                  {formatINR(item.unitPrice * item.quantity)}
+                </Text>
+              </View>
+            ))}
+            <View style={styles.divider} />
             <View style={styles.itemLine}>
-              <Text style={styles.itemText}>Promo ({promoCode})</Text>
-              <Text style={[styles.itemPrice, styles.discountVal]}>−{formatINR(discount)}</Text>
+              <Text style={styles.itemText}>{t('customer.cart.subtotal', 'Subtotal')}</Text>
+              <Text style={styles.itemPrice}>{formatINR(subtotal)}</Text>
             </View>
-          )}
-          <View style={styles.itemLine}>
-            <Text style={styles.itemText}>Applicable GST</Text>
-            <Text style={styles.itemPrice}>{formatINR(tax)}</Text>
+            {discount > 0 && (
+              <View style={styles.itemLine}>
+                <Text style={styles.itemText}>
+                  {t('customer.checkout.promoLine', 'Promo ({{code}})', { code: promoCode })}
+                </Text>
+                <Text style={[styles.itemPrice, styles.discountVal]}>−{formatINR(discount)}</Text>
+              </View>
+            )}
+            <View style={styles.itemLine}>
+              <Text style={styles.itemText}>{t('customer.cart.gstLabel', 'Applicable GST')}</Text>
+              <Text style={styles.itemPrice}>{formatINR(tax)}</Text>
+            </View>
+            <View style={styles.divider} />
+            <View style={styles.itemLine}>
+              <Text style={styles.totalLabel}>{t('customer.cart.total', 'Total payable')}</Text>
+              <Text style={styles.totalVal}>{formatINR(total)}</Text>
+            </View>
           </View>
-          <View style={styles.divider} />
-          <View style={styles.itemLine}>
-            <Text style={styles.totalLabel}>Total payable</Text>
-            <Text style={styles.totalVal}>{formatINR(total)}</Text>
-          </View>
-        </View>
-      </ScrollView>
+        </ScrollView>
 
-      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }, WebGlassStyle.capsule(26)]}>
-        <FrostedBackdrop intensity={36} variant="capsule" highlightOpacity={0.2} />
-        <View style={styles.footerInner}>
-          <Button
-            title={`Continue to payment · ${formatINR(total)}`}
-            fullWidth
-            onPress={() => router.push('/customer/payment')}
-          />
+        <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }, WebGlassStyle.capsule(26)]}>
+          <FrostedBackdrop intensity={36} variant="capsule" highlightOpacity={0.2} />
+          <View style={styles.footerInner}>
+            <Button
+              title={t('customer.checkout.continuePayAmount', 'Continue to payment · {{amount}}', { amount: formatINR(total) })}
+              fullWidth
+              onPress={() => router.push('/customer/payment')}
+            />
+          </View>
         </View>
-      </View>
-    </KeyboardAvoidingView>
-  </BurgundyCanvas>
+      </KeyboardAvoidingView>
+    </BurgundyCanvas>
   );
 }
 

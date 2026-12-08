@@ -13,9 +13,12 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { useAppStore } from '@/store/useAppStore';
 import { formatINR } from '@/utils/format';
 import { getProductImageSource } from '@/data/mock/images';
+import { translateProductName, useTranslation } from '@/lib/i18n';
 
 export default function CustomerOrdersScreen() {
   const router = useRouter();
+  const { t } = useTranslation();
+  const language = useAppStore((s) => s.language);
   const orders = useAppStore((s) => s.customerOrders);
   const [tab, setTab] = useState('active');
 
@@ -25,26 +28,33 @@ export default function CustomerOrdersScreen() {
     return o.status === 'CANCELLED';
   });
 
+  const tabLabel =
+    tab === 'active'
+      ? t('customer.orders.active', 'Active')
+      : tab === 'delivered'
+      ? t('customer.orders.delivered', 'Delivered')
+      : t('customer.orders.cancelled', 'Cancelled');
+
   return (
     <BurgundyCanvas style={styles.root}>
-      <TopBar title="My orders" showBack showCart />
+      <TopBar title={t('customer.orders.title', 'My orders')} showBack showCart />
       <ScrollView contentContainerStyle={styles.scroll}>
         <TabBar
           activeKey={tab}
           onSelect={setTab}
           tabs={[
-            { key: 'active', label: 'Active' },
-            { key: 'delivered', label: 'Delivered' },
-            { key: 'cancelled', label: 'Cancelled' },
+            { key: 'active', label: t('customer.orders.active', 'Active') },
+            { key: 'delivered', label: t('customer.orders.delivered', 'Delivered') },
+            { key: 'cancelled', label: t('customer.orders.cancelled', 'Cancelled') },
           ]}
         />
 
         {filtered.length === 0 ? (
           <EmptyState
             icon="receipt-outline"
-            title={`No ${tab} orders`}
-            description="Your pickle orders and live status timelines will appear here."
-            actionLabel="Browse pickles"
+            title={t('customer.orders.emptyTabTitle', 'No {{tab}} orders', { tab: tabLabel })}
+            description={t('customer.orders.emptyDesc', 'Your pickle orders and live status timelines will appear here.')}
+            actionLabel={t('customer.orders.explorePickles', 'Browse pickles')}
             onAction={() => router.push('/customer/(tabs)/explore')}
           />
         ) : (
@@ -60,7 +70,9 @@ export default function CustomerOrdersScreen() {
               >
                 <FrostedBackdrop />
                 <View style={styles.cardTop}>
-                  <Text style={styles.orderId}>ORDER #{order.id}</Text>
+                  <Text style={styles.orderId}>
+                    {t('customer.orders.orderPrefix', 'ORDER #{{id}}', { id: order.id })}
+                  </Text>
                   <StatusBadge
                     label={order.status}
                     tone={isDelivered ? 'green' : isCancelled ? 'red' : 'blue'}
@@ -69,10 +81,10 @@ export default function CustomerOrdersScreen() {
 
                 <Text style={styles.headline}>
                   {isDelivered
-                    ? `Delivered ${order.expectedDate}`
+                    ? t('customer.orders.deliveredDate', 'Delivered {{date}}', { date: order.expectedDate })
                     : isCancelled
-                    ? `Order cancelled · ${order.date}`
-                    : `Arriving ${order.expectedDate}`}
+                    ? t('customer.orders.cancelledDate', 'Order cancelled · {{date}}', { date: order.date })
+                    : t('customer.orders.arrivingDate', 'Arriving {{date}}', { date: order.expectedDate })}
                 </Text>
 
                 <View style={styles.itemRow}>
@@ -82,8 +94,8 @@ export default function CustomerOrdersScreen() {
                   <View style={styles.itemCopy}>
                     <Text style={styles.itemName}>
                       {order.items.length > 1
-                        ? `${order.items.length} items`
-                        : firstItem?.name}
+                        ? t('customer.orders.itemsCount', '{{count}} items', { count: order.items.length })
+                        : translateProductName(firstItem?.name || '', language)}
                     </Text>
                     <Text style={styles.itemSub}>
                       {formatINR(order.total)} · {order.paymentMethod}
@@ -94,7 +106,7 @@ export default function CustomerOrdersScreen() {
                 {isDelivered ? (
                   <View style={{ gap: 8 }}>
                     <Button
-                      title="Share Taste Feedback"
+                      title={t('customer.orders.shareTasteFeedback', 'Share Taste Feedback')}
                       variant="turmeric"
                       compact
                       fullWidth
@@ -108,7 +120,7 @@ export default function CustomerOrdersScreen() {
                     <View style={styles.btnRow}>
                       <View style={styles.halfBtn}>
                         <Button
-                          title="Return / refund"
+                          title={t('customer.orders.requestReturn', 'Return / refund')}
                           variant="secondary"
                           compact
                           onPress={() =>
@@ -121,7 +133,7 @@ export default function CustomerOrdersScreen() {
                       </View>
                       <View style={styles.halfBtn}>
                         <Button
-                          title="Report issue"
+                          title={t('customer.orders.reportIssue', 'Report issue')}
                           variant="secondary"
                           compact
                           onPress={() =>
@@ -136,7 +148,7 @@ export default function CustomerOrdersScreen() {
                   </View>
                 ) : isCancelled ? (
                   <Button
-                    title="View details"
+                    title={t('customer.orders.viewDetails', 'View details')}
                     variant="secondary"
                     fullWidth
                     compact
@@ -144,7 +156,7 @@ export default function CustomerOrdersScreen() {
                   />
                 ) : (
                   <Button
-                    title="Track order"
+                    title={t('customer.orders.track', 'Track order')}
                     fullWidth
                     compact
                     onPress={() => router.push(`/customer/tracking/${order.id}`)}

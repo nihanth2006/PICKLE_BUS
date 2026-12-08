@@ -10,22 +10,22 @@ import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
 import { IMAGES } from '@/data/mock/pickleData';
 import { useAppStore } from '@/store/useAppStore';
+import { useTranslation } from '@/lib/i18n';
 
 export default function PackagingInspectionScreen() {
+  const { t } = useTranslation();
   const showToast = useAppStore((s) => s.showToast);
   const [scanned, setScanned] = useState(true);
   const [disposition, setDisposition] = useState<'PENDING' | 'APPROVED' | 'HOLD'>('PENDING');
 
   return (
     <BurgundyCanvas>
-      <TopBar title="Packaging Inspection" showBack avatarText="SL" />
+      <TopBar title={t('manufacturer.screens.packagingInspection')} showBack avatarText="SL" />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.notice}>
           <FrostedBackdrop />
           <Ionicons name="information-circle-outline" size={17} color={Burgundy.goldLight} />
-          <Text style={styles.noticeText}>
-            Simulated visual inspection prototype. Final jar-lot release requires human QA inspector sign-off.
-          </Text>
+          <Text style={styles.noticeText}>{t('manufacturer.tools.pkgInspectSub')}</Text>
         </View>
 
         <View style={styles.sampleCard}>
@@ -35,10 +35,10 @@ export default function PackagingInspectionScreen() {
             <StatusBadge
               label={
                 disposition === 'APPROVED'
-                  ? 'QA APPROVED'
+                  ? 'APPROVED'
                   : disposition === 'HOLD'
-                  ? 'LOT ON HOLD'
-                  : 'INSPECTION DEMO'
+                  ? 'ON HOLD'
+                  : 'PENDING'
               }
               tone={
                 disposition === 'APPROVED'
@@ -48,19 +48,19 @@ export default function PackagingInspectionScreen() {
                   : 'amber'
               }
             />
-            <Text style={styles.batchTag}>Batch BAT-AVA-260616-03</Text>
+            <Text style={styles.batchTag}>BAT-AVA-260616-03</Text>
           </View>
         </View>
 
         <Button
-          title={scanned ? 'Re-run simulated jar capture' : 'Run simulated jar inspection'}
+          title={t('manufacturer.tools.runSealCheck')}
           variant="secondary"
           fullWidth
           leftIcon={<Ionicons name="camera-outline" size={18} color={Burgundy.cream} />}
           onPress={() => {
             setScanned(true);
             setDisposition('PENDING');
-            showToast('Simulated inspection scan refreshed');
+            showToast(t('manufacturer.tools.runSealCheck'));
           }}
           style={{ marginVertical: 14 }}
         />
@@ -68,11 +68,11 @@ export default function PackagingInspectionScreen() {
         {scanned && (
           <View style={styles.card}>
             <FrostedBackdrop />
-            <Text style={styles.cardTitle}>Inspection checks (Sample #J-48)</Text>
+            <Text style={styles.cardTitle}>{t('manufacturer.tools.pkgInspectTitle')} (#J-48)</Text>
             {[
-              { label: 'Induction cap seal alignment', status: 'PASS', detail: '99.2% concentric seal' },
-              { label: 'Neck oil-wipe cleanliness', status: 'PASS', detail: 'Zero oil residue detected' },
-              { label: 'MRP & FSSAI batch stamp legibility', status: 'REVIEW', detail: 'Low contrast near date edge — verify visually' },
+              { label: t('manufacturer.batchDetails.jarSizeField'), status: 'PASS', detail: '99.2%' },
+              { label: t('manufacturer.batchDetails.materialLotField'), status: 'PASS', detail: 'OK' },
+              { label: t('manufacturer.batchDetails.labelVerField'), status: 'WARNING', detail: 'QC' },
             ].map((chk) => (
               <View key={chk.label} style={styles.chkRow}>
                 <View style={{ flex: 1, gap: 2 }}>
@@ -89,22 +89,22 @@ export default function PackagingInspectionScreen() {
             <View style={styles.btnRow}>
               <View style={{ flex: 1 }}>
                 <Button
-                  title="Approve lot"
+                  title={t('actions.approve')}
                   compact
                   onPress={() => {
                     setDisposition('APPROVED');
-                    showToast('Human QA approval recorded for Batch BAT-AVA-260616-03');
+                    showToast(t('manufacturer.tools.recordDisposition'));
                   }}
                 />
               </View>
               <View style={{ flex: 1 }}>
                 <Button
-                  title="Hold for re-label"
+                  title={t('manufacturer.batchDetails.holdBtn')}
                   variant="danger"
                   compact
                   onPress={() => {
                     setDisposition('HOLD');
-                    showToast('Jar lot held for manual label check');
+                    showToast(t('manufacturer.tools.recordDisposition'));
                   }}
                 />
               </View>

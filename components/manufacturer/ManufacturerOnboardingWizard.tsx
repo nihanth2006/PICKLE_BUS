@@ -40,6 +40,7 @@ import {
   ManufacturerDocType,
   ManufacturerDocument,
 } from '@/types';
+import { translateCategory, translateStatus, useTranslation } from '@/lib/i18n';
 
 interface ManufacturerOnboardingWizardProps {
   initialStep?: number;
@@ -119,6 +120,7 @@ export function ManufacturerOnboardingWizard({
   initialStep,
   onSubmitted,
 }: ManufacturerOnboardingWizardProps) {
+  const { t } = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const customerUser = useAppStore((s) => s.customerUser);
@@ -691,7 +693,15 @@ export function ManufacturerOnboardingWizard({
           {/* Progress Header */}
           <View style={styles.progressWrap}>
             <Text style={styles.progressLabel}>
-              STEP {step} OF 4 · {STEP_LABELS[step - 1]}
+              {t('manufacturer.onboardingWizard.stepOf', { step })} ·{' '}
+              {
+                [
+                  t('manufacturer.onboardingWizard.step1Pill'),
+                  t('manufacturer.onboardingWizard.step2Pill'),
+                  t('manufacturer.onboardingWizard.step3Pill'),
+                  t('manufacturer.onboardingWizard.step4Pill'),
+                ][step - 1]
+              }
             </Text>
             <View style={styles.progressTrack}>
               {[1, 2, 3, 4].map((num) => (
@@ -704,7 +714,12 @@ export function ManufacturerOnboardingWizard({
               ))}
             </View>
             <View style={styles.stepPillRow}>
-              {STEP_LABELS.map((lbl, idx) => {
+              {[
+                t('manufacturer.onboardingWizard.step1Pill'),
+                t('manufacturer.onboardingWizard.step2Pill'),
+                t('manufacturer.onboardingWizard.step3Pill'),
+                t('manufacturer.onboardingWizard.step4Pill'),
+              ].map((lbl, idx) => {
                 const sNum = idx + 1;
                 const active = step === sNum;
                 const done = step > sNum;
@@ -717,7 +732,7 @@ export function ManufacturerOnboardingWizard({
                       done && styles.stepMiniDone,
                     ]}
                   >
-                    {sNum}. {lbl}
+                    {lbl}
                   </Text>
                 );
               })}
@@ -754,9 +769,9 @@ export function ManufacturerOnboardingWizard({
           {/* STEP 1: ACCOUNT */}
           {step === 1 && (
             <>
-              <Text style={styles.title}>Manufacturer account</Text>
+              <Text style={styles.title}>{t('manufacturer.onboardingWizard.step1Heading')}</Text>
               <Text style={styles.subtitle}>
-                Register your PicklePro manufacturer credentials. Verification & approval run after onboarding submission.
+                {t('onboardingStatus.statuses.Draft.description')}
               </Text>
 
               {hasAccountSession && (
@@ -857,7 +872,7 @@ export function ManufacturerOnboardingWizard({
               )}
 
               <View style={styles.field}>
-                {renderLabel('Full name', true)}
+                <Text style={styles.label}>{t('register.fullNameReq')}</Text>
                 <TextInput
                   value={fullName}
                   onChangeText={setFullName}
@@ -869,7 +884,7 @@ export function ManufacturerOnboardingWizard({
               </View>
 
               <View style={styles.field}>
-                {renderLabel('Business email', true)}
+                <Text style={styles.label}>{t('register.emailReq')}</Text>
                 <TextInput
                   value={businessEmail}
                   onChangeText={setBusinessEmail}
@@ -883,7 +898,7 @@ export function ManufacturerOnboardingWizard({
               </View>
 
               <View style={styles.field}>
-                {renderLabel('Mobile number', true)}
+                <Text style={styles.label}>{t('register.mobileReq')}</Text>
                 <TextInput
                   value={mobileNumber}
                   onChangeText={setMobileNumber}
@@ -898,29 +913,29 @@ export function ManufacturerOnboardingWizard({
               {!hasAccountSession && (
                 <>
                   <View style={styles.field}>
-                    {renderLabel('Password (min 8 characters)', true)}
+                    <Text style={styles.label}>{t('auth.password')} *</Text>
                     <View style={styles.passwordBox}>
                       <TextInput
                         value={password}
                         onChangeText={setPassword}
-                        placeholder="Create strong password"
+                        placeholder={t('auth.passwordPlaceholder')}
                         placeholderTextColor={Colors.muted}
                         secureTextEntry={!showPassword}
                         style={styles.passwordInput}
                       />
                       <Pressable onPress={() => setShowPassword(!showPassword)} hitSlop={8}>
-                        <Text style={styles.showBtn}>{showPassword ? 'Hide' : 'Show'}</Text>
+                        <Text style={styles.showBtn}>{showPassword ? t('auth.hide') : t('auth.show')}</Text>
                       </Pressable>
                     </View>
                   </View>
 
                   <View style={styles.field}>
-                    {renderLabel('Confirm password', true)}
+                    <Text style={styles.label}>{t('auth.confirmPassword')} *</Text>
                     <View style={styles.passwordBox}>
                       <TextInput
                         value={confirmPassword}
                         onChangeText={setConfirmPassword}
-                        placeholder="Re-enter password"
+                        placeholder={t('auth.confirmPassword')}
                         placeholderTextColor={Colors.muted}
                         secureTextEntry={!showConfirmPassword}
                         style={styles.passwordInput}
@@ -930,7 +945,7 @@ export function ManufacturerOnboardingWizard({
                         hitSlop={8}
                       >
                         <Text style={styles.showBtn}>
-                          {showConfirmPassword ? 'Hide' : 'Show'}
+                          {showConfirmPassword ? t('auth.hide') : t('auth.show')}
                         </Text>
                       </Pressable>
                     </View>
@@ -955,13 +970,13 @@ export function ManufacturerOnboardingWizard({
           {/* STEP 2: BUSINESS INFO */}
           {step === 2 && (
             <>
-              <Text style={styles.title}>Business & plant details</Text>
+              <Text style={styles.title}>{t('manufacturer.onboardingWizard.step2Heading')}</Text>
               <Text style={styles.subtitle}>
-                Enter your registered company details, tax identifiers, and plant address.
+                {t('onboardingStatus.summaryTitle')}
               </Text>
 
               <View style={styles.field}>
-                {renderLabel('Company / Manufacturer name', true)}
+                <Text style={styles.label}>{t('onboardingStatus.companyPlant')} *</Text>
                 <TextInput
                   value={companyName}
                   onChangeText={setCompanyName}
@@ -972,7 +987,7 @@ export function ManufacturerOnboardingWizard({
               </View>
 
               <View style={styles.field}>
-                {renderLabel('Business type', true)}
+                <Text style={styles.label}>{t('manufacturer.profile.businessType')} *</Text>
                 <View style={styles.pillRow}>
                   {BUSINESS_TYPE_OPTIONS.map((opt) => (
                     <Pressable
@@ -1005,7 +1020,7 @@ export function ManufacturerOnboardingWizard({
                   {renderLabel('Year of establishment', true)}
                   <TextInput
                     value={yearOfEstablishment}
-                    onChangeText={(t) => setYearOfEstablishment(t.replace(/[^0-9]/g, '').slice(0, 4))}
+                    onChangeText={(v) => setYearOfEstablishment(v.replace(/[^0-9]/g, '').slice(0, 4))}
                     placeholder="2018"
                     placeholderTextColor={Colors.muted}
                     keyboardType="number-pad"
@@ -1020,7 +1035,7 @@ export function ManufacturerOnboardingWizard({
                   {renderLabel('PAN number', true)}
                   <TextInput
                     value={panNumber}
-                    onChangeText={(t) => setPanNumber(t.toUpperCase().slice(0, 10))}
+                    onChangeText={(v) => setPanNumber(v.toUpperCase().slice(0, 10))}
                     placeholder="AABCS1429B"
                     placeholderTextColor={Colors.muted}
                     autoCapitalize="characters"
@@ -1032,7 +1047,7 @@ export function ManufacturerOnboardingWizard({
                   {renderLabel('GSTIN (if registered)')}
                   <TextInput
                     value={gstin}
-                    onChangeText={(t) => setGstin(t.toUpperCase().slice(0, 15))}
+                    onChangeText={(v) => setGstin(v.toUpperCase().slice(0, 15))}
                     placeholder="36AABCS1429B1Z5"
                     placeholderTextColor={Colors.muted}
                     autoCapitalize="characters"
@@ -1092,7 +1107,7 @@ export function ManufacturerOnboardingWizard({
                   {renderLabel('PIN code', true)}
                   <TextInput
                     value={pinCode}
-                    onChangeText={(t) => setPinCode(t.replace(/[^0-9]/g, '').slice(0, 6))}
+                    onChangeText={(v) => setPinCode(v.replace(/[^0-9]/g, '').slice(0, 6))}
                     placeholder="500055"
                     placeholderTextColor={Colors.muted}
                     keyboardType="number-pad"
@@ -1218,7 +1233,7 @@ export function ManufacturerOnboardingWizard({
                       {renderLabel('Account number')}
                       <TextInput
                         value={accountNumber}
-                        onChangeText={(t) => setAccountNumber(t.replace(/[^0-9]/g, ''))}
+                        onChangeText={(v) => setAccountNumber(v.replace(/[^0-9]/g, ''))}
                         placeholder="9 to 18 digits"
                         placeholderTextColor={Colors.muted}
                         keyboardType="number-pad"
@@ -1229,7 +1244,7 @@ export function ManufacturerOnboardingWizard({
                       {renderLabel('Confirm account number')}
                       <TextInput
                         value={confirmAccountNumber}
-                        onChangeText={(t) => setConfirmAccountNumber(t.replace(/[^0-9]/g, ''))}
+                        onChangeText={(v) => setConfirmAccountNumber(v.replace(/[^0-9]/g, ''))}
                         placeholder="Re-enter account no."
                         placeholderTextColor={Colors.muted}
                         keyboardType="number-pad"
@@ -1241,7 +1256,7 @@ export function ManufacturerOnboardingWizard({
                     {renderLabel('IFSC code')}
                     <TextInput
                       value={ifscCode}
-                      onChangeText={(t) => setIfscCode(t.toUpperCase().slice(0, 11))}
+                      onChangeText={(v) => setIfscCode(v.toUpperCase().slice(0, 11))}
                       placeholder="SBIN0004123"
                       placeholderTextColor={Colors.muted}
                       autoCapitalize="characters"
@@ -1257,13 +1272,13 @@ export function ManufacturerOnboardingWizard({
           {/* STEP 3: MANUFACTURING INFO */}
           {step === 3 && (
             <>
-              <Text style={styles.title}>Manufacturing capabilities</Text>
+              <Text style={styles.title}>{t('manufacturer.onboardingWizard.step3Heading')}</Text>
               <Text style={styles.subtitle}>
-                Specify your pickle varieties, FSSAI license validity, packaging lines, and food safety standards.
+                {t('manufacturer.profile.credentials')}
               </Text>
 
               <View style={styles.field}>
-                {renderLabel('Types of pickles manufactured', true)}
+                <Text style={styles.label}>{t('manufacturer.profile.pickleSpecialties')} *</Text>
                 <View style={styles.pillRow}>
                   {PICKLE_TYPE_OPTIONS.map((opt) => {
                     const active = pickleTypes.includes(opt);
@@ -1273,7 +1288,7 @@ export function ManufacturerOnboardingWizard({
                         onPress={() => toggleMulti(pickleTypes, opt, setPickleTypes)}
                         style={[styles.typeChip, active && styles.typeChipOn]}
                       >
-                        <Text style={[styles.typeText, active && styles.typeTextOn]}>{opt}</Text>
+                        <Text style={[styles.typeText, active && styles.typeTextOn]}>{translateCategory(opt)}</Text>
                       </Pressable>
                     );
                   })}
@@ -1281,7 +1296,7 @@ export function ManufacturerOnboardingWizard({
               </View>
 
               <View style={styles.field}>
-                {renderLabel('Monthly / Daily production capacity', true)}
+                <Text style={styles.label}>{t('manufacturer.profile.productionCapacity')} *</Text>
                 <View style={styles.pillRow}>
                   {PRODUCTION_CAPACITY_OPTIONS.map((opt) => (
                     <Pressable
@@ -1317,7 +1332,7 @@ export function ManufacturerOnboardingWizard({
                   {renderLabel('14-digit FSSAI license no.', true)}
                   <TextInput
                     value={fssaiNumber}
-                    onChangeText={(t) => setFssaiNumber(t.replace(/[^0-9]/g, '').slice(0, 14))}
+                    onChangeText={(v) => setFssaiNumber(v.replace(/[^0-9]/g, '').slice(0, 14))}
                     placeholder="13624012000481"
                     placeholderTextColor={Colors.muted}
                     keyboardType="number-pad"
@@ -1394,9 +1409,9 @@ export function ManufacturerOnboardingWizard({
           {/* STEP 4: DOCUMENTS & SUBMISSION */}
           {step === 4 && (
             <>
-              <Text style={styles.title}>Verification documents</Text>
+              <Text style={styles.title}>{t('manufacturer.onboardingWizard.step4Heading')}</Text>
               <Text style={styles.subtitle}>
-                Upload clear PDF, JPG, or PNG files (max 10 MB each). Files are stored privately and reviewed strictly by authorized PicklePro Administrators.
+                {t('onboardingStatus.statuses.Draft.description')}
               </Text>
 
               {DOC_SLOTS.map((slot) => {
@@ -1429,7 +1444,7 @@ export function ManufacturerOnboardingWizard({
                       <StatusBadge
                         label={
                           latestDoc
-                            ? latestDoc.verificationStatus.toUpperCase()
+                            ? translateStatus(latestDoc.verificationStatus)
                             : slot.required
                             ? 'REQUIRED'
                             : 'OPTIONAL'
@@ -1453,7 +1468,7 @@ export function ManufacturerOnboardingWizard({
                         <View style={styles.progressUploadRow}>
                           <ActivityIndicator size="small" color={Burgundy.gold} />
                           <Text style={styles.progressUploadText}>
-                            Uploading securely... {uploadProgressPct}%
+                            {t('manufacturer.onboardingWizard.uploadingPct', { pct: uploadProgressPct })}
                           </Text>
                         </View>
                         <View style={styles.uploadTrack}>
@@ -1473,7 +1488,7 @@ export function ManufacturerOnboardingWizard({
                           </Text>
                           <Text style={styles.uploadedFileMeta}>
                             {formatBytes(doc.fileSizeBytes)}
-                            {doc.adminNote ? ` · Note: ${doc.adminNote}` : ''}
+                            {doc.adminNote ? ` · ${doc.adminNote}` : ''}
                           </Text>
                         </View>
                       </View>
@@ -1483,10 +1498,10 @@ export function ManufacturerOnboardingWizard({
                       <Button
                         title={
                           latestDoc && !slot.multiple
-                            ? 'Replace file'
+                            ? t('manufacturer.onboardingWizard.replaceFile')
                             : slot.multiple && latestDoc
-                            ? 'Add another photo'
-                            : 'Upload file'
+                            ? t('manufacturer.onboardingWizard.addAnotherPhoto')
+                            : t('manufacturer.onboardingWizard.uploadFile')
                         }
                         variant={latestDoc ? 'secondary' : 'primary'}
                         compact
@@ -1501,9 +1516,9 @@ export function ManufacturerOnboardingWizard({
               <View style={styles.pendingBanner}>
                 <Ionicons name="shield-checkmark-outline" size={20} color={Colors.turmericText} />
                 <View style={{ flex: 1, gap: 3 }}>
-                  <Text style={styles.bannerTitle}>Verification workflow</Text>
+                  <Text style={styles.bannerTitle}>{t('onboardingStatus.title')}</Text>
                   <Text style={styles.bannerBody}>
-                    After submission, status starts as Pending and moves to Under Review. Operational production, inventory, and product listing activate automatically once Admin approves your application.
+                    {t('onboardingStatus.statuses.Pending.description')}
                   </Text>
                 </View>
               </View>
@@ -1518,7 +1533,7 @@ export function ManufacturerOnboardingWizard({
         <View style={styles.footerInner}>
           {step > 1 && !(step === 2 && hasAccountSession && !manufacturerProfile?.companyName) ? (
             <Button
-              title="Back"
+              title={t('manufacturer.onboardingWizard.backBtn')}
               variant="secondary"
               disabled={busy}
               onPress={() => {
@@ -1530,7 +1545,7 @@ export function ManufacturerOnboardingWizard({
 
           {hasAccountSession && step >= 2 && (
             <Button
-              title="Save draft"
+              title={t('manufacturer.onboardingWizard.saveDraftBtn')}
               variant="secondary"
               disabled={busy}
               onPress={handleSaveDraft}
@@ -1542,11 +1557,11 @@ export function ManufacturerOnboardingWizard({
               title={
                 step === 1
                   ? hasAccountSession
-                    ? 'Continue to business'
-                    : 'Create account & continue'
+                    ? t('manufacturer.onboardingWizard.continueToBusiness')
+                    : t('manufacturer.onboardingWizard.createAndContinue')
                   : step === 4
-                  ? 'Submit application'
-                  : 'Save & continue'
+                  ? t('manufacturer.onboardingWizard.submitApplication')
+                  : t('manufacturer.onboardingWizard.saveAndContinue')
               }
               fullWidth
               loading={busy}

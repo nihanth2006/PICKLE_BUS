@@ -25,6 +25,7 @@ import {
   downloadNotebookExcelFile,
   roundAmount,
 } from '@/services/notebookExcelService';
+import { translateStatus, useTranslation } from '@/lib/i18n';
 
 const SAMPLE_LEDGER_ASSET = '/assets/aistudio/Handwritten_Pickle_Sales_Register_de547fc2.png';
 const SAMPLE_LEDGER_FILENAME = 'Handwritten_Pickle_Sales_Register.png';
@@ -53,6 +54,7 @@ function getConfidenceTone(confidence: NotebookExtractedEntry['confidence']): St
 
 export default function NotebookDigitizationScreen() {
   const router = useRouter();
+  const { t } = useTranslation();
   const segments = useSegments();
   const isInsideTabs = (segments as string[]).includes('(tabs)');
   const showToast = useAppStore((s) => s.showToast);
@@ -121,9 +123,9 @@ export default function NotebookDigitizationScreen() {
       setOcrError(null);
       setIsExtracted(false);
       setIsSaved(false);
-      showToast(`Ready for AI OCR: ${file.name}`);
+      showToast(`${t('manufacturer.notebookOcr.runAiOcr')}: ${file.name}`);
     } catch (err: any) {
-      setOcrError(err?.message || 'Unable to read the selected file.');
+      setOcrError(err?.message || t('manufacturer.notebookOcr.ocrFailed'));
     }
   };
 
@@ -136,7 +138,7 @@ export default function NotebookDigitizationScreen() {
     setOcrError(null);
     setIsExtracted(false);
     setIsSaved(false);
-    showToast('Loaded sample handwritten pickle sales register.');
+    showToast(SAMPLE_LEDGER_FILENAME);
   };
 
   const handleRunAiOcr = async () => {
@@ -150,15 +152,15 @@ export default function NotebookDigitizationScreen() {
 
       if (!payloadBase64) {
         if (!previewUri) {
-          throw new Error('Please upload a notebook image or PDF before running AI OCR.');
+          throw new Error(t('manufacturer.notebookOcr.noImageSelected'));
         }
         const assetRes = await fetch(previewUri, { cache: 'no-store' });
         if (!assetRes.ok) {
-          throw new Error('Could not load the sample notebook image. Please upload a file directly.');
+          throw new Error(t('manufacturer.notebookOcr.ocrFailed'));
         }
         const blob = await assetRes.blob();
         if (!blob.type.startsWith('image/') && blob.type !== 'application/pdf') {
-          throw new Error('Sample notebook asset was not an image. Please upload an image or PDF file.');
+          throw new Error(t('manufacturer.notebookOcr.ocrFailed'));
         }
         payloadMime = blob.type || mimeType || 'image/png';
         payloadBase64 = await readBlobAsDataUrl(blob);
@@ -197,13 +199,13 @@ export default function NotebookDigitizationScreen() {
         data = rawBody ? JSON.parse(rawBody) : null;
       } catch {
         throw new Error(
-          `OCR endpoint returned non-JSON response (HTTP ${response.status}). Please refresh and retry.`
+          `OCR endpoint returned non-JSON response (HTTP ${response.status}).`
         );
       }
 
       if (!response.ok || !data?.ok) {
         throw new Error(
-          data?.error || `OCR request failed (HTTP ${response.status}). Please retry.`
+          data?.error || t('manufacturer.notebookOcr.ocrFailed')
         );
       }
 
@@ -211,7 +213,7 @@ export default function NotebookDigitizationScreen() {
         ? data.entries
         : [];
 
-      setRegisterTitle(data.registerTitle || 'Handwritten Sales Register');
+      setRegisterTitle(data.registerTitle || t('manufacturer.notebookOcr.title'));
       setDetectedColumns(Array.isArray(data.detectedColumns) ? data.detectedColumns : []);
       setReportedTotalQty(data.reportedTotalQty || '');
       setReportedTotalSales(data.reportedTotalSales || '');
@@ -220,14 +222,12 @@ export default function NotebookDigitizationScreen() {
       setIsExtracted(true);
 
       if (extractedRows.length === 0) {
-        setOcrError(
-          'Gemini Vision processed the file but found no ledger rows. You can add rows manually below or upload a clearer photo.'
-        );
+        setOcrError(t('manufacturer.notebookOcr.emptyRowsHint'));
       } else {
-        showToast(`Extracted ${extractedRows.length} ledger rows via Gemini Vision AI.`);
+        showToast(t('manufacturer.notebookOcr.ocrSuccess', { count: extractedRows.length }));
       }
     } catch (err: any) {
-      setOcrError(err?.message || 'Unable to run Gemini Vision OCR. Please try again.');
+      setOcrError(err?.message || t('manufacturer.notebookOcr.ocrFailed'));
     } finally {
       setProcessingAI(false);
     }
@@ -350,7 +350,7 @@ export default function NotebookDigitizationScreen() {
   return (
     <BurgundyCanvas style={styles.root}>
       <TopBar
-        title="AI Notebook Digitization"
+        title={t('manufacturer.notebookOcr.title')}
         showBack={!isInsideTabs}
         avatarText={avatarInitials}
       />
@@ -361,18 +361,16 @@ export default function NotebookDigitizationScreen() {
         {/* STEP 1 & 2: UPLOAD NOTEBOOK PAGE OR PDF */}
         <View style={styles.card}>
           <FrostedBackdrop />
-          <Text style={styles.stepKicker}>STEP 1 & 2</Text>
-          <Text style={styles.cardTitle}>Upload Notebook Image or PDF</Text>
-          <Text style={styles.cardSub}>
-            Upload a handwritten pickle sales register photo or PDF. Gemini Vision AI auto-detects columns, quantities, rates, amounts, and customer accounts.
-          </Text>
+          <Text style={styles.stepKicker}>{t('manufacturer.notebookOcr.kicker')}</Text>
+          <Text style={styles.cardTitle}>{t('manufacturer.notebookOcr.stepUpload')}</Text>
+          <Text style={styles.cardSub}>{t('manufacturer.notebookOcr.subtitle')}</Text>
 
           <View style={styles.previewBox}>
             {isPdfSelected ? (
               <View style={styles.pdfPreview}>
                 <Ionicons name="document-text-outline" size={40} color={Burgundy.goldLight} />
                 <Text style={styles.pdfName}>{fileName}</Text>
-                <Text style={styles.pdfMeta}>PDF Document Ready for Gemini Vision OCR</Text>
+                <Text style={styles.pdfMeta}>PDF</Text>
               </View>
             ) : (
               <Image source={{ uri: previewUri }} style={styles.previewImg} resizeMode="cover" />
@@ -381,9 +379,7 @@ export default function NotebookDigitizationScreen() {
             <View style={styles.badgeOverlay}>
               <FrostedBackdrop variant="capsule" intensity={24} />
               <Ionicons name="checkmark-circle" size={14} color={Burgundy.cream} />
-              <Text style={styles.badgeText}>
-                {hasCustomUpload ? 'File Ready' : 'Sample Ledger Ready'}
-              </Text>
+              <Text style={styles.badgeText}>{t('chat.ready')}</Text>
             </View>
           </View>
 
@@ -397,7 +393,7 @@ export default function NotebookDigitizationScreen() {
           <View style={styles.btnRow}>
             <View style={{ flex: 1 }}>
               <Button
-                title="Upload Image / PDF"
+                title={hasCustomUpload ? t('manufacturer.notebookOcr.changeImage') : t('manufacturer.notebookOcr.uploadImage')}
                 variant="secondary"
                 fullWidth
                 leftIcon={<Ionicons name="cloud-upload-outline" size={16} color={Burgundy.cream} />}
@@ -405,7 +401,7 @@ export default function NotebookDigitizationScreen() {
                   if (Platform.OS === 'web') {
                     fileInputRef.current?.click();
                   } else {
-                    showToast('File picker upload is available in the web portal.');
+                    showToast(t('manufacturer.notebookOcr.chooseImageSub'));
                   }
                 }}
               />
@@ -413,7 +409,7 @@ export default function NotebookDigitizationScreen() {
             {hasCustomUpload && (
               <View style={{ flex: 1 }}>
                 <Button
-                  title="Use Sample Ledger"
+                  title={t('actions.reset')}
                   variant="ghost"
                   fullWidth
                   onPress={handleLoadSampleLedger}
@@ -436,11 +432,9 @@ export default function NotebookDigitizationScreen() {
         {/* STEP 3 & 4: RUN AI OCR */}
         <View style={styles.card}>
           <FrostedBackdrop />
-          <Text style={styles.stepKicker}>STEP 3 & 4</Text>
-          <Text style={styles.cardTitle}>Run Gemini Vision AI OCR</Text>
-          <Text style={styles.cardSub}>
-            Automatically reads both pages, detects register columns, extracts handwritten rows, and builds an editable ledger ready for multi-sheet Excel export.
-          </Text>
+          <Text style={styles.stepKicker}>{t('manufacturer.notebookOcr.stepRunOcr')}</Text>
+          <Text style={styles.cardTitle}>{t('manufacturer.notebookOcr.headline')}</Text>
+          <Text style={styles.cardSub}>{t('manufacturer.notebookOcr.chooseImageSub')}</Text>
 
           {ocrError && (
             <View style={styles.errorBanner}>
@@ -450,7 +444,11 @@ export default function NotebookDigitizationScreen() {
           )}
 
           <Button
-            title={processingAI ? 'Reading Handwriting via Gemini AI...' : 'Run AI OCR'}
+            title={
+              processingAI
+                ? t('manufacturer.notebookOcr.runningOcr')
+                : t('manufacturer.notebookOcr.runAiOcr')
+            }
             variant="turmeric"
             fullWidth
             loading={processingAI}
@@ -466,13 +464,16 @@ export default function NotebookDigitizationScreen() {
             <FrostedBackdrop />
             <View style={styles.headerRow}>
               <View style={{ flex: 1, paddingRight: 8 }}>
-                <Text style={styles.stepKicker}>STEP 5 & 6</Text>
-                <Text style={styles.cardTitle}>Verify, Edit & Export Excel</Text>
+                <Text style={styles.stepKicker}>{t('manufacturer.notebookOcr.stepVerify')}</Text>
+                <Text style={styles.cardTitle}>{t('manufacturer.notebookOcr.verifySection')}</Text>
                 <Text style={styles.cardSub}>
-                  Review extracted entries below. Download a two-sheet Excel (.xlsx) file anytime or save confirmed rows to records.
+                  {t('manufacturer.notebookOcr.summaryRows', {
+                    count: entries.length,
+                    total: `₹${summary.totalSales.toLocaleString('en-IN')}`,
+                  })}
                 </Text>
               </View>
-              <StatusBadge label={`${entries.length} Rows`} tone="green" />
+              <StatusBadge label={`${entries.length}`} tone="green" />
             </View>
 
             {/* Register Title & Quick Excel Action */}
@@ -528,7 +529,7 @@ export default function NotebookDigitizationScreen() {
             {/* Primary Download Excel + Save Pending / Approve Row */}
             <View style={styles.actionStack}>
               <Button
-                title="Download Excel (.xlsx)"
+                title={t('manufacturer.notebookOcr.downloadExcel')}
                 variant="turmeric"
                 fullWidth
                 disabled={entries.length === 0}
@@ -536,7 +537,11 @@ export default function NotebookDigitizationScreen() {
                 onPress={() => handleDownloadExcel()}
               />
               <Button
-                title={isSaved ? 'Saved & Approved for Forecasting' : 'Approve & Save to Records'}
+                title={
+                  isSaved
+                    ? t('manufacturer.notebookOcr.importedSuccess', { count: entries.length })
+                    : t('manufacturer.notebookOcr.confirmAndImport')
+                }
                 variant="primary"
                 fullWidth
                 disabled={isSaved || entries.length === 0}
@@ -551,7 +556,7 @@ export default function NotebookDigitizationScreen() {
               />
               {!isSaved && (
                 <Button
-                  title="Save as Pending Approval (Exclude from Forecast)"
+                  title={t('manufacturer.createBatch.saveDraftBtn')}
                   variant="secondary"
                   fullWidth
                   disabled={entries.length === 0}
@@ -562,10 +567,10 @@ export default function NotebookDigitizationScreen() {
 
             {/* Editable Extracted Rows */}
             <View style={styles.rowsHeader}>
-              <Text style={styles.sectionSubTitle}>Extracted Ledger Rows</Text>
+              <Text style={styles.sectionSubTitle}>{t('manufacturer.notebookOcr.verifySection')}</Text>
               <Pressable onPress={handleAddMissedRow} style={styles.addRowBtn}>
                 <Ionicons name="add-circle-outline" size={16} color={Burgundy.goldLight} />
-                <Text style={styles.addRowText}>Add Missed Row</Text>
+                <Text style={styles.addRowText}>{t('manufacturer.notebookOcr.addRow')}</Text>
               </Pressable>
             </View>
 
@@ -581,7 +586,7 @@ export default function NotebookDigitizationScreen() {
                 >
                   <View style={styles.entryTop}>
                     <View style={{ width: 54 }}>
-                      <Text style={styles.lbl}>S.No</Text>
+                      <Text style={styles.lbl}>#</Text>
                       <TextInput
                         value={entry.serialNo}
                         onChangeText={(val) => handleUpdateEntry(entry.id, { serialNo: val })}
@@ -590,7 +595,7 @@ export default function NotebookDigitizationScreen() {
                       />
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.lbl}>Date</Text>
+                      <Text style={styles.lbl}>DD-MM-YY</Text>
                       <TextInput
                         value={entry.date}
                         onChangeText={(val) => handleUpdateEntry(entry.id, { date: val })}
@@ -599,7 +604,7 @@ export default function NotebookDigitizationScreen() {
                       />
                     </View>
                     <View style={{ width: 68 }}>
-                      <Text style={styles.lbl}>Month</Text>
+                      <Text style={styles.lbl}>MM</Text>
                       <TextInput
                         value={entry.month}
                         onChangeText={(val) => handleUpdateEntry(entry.id, { month: val })}
@@ -615,7 +620,7 @@ export default function NotebookDigitizationScreen() {
                       <Pressable
                         onPress={() => handleDeleteRow(entry.id)}
                         style={styles.deleteBtn}
-                        accessibilityLabel="Delete row"
+                        accessibilityLabel={t('manufacturer.notebookOcr.deleteRow')}
                       >
                         <Ionicons name="trash-outline" size={16} color={Burgundy.redText} />
                       </Pressable>
@@ -624,28 +629,28 @@ export default function NotebookDigitizationScreen() {
 
                   <View style={styles.gridRow}>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.lbl}>Customer / Account</Text>
+                      <Text style={styles.lbl}>{t('manufacturer.notebookOcr.customerName')}</Text>
                       <TextInput
                         value={entry.customerName}
                         onChangeText={(val) => handleUpdateEntry(entry.id, { customerName: val })}
                         style={[styles.input, { fontFamily: Fonts.sansBold }]}
-                        placeholder="Customer / Shop Name"
+                        placeholder={t('manufacturer.notebookOcr.customerName')}
                       />
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.lbl}>Pickle Name</Text>
+                      <Text style={styles.lbl}>{t('manufacturer.notebookOcr.product')}</Text>
                       <TextInput
                         value={entry.productName}
                         onChangeText={(val) => handleUpdateEntry(entry.id, { productName: val })}
                         style={styles.input}
-                        placeholder="Pickle Variety"
+                        placeholder={t('manufacturer.notebookOcr.product')}
                       />
                     </View>
                   </View>
 
                   <View style={styles.gridRow}>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.lbl}>Qty & Unit</Text>
+                      <Text style={styles.lbl}>{t('manufacturer.notebookOcr.quantity')}</Text>
                       <View style={{ flexDirection: 'row', gap: 4 }}>
                         <TextInput
                           value={String(entry.quantity)}
@@ -670,7 +675,7 @@ export default function NotebookDigitizationScreen() {
                     </View>
 
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.lbl}>Rate (₹)</Text>
+                      <Text style={styles.lbl}>{t('manufacturer.notebookOcr.unitPrice')}</Text>
                       <TextInput
                         value={String(entry.unitPrice)}
                         onChangeText={(val) => {
@@ -687,7 +692,7 @@ export default function NotebookDigitizationScreen() {
                     </View>
 
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.lbl}>Amount (₹)</Text>
+                      <Text style={styles.lbl}>{t('manufacturer.notebookOcr.totalAmount')}</Text>
                       <TextInput
                         value={String(entry.totalAmount)}
                         onChangeText={(val) => {
@@ -738,10 +743,10 @@ export default function NotebookDigitizationScreen() {
             <FrostedBackdrop />
             <View style={styles.headerRow}>
               <View>
-                <Text style={styles.stepKicker}>SAVED LEDGERS</Text>
-                <Text style={styles.cardTitle}>Digitized Notebook History</Text>
+                <Text style={styles.stepKicker}>{t('manufacturer.notebookOcr.stepImport')}</Text>
+                <Text style={styles.cardTitle}>{t('manufacturer.notebookOcr.importedTitle')}</Text>
               </View>
-              <StatusBadge label={`${digitizedNotebooks.length} Saved`} tone="blue" />
+              <StatusBadge label={`${digitizedNotebooks.length}`} tone="blue" />
             </View>
 
             {digitizedNotebooks.map((rec) => {
@@ -753,19 +758,21 @@ export default function NotebookDigitizationScreen() {
                   <View style={{ flex: 1, gap: 4 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                       <Text style={styles.historyTitle}>{rec.title}</Text>
-                      <StatusBadge label={status} tone={tone} />
+                      <StatusBadge label={translateStatus(t, status)} tone={tone} />
                     </View>
                     <Text style={styles.historyMeta}>
-                      {rec.entries.length} rows · Qty {rec.calculatedTotalQty.toLocaleString('en-IN')} · ₹
-                      {rec.calculatedTotalSales.toLocaleString('en-IN')}
+                      {t('manufacturer.notebookOcr.summaryRows', {
+                        count: rec.entries.length,
+                        total: `₹${rec.calculatedTotalSales.toLocaleString('en-IN')}`,
+                      })}
                     </Text>
                     <Text style={styles.historySub}>
                       {rec.sourceFileName} · {rec.createdAt.slice(0, 10)}
-                      {rec.approvedBy ? ` · Approved by ${rec.approvedBy}` : ''}
+                      {rec.approvedBy ? ` · ${rec.approvedBy}` : ''}
                     </Text>
                     <View style={[styles.historyBtns, { marginTop: 4, flexWrap: 'wrap' }]}>
                       <Button
-                        title="Load"
+                        title={t('actions.viewAll')}
                         variant="secondary"
                         compact
                         onPress={() => handleLoadSavedRecord(rec)}
@@ -778,14 +785,14 @@ export default function NotebookDigitizationScreen() {
                       />
                       {status !== 'Approved' ? (
                         <Button
-                          title="Approve for Forecast"
+                          title={t('actions.approve')}
                           variant="primary"
                           compact
                           onPress={() => updateNotebookApprovalStatus(rec.id, 'Approved')}
                         />
                       ) : (
                         <Button
-                          title="Open Forecast"
+                          title={t('manufacturer.forecast.heroTitle')}
                           variant="secondary"
                           compact
                           onPress={() => router.push('/manufacturer/demand-forecasting' as any)}

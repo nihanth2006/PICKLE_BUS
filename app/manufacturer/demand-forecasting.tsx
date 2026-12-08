@@ -21,6 +21,7 @@ import {
   ForecastConfidence,
   ProductDemandForecast,
 } from '@/services/demandForecastingEngine';
+import { translateStatus, useTranslation } from '@/lib/i18n';
 
 const SAFETY_STOCK_OPTIONS = [
   { label: '0%', value: 0 },
@@ -37,6 +38,7 @@ function confidenceTone(conf: ForecastConfidence): StatusTone {
 }
 
 export default function ManufacturerDemandForecastingScreen() {
+  const { t } = useTranslation();
   const router = useRouter();
   const showToast = useAppStore((s) => s.showToast);
   const digitizedNotebooks = useAppStore((s) => s.digitizedNotebooks);
@@ -141,7 +143,7 @@ export default function ManufacturerDemandForecastingScreen() {
 
   return (
     <BurgundyCanvas>
-      <TopBar title="Demand Forecasting" showBack avatarText={avatarText} />
+      <TopBar title={t('manufacturer.screens.demandForecasting')} showBack avatarText={avatarText} />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         {/* HERO SUMMARY */}
         <View style={styles.heroCard}>
@@ -149,40 +151,40 @@ export default function ManufacturerDemandForecastingScreen() {
           <View style={styles.heroTop}>
             <View style={{ flex: 1 }}>
               <Text style={styles.heroKicker}>
-                NEXT 2 CALENDAR MONTHS · {forecast.forecastMonth1Label.toUpperCase()} –{' '}
+                {t('manufacturer.forecast.heroKicker')} · {forecast.forecastMonth1Label.toUpperCase()} –{' '}
                 {forecast.forecastMonth2Label.toUpperCase()}
               </Text>
               <Text style={styles.heroVal}>
-                {forecast.totalTwoMonthForecastKg.toLocaleString('en-IN')} kg
+                {forecast.totalTwoMonthForecastKg.toLocaleString('en-IN')} {t('units.kg')}
               </Text>
               <Text style={styles.heroSub}>
-                Net Recommended Production:{' '}
+                {t('manufacturer.forecast.recommendedRun')}:{' '}
                 <Text style={{ fontFamily: Fonts.sansBold, color: Burgundy.goldLight }}>
-                  {forecast.totalNetRecommendedProductionKg.toLocaleString('en-IN')} kg
+                  {forecast.totalNetRecommendedProductionKg.toLocaleString('en-IN')} {t('units.kg')}
                 </Text>
               </Text>
             </View>
             <StatusBadge
-              label={`${forecast.deduplication.approvedNotebooksEvaluated} Approved Ledgers`}
+              label={`${forecast.deduplication.approvedNotebooksEvaluated} ${t('manufacturer.forecast.approvedLedgers')}`}
               tone="green"
             />
           </View>
 
           <View style={styles.heroMetricsRow}>
             <View style={styles.heroMiniTile}>
-              <Text style={styles.heroMiniLbl}>Notebook Sales</Text>
+              <Text style={styles.heroMiniLbl}>{t('manufacturer.forecast.historyQty')}</Text>
               <Text style={styles.heroMiniVal}>
-                {forecast.totalHistoricalNotebookKg.toLocaleString('en-IN')} kg
+                {forecast.totalHistoricalNotebookKg.toLocaleString('en-IN')} {t('units.kg')}
               </Text>
             </View>
             <View style={styles.heroMiniTile}>
-              <Text style={styles.heroMiniLbl}>Customer Shop</Text>
+              <Text style={styles.heroMiniLbl}>{t('manufacturer.forecast.projectedQty')}</Text>
               <Text style={styles.heroMiniVal}>
-                {forecast.totalHistoricalShopKg.toLocaleString('en-IN')} kg
+                {forecast.totalHistoricalShopKg.toLocaleString('en-IN')} {t('units.kg')}
               </Text>
             </View>
             <View style={styles.heroMiniTile}>
-              <Text style={styles.heroMiniLbl}>Combined Value</Text>
+              <Text style={styles.heroMiniLbl}>{t('manufacturer.forecast.totalProjectedKg')}</Text>
               <Text style={styles.heroMiniVal}>
                 ₹{forecast.totalHistoricalSalesInr.toLocaleString('en-IN')}
               </Text>
@@ -190,12 +192,10 @@ export default function ManufacturerDemandForecastingScreen() {
           </View>
 
           <Text style={styles.coverageFoot}>
-            Historical Coverage:{' '}
+            {t('manufacturer.forecast.heroSub')}
             {forecast.earliestHistoricalDate && forecast.latestHistoricalDate
-              ? `${forecast.earliestHistoricalDate} to ${forecast.latestHistoricalDate} (${forecast.historicalMonthsSpan} month${
-                  forecast.historicalMonthsSpan === 1 ? '' : 's'
-                }, ${forecast.deduplication.validCombinedSalesLines} verified lines)`
-              : 'No approved historical sales records yet'}
+              ? ` (${forecast.earliestHistoricalDate} → ${forecast.latestHistoricalDate})`
+              : ''}
           </Text>
         </View>
 
@@ -233,17 +233,21 @@ export default function ManufacturerDemandForecastingScreen() {
           <FrostedBackdrop />
           <View style={styles.cardHead}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.stepKicker}>SOURCE AUDIT & APPROVAL GATE</Text>
-              <Text style={styles.cardTitle}>Digitized Notebook & Shop Data</Text>
+              <Text style={styles.stepKicker}>{t('manufacturer.forecast.heroTitle')}</Text>
+              <Text style={styles.cardTitle}>{t('manufacturer.profile.combinedHistory')}</Text>
               <Text style={styles.cardSub}>
-                Only manufacturer-approved ledger records and active Customer Shop orders feed statistical forecasts. Unapproved OCR records are strictly excluded.
+                {forecast.deduplication.unapprovedNotebooksExcluded > 0
+                  ? t('manufacturer.forecast.pendingLedgersWarn', {
+                      count: forecast.deduplication.unapprovedNotebooksExcluded,
+                    })
+                  : t('manufacturer.forecast.heroSub')}
               </Text>
             </View>
             <StatusBadge
               label={
                 forecast.deduplication.unapprovedNotebooksExcluded > 0
-                  ? `${forecast.deduplication.unapprovedNotebooksExcluded} Excluded`
-                  : 'Verified'
+                  ? `${forecast.deduplication.unapprovedNotebooksExcluded} ${translateStatus('PENDING')}`
+                  : translateStatus('VERIFIED')
               }
               tone={
                 forecast.deduplication.unapprovedNotebooksExcluded > 0 ? 'amber' : 'green'
@@ -256,13 +260,13 @@ export default function ManufacturerDemandForecastingScreen() {
               <Text style={styles.auditStatVal}>
                 {forecast.deduplication.approvedNotebooksEvaluated}
               </Text>
-              <Text style={styles.auditStatLbl}>Approved Ledgers</Text>
+              <Text style={styles.auditStatLbl}>{t('manufacturer.forecast.approvedLedgers')}</Text>
             </View>
             <View style={styles.auditStatTile}>
               <Text style={styles.auditStatVal}>
                 {forecast.deduplication.unapprovedNotebooksExcluded}
               </Text>
-              <Text style={styles.auditStatLbl}>Unapproved Excluded</Text>
+              <Text style={styles.auditStatLbl}>{translateStatus('PENDING')}</Text>
             </View>
             <View style={styles.auditStatTile}>
               <Text style={styles.auditStatVal}>
@@ -270,7 +274,7 @@ export default function ManufacturerDemandForecastingScreen() {
                   forecast.deduplication.duplicateNotebookRowsSkipped +
                   forecast.deduplication.crossSourceOverlapsSkipped}
               </Text>
-              <Text style={styles.auditStatLbl}>Duplicates Blocked</Text>
+              <Text style={styles.auditStatLbl}>{translateStatus('BLOCKED')}</Text>
             </View>
           </View>
 
@@ -283,12 +287,12 @@ export default function ManufacturerDemandForecastingScreen() {
 
           {digitizedNotebooks.length === 0 ? (
             <View style={styles.emptyBox}>
-              <Text style={styles.emptyTitle}>No saved digitized notebooks yet</Text>
+              <Text style={styles.emptyTitle}>{t('manufacturer.notebookOcr.noImportedYet')}</Text>
               <Text style={styles.emptySub}>
-                Run Notebook OCR and approve a scanned sales register to combine handwritten ledger sales with Customer Shop orders.
+                {t('manufacturer.notebookOcr.subtitle')}
               </Text>
               <Button
-                title="Open Notebook OCR"
+                title={t('manufacturer.profile.notebookOcr')}
                 variant="turmeric"
                 compact
                 onPress={() => router.push('/manufacturer/notebook-digitization' as any)}
@@ -324,13 +328,13 @@ export default function ManufacturerDemandForecastingScreen() {
                           </Text>
                         )}
                       </View>
-                      <StatusBadge label={status} tone={tone} />
+                      <StatusBadge label={translateStatus(status)} tone={tone} />
                     </View>
 
                     <View style={styles.sourceActions}>
                       {status !== 'Approved' && (
                         <Button
-                          title="Approve for Forecast"
+                          title={t('actions.approve')}
                           variant="primary"
                           compact
                           onPress={() => updateNotebookApprovalStatus(nb.id, 'Approved')}
@@ -338,7 +342,7 @@ export default function ManufacturerDemandForecastingScreen() {
                       )}
                       {status === 'Approved' && (
                         <Button
-                          title="Revoke Approval"
+                          title={t('actions.reset')}
                           variant="secondary"
                           compact
                           onPress={() =>
@@ -352,7 +356,7 @@ export default function ManufacturerDemandForecastingScreen() {
                       )}
                       {status !== 'Rejected' && (
                         <Button
-                          title="Reject"
+                          title={t('actions.reject')}
                           variant="ghost"
                           compact
                           onPress={() => updateNotebookApprovalStatus(nb.id, 'Rejected')}
@@ -394,7 +398,7 @@ export default function ManufacturerDemandForecastingScreen() {
         {/* PRODUCT-WISE FORECAST & PRODUCTION RECOMMENDATIONS */}
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>
-            Product Forecasts & Batch Recommendations ({forecast.productForecasts.length})
+            {t('manufacturer.forecast.skuBreakdownHeading')} ({forecast.productForecasts.length})
           </Text>
         </View>
 
@@ -442,9 +446,9 @@ export default function ManufacturerDemandForecastingScreen() {
                   <Text style={styles.horizonVal}>{item.forecastMonth2Kg} kg</Text>
                 </View>
                 <View style={[styles.horizonTile, styles.horizonTileAccent]}>
-                  <Text style={styles.horizonLbl}>2-Month Forecast</Text>
+                  <Text style={styles.horizonLbl}>{t('manufacturer.forecast.projectedQty')}</Text>
                   <Text style={[styles.horizonVal, { color: Burgundy.goldLight }]}>
-                    {item.twoMonthForecastKg} kg
+                    {item.twoMonthForecastKg} {t('units.kg')}
                   </Text>
                 </View>
               </View>
@@ -478,9 +482,9 @@ export default function ManufacturerDemandForecastingScreen() {
                   </View>
                 ))}
                 <View style={styles.mathTotalRow}>
-                  <Text style={styles.mathTotalLbl}>Net Recommended Production</Text>
+                  <Text style={styles.mathTotalLbl}>{t('manufacturer.forecast.recommendedRun')}</Text>
                   <Text style={styles.mathTotalVal}>
-                    {item.netRecommendedProductionKg} kg
+                    {item.netRecommendedProductionKg} {t('units.kg')}
                   </Text>
                 </View>
               </View>
@@ -581,7 +585,7 @@ export default function ManufacturerDemandForecastingScreen() {
               {item.approvedRecipeId && (
                 <View style={styles.batchCtaRow}>
                   <View style={{ width: 112 }}>
-                    <Text style={styles.inputLbl}>Batch Yield (kg)</Text>
+                    <Text style={styles.inputLbl}>{t('manufacturer.createBatch.targetYieldKg')}</Text>
                     <TextInput
                       value={customValue}
                       onChangeText={(val) =>
@@ -594,7 +598,7 @@ export default function ManufacturerDemandForecastingScreen() {
                   </View>
                   <View style={{ flex: 1 }}>
                     <Button
-                      title="Create Production Batch"
+                      title={t('manufacturer.forecast.prefillBatchBtn')}
                       variant="primary"
                       fullWidth
                       leftIcon={<Ionicons name="flask-outline" size={16} color={Burgundy.creamBtnText} />}

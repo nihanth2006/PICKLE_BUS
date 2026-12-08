@@ -8,9 +8,10 @@ interface FilterChipsProps {
   options: string[];
   selected: string;
   onSelect: (option: string) => void;
+  getLabel?: (option: any) => string;
 }
 
-export function FilterChips({ options, selected, onSelect }: FilterChipsProps) {
+export function FilterChips({ options, selected, onSelect, getLabel }: FilterChipsProps) {
   return (
     <ScrollView
       horizontal
@@ -48,7 +49,7 @@ export function FilterChips({ options, selected, onSelect }: FilterChipsProps) {
               <FrostedBackdrop intensity={18} variant="pill" highlightOpacity={0.18} />
             )}
             <Text style={[styles.text, isSelected && styles.textSelected]}>
-              {opt}
+              {getLabel ? getLabel(opt) : opt}
             </Text>
           </Pressable>
         );

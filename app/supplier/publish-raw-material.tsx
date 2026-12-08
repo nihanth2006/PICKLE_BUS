@@ -34,6 +34,7 @@ import {
   ProcurementRequirement,
 } from '@/types';
 import { formatINR, formatWeight } from '@/utils/format';
+import { translateCategory, translateStatus, useTranslation } from '@/lib/i18n';
 
 const CATEGORIES = ['Fruit & vegetables', 'Spices', 'Oil', 'Salt & herbs'];
 const UNITS: ('kg' | 'quintal' | 'L')[] = ['kg', 'quintal', 'L'];
@@ -54,6 +55,7 @@ function offsetIsoDate(days: number): string {
 }
 
 export default function PublishRawMaterialScreen() {
+  const { t } = useTranslation();
   const supplierProfile = useAppStore((s) => s.supplierProfile);
   const customerUser = useAppStore((s) => s.customerUser);
   const myFpoListings = useAppStore((s) => s.myFpoListings);
@@ -245,7 +247,7 @@ export default function PublishRawMaterialScreen() {
         mimeType: res.data!.mimeType,
       },
     ]);
-    showToast(`Uploaded ${res.data.name}`);
+    showToast(`${t('chat.uploaded')}: ${res.data.name}`);
   };
 
   const handlePickCertificate = async () => {
@@ -273,7 +275,7 @@ export default function PublishRawMaterialScreen() {
         mimeType: res.data!.mimeType,
       },
     ]);
-    showToast(`Attached certificate ${res.data.name}`);
+    showToast(`${t('supplier.publishRaw.attachCoaBtn')}: ${res.data.name}`);
   };
 
   const handleEditExisting = (item: FpoProductListing) => {
@@ -296,7 +298,7 @@ export default function PublishRawMaterialScreen() {
     setProductImages(item.productImages);
     setQualityCertificates(item.qualityCertificates);
     setErrorMsg(null);
-    showToast(`Loaded ${item.rawMaterial} for editing`);
+    showToast(`${t('actions.edit')}: ${item.rawMaterial}`);
   };
 
   const handlePublish = async () => {
@@ -309,27 +311,27 @@ export default function PublishRawMaterialScreen() {
     const deliveryDays = Math.max(1, Math.round(Number(deliveryDaysStr) || 3));
 
     if (rawMaterial.trim().length < 2) {
-      setErrorMsg('Please select or enter a raw material name.');
+      setErrorMsg(t('supplier.publishRaw.errNameRequired'));
       return;
     }
     if (qualityGrade.trim().length < 2) {
-      setErrorMsg('Specify quality grade or cultivar (e.g. Totapuri · Grade A).');
+      setErrorMsg(t('supplier.publishRaw.errGradeRequired'));
       return;
     }
     if (qty <= 0) {
-      setErrorMsg('Available quantity must be greater than zero.');
+      setErrorMsg(t('supplier.publishRaw.errQtyPositive'));
       return;
     }
     if (price <= 0) {
-      setErrorMsg(`Price per ${unit} must be greater than ₹0.`);
+      setErrorMsg(t('supplier.publishRaw.errPricePositive', { unit }));
       return;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(expiresAt.trim()) || expiresAt.trim() < offsetIsoDate(0)) {
-      setErrorMsg('Listing expiry date must be YYYY-MM-DD and today or in the future.');
+      setErrorMsg(t('supplier.publishRaw.errExpiryInvalid'));
       return;
     }
     if (locations.length === 0) {
-      setErrorMsg('Select at least one pickup or serviceable delivery location.');
+      setErrorMsg(t('supplier.publishRaw.errLocationsRequired'));
       return;
     }
 
@@ -362,9 +364,10 @@ export default function PublishRawMaterialScreen() {
     }
 
     setPublishResultBanner(
-      res.notifiedCount > 0
-        ? `Listing published to Supabase! Automatically matched and notified ${res.notifiedCount} manufacturer procurement request${res.notifiedCount === 1 ? '' : 's'}.`
-        : 'Listing published to Supabase! All active buyers can view it in the Supplier Marketplace, and matching requests will be alerted.'
+      t('toasts.listingPublished', {
+        material: rawMaterial.trim(),
+        count: res.notifiedCount,
+      })
     );
     setEditingId(undefined);
     setLotId(`LOT-FPO-${Math.floor(1000 + Math.random() * 8999)}`);
@@ -376,7 +379,11 @@ export default function PublishRawMaterialScreen() {
         style={styles.root}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <TopBar title="Publish Raw Materials" showBack avatarText={avatarInitials} />
+        <TopBar
+          title={t('supplier.screens.publishRawMaterial')}
+          showBack
+          avatarText={avatarInitials}
+        />
         <ScrollView
           contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}
@@ -384,11 +391,9 @@ export default function PublishRawMaterialScreen() {
         >
           <View style={styles.heroCard}>
             <FrostedBackdrop variant="elevated" intensity={28} />
-            <Text style={styles.heroKicker}>SUPPLIER TO MANUFACTURER MARKETPLACE</Text>
-            <Text style={styles.heroTitle}>Broadcast Available FPO Supply</Text>
-            <Text style={styles.heroSub}>
-              Published listings are saved in Supabase, shown in the Manufacturer Marketplace, and automatically alert matching buyers.
-            </Text>
+            <Text style={styles.heroKicker}>{t('supplier.publishRaw.heroKicker')}</Text>
+            <Text style={styles.heroTitle}>{t('supplier.publishRaw.heroTitle')}</Text>
+            <Text style={styles.heroSub}>{t('supplier.publishRaw.heroSub')}</Text>
           </View>
 
           {marketplaceMigrationPending && (
@@ -421,16 +426,18 @@ export default function PublishRawMaterialScreen() {
           <FrostedBackdrop intensity={22} />
           <View style={styles.formHeaderRow}>
             <Text style={styles.formTitle}>
-              {editingId ? 'Update Published Listing' : 'New Raw Material Offer'}
+              {editingId
+                ? t('supplier.publishRaw.updateListingHeading')
+                : t('supplier.publishRaw.newOfferHeading')}
             </Text>
             {editingId && (
               <Pressable onPress={() => setEditingId(undefined)}>
-                <Text style={styles.clearLink}>New listing</Text>
+                <Text style={styles.clearLink}>{t('supplier.publishRaw.newListingLink')}</Text>
               </Pressable>
             )}
           </View>
 
-          <Text style={styles.label}>Raw material / product name *</Text>
+          <Text style={styles.label}>{t('supplier.publishRaw.rawMaterialLabel')}</Text>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -452,15 +459,20 @@ export default function PublishRawMaterialScreen() {
           <TextInput
             value={rawMaterial}
             onChangeText={setRawMaterial}
-            placeholder="e.g. Raw Mango, Guntur Red Chilli"
+            placeholder={t('supplier.publishRaw.rawMaterialPlaceholder')}
             placeholderTextColor={Burgundy.creamMuted}
             style={styles.input}
           />
 
-          <Text style={styles.label}>Category</Text>
-          <FilterChips options={CATEGORIES} selected={category} onSelect={setCategory} />
+          <Text style={styles.label}>{t('supplier.publishRaw.categoryLabel')}</Text>
+          <FilterChips
+            options={CATEGORIES}
+            selected={category}
+            onSelect={setCategory}
+            getLabel={(opt) => translateCategory(opt)}
+          />
 
-          <Text style={styles.label}>Quality grade *</Text>
+          <Text style={styles.label}>{t('supplier.publishRaw.gradeLabel')}</Text>
           {materialPreset && (
             <ScrollView
               horizontal
@@ -483,12 +495,12 @@ export default function PublishRawMaterialScreen() {
           <TextInput
             value={qualityGrade}
             onChangeText={setQualityGrade}
-            placeholder="e.g. Totapuri · Grade A"
+            placeholder={t('supplier.publishRaw.gradePlaceholder')}
             placeholderTextColor={Burgundy.creamMuted}
             style={styles.input}
           />
 
-          <Text style={styles.label}>Measurement unit *</Text>
+          <Text style={styles.label}>{t('supplier.publishRaw.unitLabel')}</Text>
           <View style={styles.unitRow}>
             {UNITS.map((u) => (
               <Pressable
@@ -503,19 +515,21 @@ export default function PublishRawMaterialScreen() {
 
           <View style={styles.row2}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Available qty ({unit}) *</Text>
+              <Text style={styles.label}>
+                {t('supplier.publishRaw.availableQtyLabel', { unit })}
+              </Text>
               <TextInput
                 value={availableQtyStr}
-                onChangeText={(t) => setAvailableQtyStr(t.replace(/[^0-9]/g, ''))}
+                onChangeText={(v) => setAvailableQtyStr(v.replace(/[^0-9]/g, ''))}
                 keyboardType="numeric"
                 style={[styles.input, styles.tabular]}
               />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Min order ({unit})</Text>
+              <Text style={styles.label}>{t('supplier.publishRaw.minOrderLabel', { unit })}</Text>
               <TextInput
                 value={minOrderStr}
-                onChangeText={(t) => setMinOrderStr(t.replace(/[^0-9]/g, ''))}
+                onChangeText={(v) => setMinOrderStr(v.replace(/[^0-9]/g, ''))}
                 keyboardType="numeric"
                 style={[styles.input, styles.tabular]}
               />
@@ -524,19 +538,19 @@ export default function PublishRawMaterialScreen() {
 
           <View style={styles.row2}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Price per {unit} (₹) *</Text>
+              <Text style={styles.label}>{t('supplier.publishRaw.priceLabel', { unit })}</Text>
               <TextInput
                 value={priceStr}
-                onChangeText={(t) => setPriceStr(t.replace(/[^0-9]/g, ''))}
+                onChangeText={(v) => setPriceStr(v.replace(/[^0-9]/g, ''))}
                 keyboardType="numeric"
                 style={[styles.input, styles.tabular]}
               />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Expected delivery days</Text>
+              <Text style={styles.label}>{t('supplier.publishRaw.deliveryDaysLabel')}</Text>
               <TextInput
                 value={deliveryDaysStr}
-                onChangeText={(t) => setDeliveryDaysStr(t.replace(/[^0-9]/g, ''))}
+                onChangeText={(v) => setDeliveryDaysStr(v.replace(/[^0-9]/g, ''))}
                 keyboardType="numeric"
                 style={[styles.input, styles.tabular]}
               />
@@ -545,7 +559,7 @@ export default function PublishRawMaterialScreen() {
 
           <View style={styles.row2}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Harvest / stock date *</Text>
+              <Text style={styles.label}>{t('supplier.publishRaw.harvestDateLabel')}</Text>
               <TextInput
                 value={harvestDate}
                 onChangeText={setHarvestDate}
@@ -555,7 +569,7 @@ export default function PublishRawMaterialScreen() {
               />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Listing expiry date *</Text>
+              <Text style={styles.label}>{t('supplier.publishRaw.expiryDateLabel')}</Text>
               <TextInput
                 value={expiresAt}
                 onChangeText={setExpiresAt}
@@ -568,7 +582,7 @@ export default function PublishRawMaterialScreen() {
 
           <View style={styles.row2}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Delivery window label</Text>
+              <Text style={styles.label}>{t('supplier.publishRaw.deliveryWindowLabel')}</Text>
               <TextInput
                 value={deliveryLabel}
                 onChangeText={setDeliveryLabel}
@@ -578,7 +592,7 @@ export default function PublishRawMaterialScreen() {
               />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Lot ID</Text>
+              <Text style={styles.label}>{t('supplier.publishRaw.lotIdLabel')}</Text>
               <TextInput
                 value={lotId}
                 onChangeText={setLotId}
@@ -588,7 +602,7 @@ export default function PublishRawMaterialScreen() {
             </View>
           </View>
 
-          <Text style={styles.label}>Farm cluster / pickup origin *</Text>
+          <Text style={styles.label}>{t('supplier.publishRaw.originLabel')}</Text>
           <TextInput
             value={origin}
             onChangeText={setOrigin}
@@ -596,7 +610,7 @@ export default function PublishRawMaterialScreen() {
             style={styles.input}
           />
 
-          <Text style={styles.label}>Pickup / delivery serviceable locations *</Text>
+          <Text style={styles.label}>{t('supplier.publishRaw.locationsLabel')}</Text>
           <View style={styles.tagsWrap}>
             {SUGGESTED_LOCATIONS.map((loc) => {
               const selected = locations.includes(loc);
@@ -622,11 +636,11 @@ export default function PublishRawMaterialScreen() {
             <TextInput
               value={customLocation}
               onChangeText={setCustomLocation}
-              placeholder="Add custom city, district or pin code"
+              placeholder={t('supplier.publishRaw.customLocationPlaceholder')}
               placeholderTextColor={Burgundy.creamMuted}
               style={[styles.input, { flex: 1 }]}
             />
-            <Button title="Add" compact variant="secondary" onPress={addCustomLocation} />
+            <Button title={t('actions.add')} compact variant="secondary" onPress={addCustomLocation} />
           </View>
           {locations.some((l) => !SUGGESTED_LOCATIONS.includes(l)) && (
             <View style={styles.tagsWrap}>
@@ -644,11 +658,11 @@ export default function PublishRawMaterialScreen() {
             </View>
           )}
 
-          <Text style={styles.label}>Lot quality & specification notes</Text>
+          <Text style={styles.label}>{t('supplier.publishRaw.notesLabel')}</Text>
           <TextInput
             value={description}
             onChangeText={setDescription}
-            placeholder="Brix, moisture percentage, aflatoxin compliance, packaging type"
+            placeholder={t('supplier.publishRaw.notesPlaceholder')}
             placeholderTextColor={Burgundy.creamMuted}
             multiline
             style={[styles.input, { minHeight: 72, textAlignVertical: 'top', paddingTop: 10 }]}
@@ -659,11 +673,17 @@ export default function PublishRawMaterialScreen() {
             <FrostedBackdrop variant="dark" intensity={18} />
             <View style={styles.uploadHeader}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.uploadTitle}>Product photos ({productImages.length})</Text>
-                <Text style={styles.uploadSub}>JPG, PNG, or WEBP up to 10 MB</Text>
+                <Text style={styles.uploadTitle}>
+                  {t('supplier.publishRaw.photosTitle', { count: productImages.length })}
+                </Text>
+                <Text style={styles.uploadSub}>{t('supplier.publishRaw.photosSub')}</Text>
               </View>
               <Button
-                title={uploadingPhoto ? 'Uploading...' : 'Upload Photo'}
+                title={
+                  uploadingPhoto
+                    ? t('supplier.publishRaw.uploadingBtn')
+                    : t('supplier.publishRaw.uploadPhotoBtn')
+                }
                 compact
                 variant="secondary"
                 disabled={uploadingPhoto}
@@ -706,12 +726,16 @@ export default function PublishRawMaterialScreen() {
             <View style={styles.uploadHeader}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.uploadTitle}>
-                  Quality certificates / COA ({qualityCertificates.length})
+                  {t('supplier.publishRaw.certsTitle', { count: qualityCertificates.length })}
                 </Text>
-                <Text style={styles.uploadSub}>PDF, JPG, or PNG lab/FPO inspection reports</Text>
+                <Text style={styles.uploadSub}>{t('supplier.publishRaw.certsSub')}</Text>
               </View>
               <Button
-                title={uploadingCert ? 'Uploading...' : 'Attach COA'}
+                title={
+                  uploadingCert
+                    ? t('supplier.publishRaw.uploadingBtn')
+                    : t('supplier.publishRaw.attachCoaBtn')
+                }
                 compact
                 variant="secondary"
                 disabled={uploadingCert}
@@ -749,13 +773,13 @@ export default function PublishRawMaterialScreen() {
               <Ionicons name="sparkles" size={16} color={Burgundy.goldLight} />
               <Text style={styles.matchPreviewTitle}>
                 {predictedMatches.length > 0
-                  ? `${predictedMatches.length} active manufacturer request${predictedMatches.length === 1 ? '' : 's'} will be notified immediately`
-                  : 'Will appear in Manufacturer Marketplace upon publishing'}
+                  ? t('supplier.publishRaw.matchedPreviewCount', { count: predictedMatches.length })
+                  : t('supplier.publishRaw.matchedPreviewFallback')}
               </Text>
             </View>
             {predictedMatches.slice(0, 3).map((m) => (
               <Text key={m.id} style={styles.matchPreviewItem}>
-                • Match Score {m.matchScore}/100 ({m.eligibilityStatus.replace('_', ' ')}) — {m.matchSummary}
+                • {t('supplier.incoming.matchLabel', { score: m.matchScore })} ({m.eligibilityStatus.replace('_', ' ')}) — {m.matchSummary}
               </Text>
             ))}
           </View>
@@ -763,10 +787,10 @@ export default function PublishRawMaterialScreen() {
           <Button
             title={
               submitting
-                ? 'Publishing & Matching...'
+                ? t('supplier.publishRaw.publishingBtn')
                 : editingId
-                ? 'Update Raw Material Listing'
-                : 'Publish Raw Material Listing'
+                ? t('supplier.publishRaw.updateBtn')
+                : t('supplier.publishRaw.publishBtn')
             }
             loading={submitting}
             disabled={submitting}
@@ -776,15 +800,15 @@ export default function PublishRawMaterialScreen() {
           />
         </View>
 
-        <SectionTitle title={`Your published listings (${myFpoListings.length})`} />
+        <SectionTitle
+          title={t('supplier.publishRaw.yourListingsHeading', { count: myFpoListings.length })}
+        />
         {myFpoListings.length === 0 ? (
           <View style={styles.emptyBox}>
             <FrostedBackdrop intensity={22} />
             <Ionicons name="leaf-outline" size={28} color={Burgundy.creamMuted} />
-            <Text style={styles.emptyTitle}>No marketplace listings published yet</Text>
-            <Text style={styles.emptySub}>
-              Publish your first raw material offer above to showcase verified supply to manufacturers.
-            </Text>
+            <Text style={styles.emptyTitle}>{t('supplier.publishRaw.emptyTitle')}</Text>
+            <Text style={styles.emptySub}>{t('supplier.publishRaw.emptySub')}</Text>
           </View>
         ) : (
           myFpoListings.map((item) => {
@@ -798,33 +822,35 @@ export default function PublishRawMaterialScreen() {
                       {item.rawMaterial} · {item.qualityGrade}
                     </Text>
                     <Text style={styles.listingMeta}>
-                      Lot {item.lotId} · Harvest {item.harvestAvailableDate} · Expires {item.expiresAt}
+                      {t('supplier.orderDetail.lotPrefix', { lot: item.lotId })} · {item.harvestAvailableDate} · {item.expiresAt}
                     </Text>
                   </View>
                   <StatusBadge
-                    label={active ? item.status : 'EXPIRED / CLOSED'}
+                    label={active ? translateStatus(item.status) : translateStatus('EXPIRED / CLOSED')}
                     tone={active ? (item.status === 'LOW_STOCK' ? 'amber' : 'green') : 'red'}
                   />
                 </View>
 
                 <View style={styles.listingStats}>
                   <Text style={styles.statText}>
-                    {formatWeight(item.availableQuantity, item.unit)} ready
+                    {formatWeight(item.availableQuantity, item.unit)} {t('supplier.publishRaw.readySuffix')}
                   </Text>
                   <Text style={styles.statPrice}>
                     {formatINR(item.pricePerUnit)}/{item.unit}
                   </Text>
                   <Text style={styles.statMeta}>
-                    {item.productImages.length} photos · {item.qualityCertificates.length} certs
+                    {item.productImages.length} / {item.qualityCertificates.length}
                   </Text>
                 </View>
 
                 <View style={styles.listingFooter}>
                   <Text style={styles.locSummary} numberOfLines={1}>
-                    Covers: {item.pickupDeliveryLocations.join(', ') || item.origin}
+                    {t('supplier.publishRaw.coversPrefix', {
+                      locs: item.pickupDeliveryLocations.join(', ') || item.origin,
+                    })}
                   </Text>
                   <Button
-                    title="Edit / Renew"
+                    title={t('supplier.publishRaw.editRenewBtn')}
                     compact
                     variant="secondary"
                     onPress={() => handleEditExisting(item)}

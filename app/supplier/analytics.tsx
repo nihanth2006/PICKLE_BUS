@@ -7,6 +7,7 @@ import { TopBar } from '@/components/common/TopBar';
 import { FilterChips } from '@/components/common/FilterChips';
 import { MiniBarChart } from '@/components/charts/MiniBarChart';
 import { SectionTitle } from '@/components/common/SectionTitle';
+import { useTranslation } from '@/lib/i18n';
 
 const REVENUE_DATA = [
   { label: 'Jan', value: 2.4 },
@@ -18,35 +19,48 @@ const REVENUE_DATA = [
 ];
 
 export default function SupplierAnalyticsScreen() {
+  const { t } = useTranslation();
   const [period, setPeriod] = useState('6 months');
+
+  const getPeriodLabel = (opt: string) =>
+    opt === 'This month'
+      ? t('supplier.analytics.periodThisMonth')
+      : opt === '3 months'
+      ? t('supplier.analytics.period3Months')
+      : t('supplier.analytics.period6Months');
 
   return (
     <BurgundyCanvas>
       <View style={styles.root}>
-        <TopBar title="Business Analytics" showBack avatarText="GS" />
+        <TopBar title={t('supplier.screens.analytics')} showBack avatarText="GS" />
         <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={{ marginTop: 12 }}>
           <FilterChips
             options={['This month', '3 months', '6 months']}
             selected={period}
             onSelect={setPeriod}
+            getLabel={getPeriodLabel}
           />
         </View>
 
         <View style={styles.heroCard}>
           <FrostedBackdrop variant="elevated" intensity={28} />
-          <Text style={styles.kicker}>RECORDED REVENUE · {period.toUpperCase()}</Text>
+          <Text style={styles.kicker}>
+            {t('supplier.analytics.revenueKicker', {
+              period: getPeriodLabel(period).toUpperCase(),
+            })}
+          </Text>
           <Text style={styles.heroVal}>₹18.46L</Text>
-          <Text style={styles.heroSub}>↑ 18.4% vs prior period · 62 fulfilled POs</Text>
+          <Text style={styles.heroSub}>{t('supplier.analytics.revenueSub')}</Text>
           <MiniBarChart data={REVENUE_DATA} />
         </View>
 
         <View style={styles.kpiGrid}>
           {[
-            ['AVG ORDER VALUE', '₹48,900', 'Across 14 buyers'],
-            ['ON-TIME DISPATCH', '94.2%', 'Chittoor cluster'],
-            ['QA ACCEPTANCE', '98.6%', 'Lot verified'],
-            ['QUOTE CONVERSION', '68%', '19 of 28 RFQs won'],
+            [t('supplier.analytics.kpiAvgOrder'), '₹48,900', t('supplier.analytics.kpiAvgOrderSub')],
+            [t('supplier.analytics.kpiOnTime'), '94.2%', t('supplier.analytics.kpiOnTimeSub')],
+            [t('supplier.analytics.kpiQaAccept'), '98.6%', t('supplier.analytics.kpiQaAcceptSub')],
+            [t('supplier.analytics.kpiConversion'), '68%', t('supplier.analytics.kpiConversionSub')],
           ].map(([k, v, sub]) => (
             <View key={k} style={styles.kpiCard}>
               <FrostedBackdrop intensity={20} />
@@ -57,7 +71,7 @@ export default function SupplierAnalyticsScreen() {
           ))}
         </View>
 
-        <SectionTitle title="Ingredient demand ranking" />
+        <SectionTitle title={t('supplier.analytics.demandRankingHeading')} />
         <View style={styles.rankCard}>
           <FrostedBackdrop intensity={22} />
           {[
@@ -78,9 +92,7 @@ export default function SupplierAnalyticsScreen() {
           ))}
         </View>
 
-        <Text style={styles.disclaimer}>
-          Based on recorded FPO dispatch logs and settled purchase orders in this workspace. Figures exclude seasonal projections.
-        </Text>
+        <Text style={styles.disclaimer}>{t('supplier.analytics.disclaimer')}</Text>
         </ScrollView>
       </View>
     </BurgundyCanvas>

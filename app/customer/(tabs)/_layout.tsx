@@ -1,12 +1,10 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
+import { useTranslation } from 'react-i18next';
 import { BottomTabBar } from '@/components/navigation/BottomTabBar';
-import { useAppStore } from '@/store/useAppStore';
-import { TRANSLATIONS } from '@/constants/i18n';
 
 export default function CustomerTabsLayout() {
-  const language = useAppStore((s) => s.language);
-  const t = TRANSLATIONS[language];
+  const { t } = useTranslation();
 
   return (
     <Tabs
@@ -23,10 +21,10 @@ export default function CustomerTabsLayout() {
         />
       )}
     >
-      <Tabs.Screen name="index" options={{ title: t.home }} />
-      <Tabs.Screen name="explore" options={{ title: t.explore }} />
-      <Tabs.Screen name="taste" options={{ title: 'Taste' }} />
-      <Tabs.Screen name="profile" options={{ title: t.profile }} />
+      <Tabs.Screen name="index" options={{ title: t('customer.navigation.home', 'Home') }} />
+      <Tabs.Screen name="explore" options={{ title: t('customer.navigation.explore', 'Explore') }} />
+      <Tabs.Screen name="taste" options={{ title: t('customer.navigation.taste', 'Taste') }} />
+      <Tabs.Screen name="profile" options={{ title: t('customer.navigation.profile', 'Profile') }} />
     </Tabs>
   );
 }

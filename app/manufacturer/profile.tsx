@@ -10,9 +10,11 @@ import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
 import { useAppStore } from '@/store/useAppStore';
 import { buildDemandForecastReport } from '@/services/demandForecastingEngine';
+import { useTranslation } from '@/lib/i18n';
 
 export default function ManufacturerProfileScreen() {
   const router = useRouter();
+  const { t } = useTranslation();
   const signOut = useAppStore((s) => s.signOut);
   const customerUser = useAppStore((s) => s.customerUser);
   const manufacturerProfile = useAppStore((s) => s.manufacturerProfile);
@@ -81,7 +83,7 @@ export default function ManufacturerProfileScreen() {
 
   return (
     <BurgundyCanvas>
-      <TopBar title="Manufacturer Profile" showBack avatarText={avatarText} />
+      <TopBar title={t('manufacturer.profile.title')} showBack avatarText={avatarText} />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <View style={styles.avatar}>
@@ -98,29 +100,29 @@ export default function ManufacturerProfileScreen() {
 
         <View style={styles.card}>
           <FrostedBackdrop />
-          <Text style={styles.cardTitle}>Plant & regulatory credentials</Text>
+          <Text style={styles.cardTitle}>{t('manufacturer.profile.credentials')}</Text>
           {[
-            ['Business Type', manufacturerProfile?.businessType || 'Sole Proprietorship'],
-            ['PAN Number', manufacturerProfile?.panNumber || 'AABCS1429B'],
-            ['GSTIN', manufacturerProfile?.gstin || '36AABCS1429B1Z5'],
-            ['FSSAI License', manufacturerProfile?.fssaiNumber || '13624012000481'],
+            [t('manufacturer.profile.businessType'), manufacturerProfile?.businessType || 'Sole Proprietorship'],
+            [t('manufacturer.profile.panNumber'), manufacturerProfile?.panNumber || 'AABCS1429B'],
+            [t('manufacturer.profile.gstin'), manufacturerProfile?.gstin || '36AABCS1429B1Z5'],
+            [t('manufacturer.profile.fssaiLicense'), manufacturerProfile?.fssaiNumber || '13624012000481'],
             [
-              'Facility address',
+              t('manufacturer.profile.facilityAddress'),
               manufacturerProfile?.manufacturingUnitAddress ||
                 'Plot 42, Jeedimetla Industrial Area, Hyderabad 500055',
             ],
             [
-              'Production capacity',
+              t('manufacturer.profile.productionCapacity'),
               manufacturerProfile?.productionCapacity || '850 kg / shift',
             ],
             [
-              'Pickle specialties',
+              t('manufacturer.profile.pickleSpecialties'),
               manufacturerProfile?.pickleTypes?.length
                 ? manufacturerProfile.pickleTypes.join(', ')
                 : 'Mango, Lemon, Gongura, Chilli Pickles',
             ],
             [
-              'Active SKUs',
+              t('manufacturer.profile.activeSkus'),
               manufacturerProducts.length > 0
                 ? `${manufacturerProducts.length} registered pickle SKU(s)`
                 : '12 traditional regional pickles',
@@ -135,7 +137,7 @@ export default function ManufacturerProfileScreen() {
 
         <View style={styles.card}>
           <FrostedBackdrop />
-          <Text style={styles.cardTitle}>Quality & hygiene standards</Text>
+          <Text style={styles.cardTitle}>{t('manufacturer.profile.qualityStandards')}</Text>
           {(manufacturerProfile?.hygieneCertifications
             ? manufacturerProfile.hygieneCertifications.split(',').map((s) => s.trim()).filter(Boolean)
             : [
@@ -156,14 +158,18 @@ export default function ManufacturerProfileScreen() {
           <FrostedBackdrop />
           <View style={styles.forecastHead}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.forecastKicker}>DEMAND FORECASTING & MRP</Text>
+              <Text style={styles.forecastKicker}>
+                {t('manufacturer.profile.demandForecastingKicker')}
+              </Text>
               <Text style={styles.cardTitle}>
-                Two-Month Outlook ({forecastSummary.forecastMonth1Label} –{' '}
-                {forecastSummary.forecastMonth2Label})
+                {t('manufacturer.profile.twoMonthOutlook', {
+                  m1: forecastSummary.forecastMonth1Label,
+                  m2: forecastSummary.forecastMonth2Label,
+                })}
               </Text>
             </View>
             <StatusBadge
-              label={`${forecastSummary.deduplication.approvedNotebooksEvaluated} Approved`}
+              label={`${forecastSummary.deduplication.approvedNotebooksEvaluated} ${t('statuses.APPROVED')}`}
               tone={
                 forecastSummary.deduplication.approvedNotebooksEvaluated > 0
                   ? 'green'
@@ -174,22 +180,21 @@ export default function ManufacturerProfileScreen() {
 
           <View style={styles.forecastGrid}>
             <View style={styles.forecastTile}>
-              <Text style={styles.forecastLbl}>Combined History</Text>
+              <Text style={styles.forecastLbl}>{t('manufacturer.profile.combinedHistory')}</Text>
               <Text style={styles.forecastVal}>
                 {forecastSummary.totalHistoricalKg.toLocaleString('en-IN')} kg
               </Text>
               <Text style={styles.forecastSub}>
-                Notebook {forecastSummary.totalHistoricalNotebookKg} kg · Shop{' '}
-                {forecastSummary.totalHistoricalShopKg} kg
+                {forecastSummary.totalHistoricalNotebookKg} kg · {forecastSummary.totalHistoricalShopKg} kg
               </Text>
             </View>
             <View style={styles.forecastTile}>
-              <Text style={styles.forecastLbl}>2-Month Forecast</Text>
+              <Text style={styles.forecastLbl}>{t('manufacturer.profile.twoMonthForecast')}</Text>
               <Text style={[styles.forecastVal, { color: Burgundy.goldLight }]}>
                 {forecastSummary.totalTwoMonthForecastKg.toLocaleString('en-IN')} kg
               </Text>
               <Text style={styles.forecastSub}>
-                Net Batch Need: {forecastSummary.totalNetRecommendedProductionKg} kg
+                {forecastSummary.totalNetRecommendedProductionKg} kg
               </Text>
             </View>
           </View>
@@ -198,7 +203,9 @@ export default function ManufacturerProfileScreen() {
             <View style={styles.pendingWarn}>
               <Ionicons name="alert-circle-outline" size={15} color={Burgundy.goldLight} />
               <Text style={styles.pendingWarnText}>
-                {forecastSummary.deduplication.unapprovedNotebooksExcluded} unapproved OCR ledger(s) excluded until approved.
+                {t('manufacturer.forecast.pendingLedgersWarn', {
+                  count: forecastSummary.deduplication.unapprovedNotebooksExcluded,
+                })}
               </Text>
             </View>
           )}
@@ -212,9 +219,9 @@ export default function ManufacturerProfileScreen() {
                 </Text>
               </View>
               <View style={{ alignItems: 'flex-end' }}>
-                <Text style={styles.skuForecastKg}>{pf.twoMonthForecastKg} kg forecast</Text>
+                <Text style={styles.skuForecastKg}>{pf.twoMonthForecastKg} kg</Text>
                 <Text style={styles.skuForecastNet}>
-                  Produce: {pf.netRecommendedProductionKg} kg
+                  {pf.netRecommendedProductionKg} kg
                 </Text>
               </View>
             </View>
@@ -223,7 +230,7 @@ export default function ManufacturerProfileScreen() {
           <View style={styles.forecastBtnRow}>
             <View style={{ flex: 1 }}>
               <Button
-                title="Open Demand Forecasting"
+                title={t('manufacturer.profile.openDemandForecasting')}
                 variant="primary"
                 fullWidth
                 leftIcon={<Ionicons name="trending-up-outline" size={16} color={Burgundy.creamBtnText} />}
@@ -231,7 +238,7 @@ export default function ManufacturerProfileScreen() {
               />
             </View>
             <Button
-              title="Notebook OCR"
+              title={t('manufacturer.profile.notebookOcr')}
               variant="secondary"
               onPress={() => router.push('/manufacturer/notebook-digitization' as any)}
             />
@@ -239,7 +246,7 @@ export default function ManufacturerProfileScreen() {
         </View>
 
         <Button
-          title="Verification status & documents"
+          title={t('manufacturer.profile.verificationStatusBtn')}
           variant="secondary"
           fullWidth
           onPress={() => router.push('/manufacturer/onboarding-status')}
@@ -248,7 +255,7 @@ export default function ManufacturerProfileScreen() {
 
         {manufacturerProfile?.status === 'Approved' && (
           <Button
-            title="Manage pickle products"
+            title={t('manufacturer.profile.manageProductsBtn')}
             variant="secondary"
             fullWidth
             onPress={() => router.push('/manufacturer/products')}
@@ -257,7 +264,7 @@ export default function ManufacturerProfileScreen() {
         )}
 
         <Button
-          title="Sign out"
+          title={t('manufacturer.profile.signOut')}
           variant="secondary"
           fullWidth
           onPress={() => {

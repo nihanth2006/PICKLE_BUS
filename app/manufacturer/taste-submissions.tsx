@@ -23,6 +23,7 @@ import {
   ProductTasteAttributeValues,
   TasteAttributeSubmission,
 } from '@/types';
+import { translateStatus, useTranslation } from '@/lib/i18n';
 
 const SPICE_OPTIONS: ProductTasteAttributeValues['spiceLevel'][] = [
   'Mild',
@@ -34,6 +35,7 @@ const TANG_OPTIONS: ProductTasteAttributeValues['tanginess'][] = ['Mild', 'Balan
 const OIL_OPTIONS: ProductTasteAttributeValues['oilBase'][] = ['Sesame', 'Groundnut', 'Mustard'];
 
 export default function ManufacturerTasteSubmissionsScreen() {
+  const { t } = useTranslation();
   const router = useRouter();
   const customerUser = useAppStore((state) => state.customerUser);
   const manufacturerProfile = useAppStore((state) => state.manufacturerProfile);
@@ -135,14 +137,14 @@ export default function ManufacturerTasteSubmissionsScreen() {
   if (!isApproved) {
     return (
       <BurgundyCanvas>
-        <TopBar title="Taste submissions" showBack />
+        <TopBar title={t('manufacturer.screens.tasteSubmissions')} showBack />
         <View style={styles.center}>
           <Ionicons name="lock-closed-outline" size={32} color={Burgundy.redText} />
-          <Text style={styles.title}>Approved Manufacturer Access Required</Text>
+          <Text style={styles.title}>{t('onboardingStatus.title')}</Text>
           <Text style={styles.body}>
-            Taste characteristic proposals can be submitted only by approved manufacturers.
+            {t('manufacturer.more.tasteApprovalsSub')}
           </Text>
-          <Button title="Return" onPress={() => router.back()} />
+          <Button title={t('actions.goBack')} onPress={() => router.back()} />
         </View>
       </BurgundyCanvas>
     );
@@ -150,30 +152,29 @@ export default function ManufacturerTasteSubmissionsScreen() {
 
   return (
     <BurgundyCanvas>
-      <TopBar title="Taste submissions" showBack />
+      <TopBar title={t('manufacturer.screens.tasteSubmissions')} showBack />
       {loading ? (
         <View style={styles.center}>
           <ActivityIndicator size="large" color={Burgundy.gold} />
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-          <Text style={styles.title}>Submit actual taste characteristics</Text>
+          <Text style={styles.title}>{t('manufacturer.catalog.tasteSubHeroTitle')}</Text>
           <Text style={styles.body}>
-            Select a PicklePro catalog item and submit manufacturer-confirmed details. Changes
-            remain unpublished until an administrator approves them.
+            {t('manufacturer.more.tasteApprovalsSub')}
           </Text>
 
           {error && <Text style={styles.error}>{error}</Text>}
 
           <View style={styles.field}>
-            <Text style={styles.label}>Customer catalog product *</Text>
+            <Text style={styles.label}>{t('manufacturer.catalog.productNameField')}</Text>
             <TextInput
               value={search}
               onChangeText={(value) => {
                 setSearch(value);
                 setSelectedProductId('');
               }}
-              placeholder="Search pickle varieties"
+              placeholder={t('actions.search')}
               placeholderTextColor={Burgundy.creamMuted}
               style={styles.input}
             />
@@ -208,13 +209,13 @@ export default function ManufacturerTasteSubmissionsScreen() {
                   setSearch('');
                 }}
               >
-                <Text style={styles.changeText}>Change</Text>
+                <Text style={styles.changeText}>{t('actions.edit')}</Text>
               </Pressable>
             </View>
           )}
 
           <View style={styles.field}>
-            <Text style={styles.label}>Heat *</Text>
+            <Text style={styles.label}>{t('manufacturer.complaints.spice')} *</Text>
             <View style={styles.chipRow}>
               {SPICE_OPTIONS.map((option) => (
                 <ChoiceChip
@@ -227,7 +228,7 @@ export default function ManufacturerTasteSubmissionsScreen() {
             </View>
           </View>
           <View style={styles.field}>
-            <Text style={styles.label}>Tanginess *</Text>
+            <Text style={styles.label}>{t('manufacturer.complaints.sourness')} *</Text>
             <View style={styles.chipRow}>
               {TANG_OPTIONS.map((option) => (
                 <ChoiceChip
@@ -240,7 +241,7 @@ export default function ManufacturerTasteSubmissionsScreen() {
             </View>
           </View>
           <View style={styles.field}>
-            <Text style={styles.label}>Oil base *</Text>
+            <Text style={styles.label}>{t('manufacturer.complaints.oilLevel')} *</Text>
             <View style={styles.chipRow}>
               {OIL_OPTIONS.map((option) => (
                 <ChoiceChip
@@ -266,12 +267,12 @@ export default function ManufacturerTasteSubmissionsScreen() {
             <Text style={styles.label}>Garlic</Text>
             <View style={styles.chipRow}>
               <ChoiceChip
-                label="Contains garlic"
+                label={t('actions.yes')}
                 selected={containsGarlic}
                 onPress={() => setContainsGarlic(true)}
               />
               <ChoiceChip
-                label="No garlic"
+                label={t('actions.no')}
                 selected={!containsGarlic}
                 onPress={() => setContainsGarlic(false)}
               />
@@ -279,14 +280,14 @@ export default function ManufacturerTasteSubmissionsScreen() {
           </View>
 
           <Button
-            title={saving ? 'Submitting...' : 'Submit for approval'}
+            title={saving ? t('actions.loading') : t('manufacturer.catalog.tasteSubSubmitBtn')}
             fullWidth
             onPress={() => void handleSubmit()}
           />
 
-          <Text style={styles.sectionTitle}>Your submissions</Text>
+          <Text style={styles.sectionTitle}>{t('manufacturer.screens.tasteSubmissions')}</Text>
           {submissions.length === 0 ? (
-            <Text style={styles.emptyText}>No taste submissions yet.</Text>
+            <Text style={styles.emptyText}>{t('actions.none')}</Text>
           ) : (
             submissions.map((submission) => (
               <View key={submission.id} style={styles.submissionCard}>
@@ -294,7 +295,7 @@ export default function ManufacturerTasteSubmissionsScreen() {
                 <View style={styles.submissionHead}>
                   <Text style={styles.submissionName}>{submission.productName}</Text>
                   <StatusBadge
-                    label={submission.status.toUpperCase()}
+                    label={translateStatus(submission.status)}
                     tone={
                       submission.status === 'Approved'
                         ? 'green'

@@ -11,11 +11,13 @@ import { FilterChips } from '@/components/common/FilterChips';
 import { IMAGES } from '@/data/mock/pickleData';
 import { useAppStore } from '@/store/useAppStore';
 import { ingredientSchema } from '@/services';
+import { translateCategory, useTranslation } from '@/lib/i18n';
 
 const CATEGORIES = ['Fruit & vegetables', 'Spices', 'Oil', 'Salt & herbs'];
 const UNITS: ('kg' | 'quintal' | 'L')[] = ['kg', 'quintal', 'L'];
 
 export default function AddSupplierIngredientScreen() {
+  const { t } = useTranslation();
   const router = useRouter();
   const ingredients = useAppStore((s) => s.supplierIngredients);
   const addSupplierIngredient = useAppStore((s) => s.addSupplierIngredient);
@@ -48,13 +50,13 @@ export default function AddSupplierIngredientScreen() {
     setErrorMsg(null);
     if (step === 1) {
       if (name.trim().length < 2 || grade.trim().length < 2) {
-        setErrorMsg('Enter an ingredient name and variety/grade before continuing.');
+        setErrorMsg(t('supplier.ingredients.errStep1'));
         return;
       }
       setStep(2);
     } else if (step === 2) {
       if ((Number(availableKg) || 0) < 0 || (Number(pricePerKg) || 0) <= 0) {
-        setErrorMsg('Enter a valid stock quantity and unit rate above ₹0.');
+        setErrorMsg(t('supplier.ingredients.errStep2'));
         return;
       }
       setStep(3);
@@ -104,7 +106,7 @@ export default function AddSupplierIngredientScreen() {
         style={styles.root}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <TopBar title="Add Ingredient" showBack avatarText="GS" />
+        <TopBar title={t('supplier.screens.addIngredient')} showBack avatarText="GS" />
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           {/* Progress */}
           <View style={styles.stepRow}>
@@ -113,12 +115,15 @@ export default function AddSupplierIngredientScreen() {
             ))}
           </View>
           <Text style={styles.stepLabel}>
-            Step {step} of 3 ·{' '}
-            {step === 1
-              ? 'Ingredient & variety'
-              : step === 2
-              ? 'Quantity & pricing'
-              : 'Origin & lot traceability'}
+            {t('supplier.ingredients.stepLabel', {
+              step,
+              title:
+                step === 1
+                  ? t('supplier.ingredients.step1Title')
+                  : step === 2
+                  ? t('supplier.ingredients.step2Title')
+                  : t('supplier.ingredients.step3Title'),
+            })}
           </Text>
 
           {duplicateMatch && (
@@ -126,7 +131,10 @@ export default function AddSupplierIngredientScreen() {
               <FrostedBackdrop intensity={20} />
               <Ionicons name="warning-outline" size={18} color={Burgundy.goldLight} />
               <Text style={styles.warnText}>
-                Similar listing found: {duplicateMatch.name} ({duplicateMatch.lotId}). Verify you are not creating a duplicate lot.
+                {t('supplier.ingredients.duplicateWarn', {
+                  name: duplicateMatch.name,
+                  lot: duplicateMatch.lotId,
+                })}
               </Text>
             </View>
           )}
@@ -141,32 +149,37 @@ export default function AddSupplierIngredientScreen() {
           {step === 1 && (
             <View style={styles.card}>
               <FrostedBackdrop intensity={22} />
-              <Text style={styles.label}>Ingredient name *</Text>
+              <Text style={styles.label}>{t('supplier.ingredients.nameField')}</Text>
               <TextInput
                 value={name}
                 onChangeText={setName}
-                placeholder="e.g. Raw Mango, Mustard Seeds"
+                placeholder={t('supplier.ingredients.namePlaceholder')}
                 placeholderTextColor={Burgundy.creamMuted}
                 style={styles.input}
               />
 
-              <Text style={styles.label}>Category</Text>
-              <FilterChips options={CATEGORIES} selected={category} onSelect={setCategory} />
+              <Text style={styles.label}>{t('supplier.ingredients.categoryField')}</Text>
+              <FilterChips
+                options={CATEGORIES}
+                selected={category}
+                onSelect={setCategory}
+                getLabel={(opt) => translateCategory(opt)}
+              />
 
-              <Text style={styles.label}>Variety / Grade *</Text>
+              <Text style={styles.label}>{t('supplier.ingredients.gradeField')}</Text>
               <TextInput
                 value={grade}
                 onChangeText={setGrade}
-                placeholder="e.g. Totapuri · Grade A"
+                placeholder={t('supplier.ingredients.gradePlaceholder')}
                 placeholderTextColor={Burgundy.creamMuted}
                 style={styles.input}
               />
 
-              <Text style={styles.label}>Harvest & quality notes</Text>
+              <Text style={styles.label}>{t('supplier.ingredients.notesField')}</Text>
               <TextInput
                 value={description}
                 onChangeText={setDescription}
-                placeholder="Size, firmness, moisture or harvest details"
+                placeholder={t('supplier.ingredients.notesPlaceholder')}
                 placeholderTextColor={Burgundy.creamMuted}
                 multiline
                 style={[styles.input, { minHeight: 74, textAlignVertical: 'top', paddingTop: 10 }]}
@@ -177,7 +190,7 @@ export default function AddSupplierIngredientScreen() {
         {step === 2 && (
           <View style={styles.card}>
             <FrostedBackdrop intensity={22} />
-            <Text style={styles.label}>Measurement unit</Text>
+            <Text style={styles.label}>{t('supplier.ingredients.unitField')}</Text>
             <View style={styles.unitRow}>
               {UNITS.map((u) => (
                 <Pressable
@@ -190,7 +203,9 @@ export default function AddSupplierIngredientScreen() {
               ))}
             </View>
 
-            <Text style={styles.label}>Available quantity ({unit}) *</Text>
+            <Text style={styles.label}>
+              {t('supplier.ingredients.availQtyField', { unit })}
+            </Text>
             <TextInput
               value={availableKg}
               onChangeText={setAvailableKg}
@@ -200,7 +215,9 @@ export default function AddSupplierIngredientScreen() {
               style={styles.input}
             />
 
-            <Text style={styles.label}>Minimum order ({unit})</Text>
+            <Text style={styles.label}>
+              {t('supplier.ingredients.minOrderField', { unit })}
+            </Text>
             <TextInput
               value={minOrderKg}
               onChangeText={setMinOrderKg}
@@ -210,7 +227,9 @@ export default function AddSupplierIngredientScreen() {
               style={styles.input}
             />
 
-            <Text style={styles.label}>Base price per {unit} (₹) *</Text>
+            <Text style={styles.label}>
+              {t('supplier.ingredients.basePriceField', { unit })}
+            </Text>
             <TextInput
               value={pricePerKg}
               onChangeText={setPricePerKg}
@@ -225,16 +244,16 @@ export default function AddSupplierIngredientScreen() {
         {step === 3 && (
           <View style={styles.card}>
             <FrostedBackdrop intensity={22} />
-            <Text style={styles.label}>Farm cluster / origin *</Text>
+            <Text style={styles.label}>{t('supplier.ingredients.originField')}</Text>
             <TextInput
               value={origin}
               onChangeText={setOrigin}
-              placeholder="District, State"
+              placeholder={t('supplier.ingredients.specOrigin')}
               placeholderTextColor={Burgundy.creamMuted}
               style={styles.input}
             />
 
-            <Text style={styles.label}>Lot / Batch ID *</Text>
+            <Text style={styles.label}>{t('supplier.ingredients.lotField')}</Text>
             <TextInput
               value={lotId}
               onChangeText={setLotId}
@@ -243,7 +262,7 @@ export default function AddSupplierIngredientScreen() {
               style={styles.input}
             />
 
-            <Text style={styles.label}>Dispatch lead time</Text>
+            <Text style={styles.label}>{t('supplier.ingredients.leadTimeField')}</Text>
             <TextInput
               value={leadTime}
               onChangeText={setLeadTime}
@@ -257,14 +276,14 @@ export default function AddSupplierIngredientScreen() {
         <View style={styles.navRow}>
           {step > 1 && (
             <View style={{ flex: 1 }}>
-              <Button title="Back" variant="secondary" onPress={() => setStep(step - 1)} />
+              <Button title={t('actions.back')} variant="secondary" onPress={() => setStep(step - 1)} />
             </View>
           )}
           <View style={{ flex: 1 }}>
             {step < 3 ? (
-              <Button title="Continue" onPress={handleNext} />
+              <Button title={t('actions.continue')} onPress={handleNext} />
             ) : (
-              <Button title="Publish listing" onPress={handlePublish} />
+              <Button title={t('supplier.ingredients.publishListingBtn')} onPress={handlePublish} />
             )}
           </View>
         </View>

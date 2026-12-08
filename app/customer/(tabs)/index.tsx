@@ -26,6 +26,7 @@ import { ComboOfferTile } from '@/components/cards/ComboOfferTile';
 import { COMBO_OFFERS } from '@/data/mock/comboOffers';
 import { projectCustomerProductAvailability } from '@/services/productionBatchEngine';
 import { useAppStore } from '@/store/useAppStore';
+import { useTranslation, translateCategory } from '@/lib/i18n';
 import { TRANSLATIONS } from '@/constants/i18n';
 
 const CATEGORIES: {
@@ -49,6 +50,7 @@ export default function CustomerHomeScreen() {
   const language = useAppStore((s) => s.language);
   const rawProducts = useAppStore((s) => s.customerProducts);
   const finishedInventoryLots = useAppStore((s) => s.finishedInventoryLots);
+  const { t: tI18n } = useTranslation();
   const products = useMemo(
     () => projectCustomerProductAvailability(rawProducts, finishedInventoryLots),
     [rawProducts, finishedInventoryLots]
@@ -108,13 +110,15 @@ export default function CustomerHomeScreen() {
           <View style={styles.heroInner}>
             <View style={styles.heroKickerRow}>
               <Ionicons name="storefront-outline" size={12} color={Burgundy.cream} />
-              <Text style={styles.heroKicker}>Authentic • Homemade • Regional</Text>
+              <Text style={styles.heroKicker}>
+                {tI18n('customer.home.kicker', 'Authentic • Homemade • Regional')}
+              </Text>
             </View>
             <Text style={styles.heroTitle}>
-              Traditional{'\n'}Indian Pickles
+              {tI18n('customer.home.heroTitle', 'Traditional\nIndian Pickles')}
             </Text>
             <Text style={styles.heroSub}>
-              Discover 56+ authentic pickle varieties from across India.
+              {tI18n('customer.home.heroSubtitle', 'Discover 56+ authentic pickle varieties from across India.')}
             </Text>
             <Pressable
               onPress={() => router.push('/customer/(tabs)/explore')}
@@ -161,7 +165,7 @@ export default function CustomerHomeScreen() {
               )}
               <Ionicons name={cat.icon} size={22} color="#FFFFFF" />
               <Text style={styles.catLabel} numberOfLines={1}>
-                {cat.label}
+                {translateCategory(tI18n, cat.label)}
               </Text>
             </Pressable>
           ))}
@@ -198,13 +202,17 @@ export default function CustomerHomeScreen() {
           </View>
 
           <View style={styles.tasteCenter}>
-            <Text style={styles.tasteTitle}>Taste Matcher</Text>
+            <Text style={styles.tasteTitle}>
+              {tI18n('customer.home.tasteMatcher', 'Taste Matcher')}
+            </Text>
             <Text style={styles.tasteSub}>
-              Tell us your tastes & get perfect pickle recommendations!
+              {tI18n('customer.home.tasteMatcherSub', 'Tell us your tastes & get perfect pickle recommendations!')}
             </Text>
             <View style={styles.tasteFooter}>
               <View style={styles.tasteCtaPill}>
-                <Text style={styles.tasteCtaText}>Find My Pickles</Text>
+                <Text style={styles.tasteCtaText}>
+                  {tI18n('customer.home.findMyPickles', 'Find My Pickles')}
+                </Text>
                 <Ionicons name="arrow-forward" size={13} color={Burgundy.creamBtnText} />
               </View>
             </View>
@@ -217,8 +225,8 @@ export default function CustomerHomeScreen() {
 
         {/* Featured Pickles Section */}
         <SectionTitle
-          title="Featured Pickles"
-          actionLabel="View All"
+          title={tI18n('customer.home.featuredPickles', t.customerFavourites)}
+          actionLabel={tI18n('navigation.explore', t.explore)}
           onActionPress={() => router.push('/customer/(tabs)/explore')}
         />
         <ScrollView
@@ -233,8 +241,8 @@ export default function CustomerHomeScreen() {
 
         {/* Combo Offers */}
         <SectionTitle
-          title={t.comboOffers}
-          actionLabel="Explore"
+          title={tI18n('customer.home.comboOffers', t.comboOffers)}
+          actionLabel={tI18n('navigation.explore', t.explore)}
           onActionPress={() => router.push('/customer/(tabs)/explore')}
         />
         <ScrollView
@@ -265,8 +273,12 @@ export default function CustomerHomeScreen() {
             contentFit="cover"
           />
           <View style={styles.storyOverlay}>
-            <Text style={styles.storyBadge}>HERITAGE CRAFT</Text>
-            <Text style={styles.storyCaption}>The Story of Andhra Avakaya →</Text>
+            <Text style={styles.storyBadge}>
+              {tI18n('customer.home.heritageCraft', 'HERITAGE CRAFT')}
+            </Text>
+            <Text style={styles.storyCaption}>
+              {tI18n('customer.home.storyCaption', 'The Story of Andhra Avakaya →')}
+            </Text>
           </View>
         </Pressable>
       </ScrollView>
@@ -287,22 +299,24 @@ export default function CustomerHomeScreen() {
               onPress={(e) => e.stopPropagation()}
             >
               <FrostedBackdrop intensity={38} variant="elevated" highlightOpacity={0.24} />
-              <Text style={styles.modalTitle}>Delivery address</Text>
+              <Text style={styles.modalTitle}>
+                {tI18n('customer.home.deliveryAddress', 'Delivery address')}
+              </Text>
               <TextInput
                 value={addrDraft}
                 onChangeText={setAddrDraft}
-                placeholder="Enter full street address and PIN code"
+                placeholder={tI18n('customer.home.addressPlaceholder', 'Enter full street address and PIN code')}
                 placeholderTextColor={Burgundy.creamMuted}
                 multiline
                 style={styles.modalInput}
               />
               <Button
-                title="Save address"
+                title={tI18n('customer.home.saveAddress', 'Save address')}
                 fullWidth
                 onPress={() => {
                   const trimmed = addrDraft.trim();
                   if (trimmed.length < 6) {
-                    showToast('Please enter a valid delivery address');
+                    showToast(tI18n('customer.home.invalidAddress', 'Please enter a valid delivery address'));
                     return;
                   }
                   setAddress(trimmed);

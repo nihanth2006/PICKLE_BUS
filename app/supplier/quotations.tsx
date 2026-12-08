@@ -12,8 +12,10 @@ import { StatusBadge } from '@/components/common/StatusBadge';
 import { EmptyState } from '@/components/common/EmptyState';
 import { useAppStore } from '@/store/useAppStore';
 import { formatINR, formatWeight } from '@/utils/format';
+import { translateStatus, useTranslation } from '@/lib/i18n';
 
 export default function SupplierQuotationsScreen() {
+  const { t } = useTranslation();
   const router = useRouter();
   const quotations = useAppStore((s) => s.quotations);
   const [tab, setTab] = useState('NEW');
@@ -40,27 +42,32 @@ export default function SupplierQuotationsScreen() {
   return (
     <BurgundyCanvas>
       <View style={styles.root}>
-        <TopBar title="Quotation Requests" showBack avatarText="GS" />
+        <TopBar title={t('supplier.screens.quotations')} showBack avatarText="GS" />
         <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-          <Text style={styles.heading}>Manufacturer RFQs</Text>
+          <Text style={styles.heading}>{t('supplier.quotations.heading')}</Text>
 
         <TabBar
           activeKey={tab}
           onSelect={setTab}
           tabs={[
-            { key: 'NEW', label: 'New', badge: counts.NEW },
-            { key: 'DRAFT', label: 'Drafts', badge: counts.DRAFT },
-            { key: 'SUBMITTED', label: 'Submitted', badge: counts.SUBMITTED },
-            { key: 'ACCEPTED', label: 'Accepted', badge: counts.ACCEPTED },
+            { key: 'NEW', label: t('supplier.quotations.tabNew'), badge: counts.NEW },
+            { key: 'DRAFT', label: t('supplier.quotations.tabDrafts'), badge: counts.DRAFT },
+            { key: 'SUBMITTED', label: t('supplier.quotations.tabSubmitted'), badge: counts.SUBMITTED },
+            { key: 'ACCEPTED', label: t('supplier.quotations.tabAccepted'), badge: counts.ACCEPTED },
           ]}
         />
 
         <View style={styles.sortRow}>
-          <Text style={styles.sortLbl}>Sort by:</Text>
+          <Text style={styles.sortLbl}>{t('supplier.quotations.sortBy')}</Text>
           <FilterChips
             options={['Deadline', 'Highest qty']}
             selected={sortBy}
             onSelect={setSortBy}
+            getLabel={(opt) =>
+              opt === 'Deadline'
+                ? t('supplier.quotations.sortDeadline')
+                : t('supplier.quotations.sortHighestQty')
+            }
           />
         </View>
 
@@ -68,8 +75,8 @@ export default function SupplierQuotationsScreen() {
           {visible.length === 0 ? (
             <EmptyState
               icon="document-text-outline"
-              title="No quotations here"
-              description="RFQs matching this status will appear automatically."
+              title={t('supplier.quotations.emptyTitle')}
+              description={t('supplier.quotations.emptyDesc')}
             />
           ) : (
             visible.map((q) => {
@@ -90,7 +97,7 @@ export default function SupplierQuotationsScreen() {
                   <FrostedBackdrop intensity={22} />
                   <View style={styles.cardTop}>
                     <Text style={styles.quoteId}>{q.id}</Text>
-                    <StatusBadge label={q.status} tone={tone} />
+                    <StatusBadge label={translateStatus(q.status)} tone={tone} />
                   </View>
                   <Text style={styles.buyer}>{q.manufacturerName}</Text>
                   <Text style={styles.item}>
@@ -101,11 +108,16 @@ export default function SupplierQuotationsScreen() {
                       <Ionicons name="time-outline" size={13} color={Burgundy.redText} />
                       <Text style={styles.deadlineText}>{q.timeRemaining}</Text>
                     </View>
-                    <Text style={styles.deliverText}>Deliver by {q.deliveryBy}</Text>
+                    <Text style={styles.deliverText}>
+                      {t('supplier.quotations.deliverBy', { date: q.deliveryBy })}
+                    </Text>
                   </View>
                   {q.offeredPricePerKg ? (
                     <Text style={styles.offerPreview}>
-                      Your quote: {formatINR(q.offeredPricePerKg)}/kg + {formatINR(q.deliveryCharge ?? 0)} freight
+                      {t('supplier.quotations.yourQuoteLine', {
+                        price: formatINR(q.offeredPricePerKg),
+                        freight: formatINR(q.deliveryCharge ?? 0),
+                      })}
                     </Text>
                   ) : null}
                 </Pressable>

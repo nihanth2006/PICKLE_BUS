@@ -22,6 +22,7 @@ import { SectionTitle } from '@/components/common/SectionTitle';
 import { FilterChips } from '@/components/common/FilterChips';
 import { useAppStore } from '@/store/useAppStore';
 import { formatINR, formatWeight } from '@/utils/format';
+import { useTranslation } from '@/lib/i18n';
 
 interface CostItem {
   id: string;
@@ -56,6 +57,7 @@ const QUICK_MARGINS = [10, 20, 25, 30, 35, 40, 45, 50];
 
 export default function CostSimulatorScreen() {
   const router = useRouter();
+  const { t } = useTranslation();
   const showToast = useAppStore((s) => s.showToast);
   const manufacturerProducts = useAppStore((s) => s.manufacturerProducts);
   const createProductionBatch = useAppStore((s) => s.createProductionBatch);
@@ -261,21 +263,21 @@ export default function CostSimulatorScreen() {
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <TopBar title="Production Cost Simulator" showBack avatarText="SL" />
+        <TopBar title={t('manufacturer.screens.costSimulator')} showBack avatarText="SL" />
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           
           {/* HERO SUMMARY */}
           <View style={styles.heroCard}>
             <FrostedBackdrop variant="elevated" intensity={30} />
-            <Text style={styles.heroKicker}>LIVE BATCH UNIT ECONOMICS & PRICING</Text>
+            <Text style={styles.heroKicker}>{t('manufacturer.tools.costSimTitle')}</Text>
             <View style={styles.heroGrid}>
               <View style={styles.heroMetric}>
                 <Text style={styles.heroVal}>{formatINR(totalProductionCost)}</Text>
-                <Text style={styles.heroLbl}>Total production cost</Text>
+                <Text style={styles.heroLbl}>{t('manufacturer.tools.totalBatchCost')}</Text>
               </View>
               <View style={styles.heroMetric}>
                 <Text style={styles.heroVal}>{formatINR(costPerJar)}</Text>
-                <Text style={styles.heroLbl}>Cost per jar ({packageGrams}g)</Text>
+                <Text style={styles.heroLbl}>{t('manufacturer.tools.costPerJar')} ({packageGrams}g)</Text>
               </View>
             </View>
 
@@ -286,13 +288,13 @@ export default function CostSimulatorScreen() {
                 <Text style={[styles.heroVal, { color: Burgundy.goldLight }]}>
                   {formatINR(recommendedSellingPricePerJar)}
                 </Text>
-                <Text style={styles.heroLbl}>Suggested Price / Jar ({selectedMarginPct}% margin)</Text>
+                <Text style={styles.heroLbl}>{t('manufacturer.tools.sellingPrice')} ({selectedMarginPct}%)</Text>
               </View>
               <View style={styles.heroMetric}>
                 <Text style={[styles.heroVal, { color: Burgundy.goldLight }]}>
                   {formatINR(totalExpectedGrossProfit)}
                 </Text>
-                <Text style={styles.heroLbl}>Projected Gross Profit</Text>
+                <Text style={styles.heroLbl}>{t('manufacturer.tools.grossMargin')}</Text>
               </View>
             </View>
           </View>
@@ -300,12 +302,13 @@ export default function CostSimulatorScreen() {
         {/* MODULE 1: PRODUCT & BATCH INPUT */}
         <View style={styles.card}>
           <FrostedBackdrop />
-          <SectionTitle title="1. Product & Batch Parameters" />
+          <SectionTitle title={t('manufacturer.tools.selectRecipe')} />
           
-          <Text style={styles.label}>Select Pickle Product</Text>
+          <Text style={styles.label}>{t('manufacturer.createBatch.selectPickleProduct')}</Text>
           <FilterChips
             options={DEFAULT_PRODUCTS.map((p) => p.name)}
             selected={productName}
+            getLabel={(name) => name}
             onSelect={(name) => {
               const p = DEFAULT_PRODUCTS.find((item) => item.name === name);
               if (p) handleSelectProduct(p.id);
@@ -314,11 +317,11 @@ export default function CostSimulatorScreen() {
 
           <View style={styles.row2}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Recipe Version</Text>
+              <Text style={styles.label}>{t('manufacturer.createBatch.reviewSectionRecipe')}</Text>
               <TextInput value={recipeVersion} onChangeText={setRecipeVersion} style={styles.input} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Target Quantity (kg)</Text>
+              <Text style={styles.label}>{t('manufacturer.tools.targetKg')}</Text>
               <TextInput
                 value={targetQuantityKgStr}
                 onChangeText={setTargetQuantityKgStr}
@@ -328,7 +331,7 @@ export default function CostSimulatorScreen() {
             </View>
           </View>
 
-          <Text style={styles.label}>Jar / Package Size</Text>
+          <Text style={styles.label}>{t('manufacturer.tools.jarSize')}</Text>
           <View style={styles.unitRow}>
             {PACKAGE_SIZES.map((sz, idx) => {
               const active = !isCustomSize && packageSizeIndex === idx;
@@ -369,9 +372,9 @@ export default function CostSimulatorScreen() {
         <View style={styles.card}>
           <FrostedBackdrop />
           <View style={styles.cardHeaderRow}>
-            <SectionTitle title={`2. Raw Material Cost (${formatINR(totalRawCost)})`} />
+            <SectionTitle title={`${t('manufacturer.createBatch.reviewSectionLots', { count: ingredients.length })} (${formatINR(totalRawCost)})`} />
             <Button
-              title="Add Ingredient"
+              title={t('actions.add')}
               compact
               variant="secondary"
               onPress={() => setShowAddIngredientModal(true)}
@@ -402,9 +405,9 @@ export default function CostSimulatorScreen() {
         <View style={styles.card}>
           <FrostedBackdrop />
           <View style={styles.cardHeaderRow}>
-            <SectionTitle title={`3. Manufacturing Expenses (${formatINR(totalExpenseCost)})`} />
+            <SectionTitle title={`${t('manufacturer.tools.totalBatchCost')} (${formatINR(totalExpenseCost)})`} />
             <Button
-              title="Add Expense"
+              title={t('actions.add')}
               compact
               variant="secondary"
               onPress={() => setShowAddExpenseModal(true)}
@@ -425,9 +428,9 @@ export default function CostSimulatorScreen() {
         {/* MODULE 4 & 5: GROSS MARGIN SIMULATOR & SCENARIOS */}
         <View style={styles.card}>
           <FrostedBackdrop />
-          <SectionTitle title="4 & 5. Gross Margin & Pricing Simulator" />
+          <SectionTitle title={t('manufacturer.tools.grossMargin')} />
           
-          <Text style={styles.label}>Select Desired Gross Margin %</Text>
+          <Text style={styles.label}>{t('manufacturer.tools.grossMargin')} %</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
             {QUICK_MARGINS.map((m) => {
               const active = selectedMarginPct === m;
@@ -448,25 +451,25 @@ export default function CostSimulatorScreen() {
 
           <View style={styles.summaryBox}>
             <View style={styles.summaryLine}>
-              <Text style={styles.sumLbl}>Total Production Cost</Text>
+              <Text style={styles.sumLbl}>{t('manufacturer.tools.totalBatchCost')}</Text>
               <Text style={styles.sumVal}>{formatINR(totalProductionCost)}</Text>
             </View>
             <View style={styles.summaryLine}>
-              <Text style={styles.sumLbl}>Cost Per Kg</Text>
+              <Text style={styles.sumLbl}>{t('manufacturer.tools.costPerJar')} (kg)</Text>
               <Text style={styles.sumVal}>{formatINR(costPerKg)} / kg</Text>
             </View>
             <View style={styles.summaryLine}>
-              <Text style={styles.sumLbl}>Cost Per Jar ({packageGrams}g)</Text>
-              <Text style={styles.sumVal}>{formatINR(costPerJar)} / jar</Text>
+              <Text style={styles.sumLbl}>{t('manufacturer.tools.costPerJar')} ({packageGrams}g)</Text>
+              <Text style={styles.sumVal}>{formatINR(costPerJar)}</Text>
             </View>
             <View style={styles.summaryLine}>
-              <Text style={styles.sumLbl}>Recommended Selling Price</Text>
+              <Text style={styles.sumLbl}>{t('manufacturer.tools.sellingPrice')}</Text>
               <Text style={[styles.sumVal, { color: Burgundy.goldLight }]}>
-                {formatINR(recommendedSellingPricePerJar)} / jar
+                {formatINR(recommendedSellingPricePerJar)}
               </Text>
             </View>
             <View style={styles.summaryLine}>
-              <Text style={styles.sumLbl}>Projected Gross Profit</Text>
+              <Text style={styles.sumLbl}>{t('manufacturer.tools.grossMargin')}</Text>
               <Text style={styles.sumVal}>{formatINR(totalExpectedGrossProfit)}</Text>
             </View>
           </View>
@@ -497,13 +500,13 @@ export default function CostSimulatorScreen() {
         <View style={styles.actionCard}>
           <FrostedBackdrop variant="elevated" intensity={26} />
           <View style={{ gap: 4 }}>
-            <Text style={styles.actTitle}>Ready to approve & generate batch?</Text>
+            <Text style={styles.actTitle}>{t('manufacturer.createBatch.confirmStartBtn')}</Text>
             <Text style={styles.actSub}>
-              Current Catalog Price: {formatINR(currentProductPrice)} → New Price: {formatINR(recommendedSellingPricePerJar)} ({priceChangePct >= 0 ? '+' : ''}{priceChangePct.toFixed(1)}%)
+              {formatINR(currentProductPrice)} → {formatINR(recommendedSellingPricePerJar)} ({priceChangePct >= 0 ? '+' : ''}{priceChangePct.toFixed(1)}%)
             </Text>
           </View>
           <Button
-            title="Review & Approve Price Update"
+            title={t('manufacturer.createBatch.reviewSectionRecipe')}
             variant="turmeric"
             fullWidth
             onPress={() => setShowApprovalModal(true)}
@@ -562,7 +565,7 @@ export default function CostSimulatorScreen() {
               style={styles.input}
             />
 
-            <Button title="Add to Recipe Cost" fullWidth onPress={handleAddIngredient} style={{ marginTop: 10 }} />
+            <Button title={t('actions.add')} fullWidth onPress={handleAddIngredient} style={{ marginTop: 10 }} />
           </Pressable>
         </Pressable>
       </Modal>
@@ -572,18 +575,18 @@ export default function CostSimulatorScreen() {
         <Pressable style={styles.backdrop} onPress={() => setShowAddExpenseModal(false)}>
           <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
             <FrostedBackdrop variant="elevated" intensity={38} />
-            <Text style={styles.modalTitle}>Add Manufacturing Expense</Text>
+            <Text style={styles.modalTitle}>{t('actions.add')}</Text>
             
-            <Text style={styles.label}>Expense Description</Text>
+            <Text style={styles.label}>{t('manufacturer.notebookOcr.product')}</Text>
             <TextInput
               value={newExpName}
               onChangeText={setNewExpName}
-              placeholder="e.g. Custom Packaging Surcharge"
+              placeholder="..."
               placeholderTextColor={Burgundy.creamMuted}
               style={styles.input}
             />
 
-            <Text style={styles.label}>Total Amount (₹)</Text>
+            <Text style={styles.label}>{t('manufacturer.notebookOcr.totalAmount')}</Text>
             <TextInput
               value={newExpAmount}
               onChangeText={setNewExpAmount}
@@ -593,7 +596,7 @@ export default function CostSimulatorScreen() {
               style={styles.input}
             />
 
-            <Button title="Add Expense Item" fullWidth onPress={handleAddExpense} style={{ marginTop: 10 }} />
+            <Button title={t('actions.add')} fullWidth onPress={handleAddExpense} style={{ marginTop: 10 }} />
           </Pressable>
         </Pressable>
       </Modal>
@@ -603,46 +606,44 @@ export default function CostSimulatorScreen() {
         <Pressable style={styles.backdrop} onPress={() => setShowApprovalModal(false)}>
           <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
             <FrostedBackdrop variant="elevated" intensity={38} />
-            <Text style={styles.modalTitle}>Approve Price & Generate Batch</Text>
-            <Text style={styles.modalSub}>
-              Confirming this cost simulation will generate a new production batch record and update the selling price in the manufacturer and customer catalogs.
-            </Text>
+            <Text style={styles.modalTitle}>{t('manufacturer.createBatch.confirmStartBtn')}</Text>
+            <Text style={styles.modalSub}>{t('manufacturer.tools.costSimSub')}</Text>
 
             <View style={styles.approvalInfoBox}>
               <View style={styles.approvalLine}>
-                <Text style={styles.appLbl}>Product:</Text>
+                <Text style={styles.appLbl}>{t('manufacturer.notebookOcr.product')}:</Text>
                 <Text style={styles.appVal}>{productName}</Text>
               </View>
               <View style={styles.approvalLine}>
-                <Text style={styles.appLbl}>Target Batch Yield:</Text>
-                <Text style={styles.appVal}>{targetKg} kg ({finishedJars} jars of {packageGrams}g)</Text>
+                <Text style={styles.appLbl}>{t('manufacturer.tools.targetKg')}:</Text>
+                <Text style={styles.appVal}>{targetKg} kg ({finishedJars})</Text>
               </View>
               <View style={styles.approvalLine}>
-                <Text style={styles.appLbl}>Total Cost:</Text>
-                <Text style={styles.appVal}>{formatINR(totalProductionCost)} ({formatINR(costPerJar)}/jar)</Text>
+                <Text style={styles.appLbl}>{t('manufacturer.tools.totalBatchCost')}:</Text>
+                <Text style={styles.appVal}>{formatINR(totalProductionCost)} ({formatINR(costPerJar)})</Text>
               </View>
               <View style={styles.approvalLine}>
-                <Text style={styles.appLbl}>Gross Margin:</Text>
+                <Text style={styles.appLbl}>{t('manufacturer.tools.grossMargin')}:</Text>
                 <Text style={styles.appVal}>{selectedMarginPct}%</Text>
               </View>
               <View style={styles.approvalLine}>
-                <Text style={styles.appLbl}>Approved Selling Price:</Text>
-                <Text style={[styles.appVal, { color: Burgundy.goldLight, fontFamily: Fonts.sansBold }]}>{formatINR(recommendedSellingPricePerJar)} / jar</Text>
+                <Text style={styles.appLbl}>{t('manufacturer.tools.sellingPrice')}:</Text>
+                <Text style={[styles.appVal, { color: Burgundy.goldLight, fontFamily: Fonts.sansBold }]}>{formatINR(recommendedSellingPricePerJar)}</Text>
               </View>
             </View>
 
-            <Text style={styles.label}>Approval Notes & Sign-off</Text>
+            <Text style={styles.label}>{t('manufacturer.createBatch.notesLabel')}</Text>
             <TextInput
               value={approvalNotes}
               onChangeText={setApprovalNotes}
-              placeholder="e.g. Approved by plant manager following cost audit."
+              placeholder="..."
               placeholderTextColor={Burgundy.creamMuted}
               multiline
               style={[styles.input, { height: 72, textAlignVertical: 'top', paddingTop: 10 }]}
             />
 
             <Button
-              title={submittingBatch ? 'Generating Batch & Updating Catalog...' : 'Confirm & Generate Batch'}
+              title={submittingBatch ? t('manufacturer.createBatch.creatingBtn') : t('manufacturer.createBatch.confirmStartBtn')}
               loading={submittingBatch}
               disabled={submittingBatch}
               fullWidth

@@ -9,6 +9,7 @@ import { CustomerProduct } from '@/types';
 import { useAppStore } from '@/store/useAppStore';
 import { formatINR } from '@/utils/format';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
+import { translateProductName, translateWeight } from '@/lib/i18n';
 
 interface ProductTileProps {
   product: CustomerProduct;
@@ -17,6 +18,7 @@ interface ProductTileProps {
 
 export function ProductTile({ product, width }: ProductTileProps) {
   const router = useRouter();
+  const language = useAppStore((s) => s.language);
   const wishlistIds = useAppStore((s) => s.wishlistIds);
   const toggleWishlist = useAppStore((s) => s.toggleWishlist);
   const addToCart = useAppStore((s) => s.addToCart);
@@ -25,6 +27,12 @@ export function ProductTile({ product, width }: ProductTileProps) {
   const imageSource = getProductImageSource(product.image);
   const isOutOfStock =
     product.activeBatchStockJars !== undefined && product.activeBatchStockJars <= 0;
+
+  const stockText = isOutOfStock
+    ? language === 'te'
+      ? 'స్టాక్ అయిపోయింది'
+      : 'OUT OF STOCK'
+    : `${product.activeBatchStockJars} ${language === 'te' ? 'జార్లు' : 'JARS'}`;
 
   return (
     <Pressable
@@ -46,9 +54,7 @@ export function ProductTile({ product, width }: ProductTileProps) {
         />
         {(isOutOfStock || product.activeBatchStockJars !== undefined) && (
           <View style={styles.stockTag}>
-            <Text style={styles.stockTagText}>
-              {isOutOfStock ? 'OUT OF STOCK' : `${product.activeBatchStockJars} JARS`}
-            </Text>
+            <Text style={styles.stockTagText}>{stockText}</Text>
           </View>
         )}
         <Pressable
@@ -69,12 +75,12 @@ export function ProductTile({ product, width }: ProductTileProps) {
 
       <View style={styles.body}>
         <Text style={styles.name} numberOfLines={1}>
-          {product.name}
+          {translateProductName(product.name, language)}
         </Text>
         <View style={styles.ratingRow}>
           <Ionicons name="star" size={11} color={Burgundy.gold} />
           <Text style={styles.ratingText}>
-            {product.rating.toFixed(1)} · {product.weightLabel}
+            {product.rating.toFixed(1)} · {translateWeight(product.weightLabel, language)}
           </Text>
         </View>
         <View style={styles.footer}>

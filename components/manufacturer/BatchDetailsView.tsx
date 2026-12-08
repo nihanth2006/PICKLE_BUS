@@ -30,6 +30,7 @@ import {
   QualityCheckApprovalStatus,
   QualityCheckResultStatus,
 } from '@/types';
+import { translateStatus, useTranslation } from '@/lib/i18n';
 
 type DetailTab = 'overview' | 'stages' | 'curing' | 'quality' | 'dates';
 
@@ -39,6 +40,7 @@ const SAMPLE_PLANT_PHOTOS = [
 ];
 
 export function BatchDetailsView({ batchId }: { batchId?: string }) {
+  const { t } = useTranslation();
   const router = useRouter();
   const batches = useAppStore((s) => s.batches);
   const pickleRecipes = useAppStore((s) => s.pickleRecipes);
@@ -138,12 +140,12 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
   if (!batch) {
     return (
       <BurgundyCanvas style={styles.root}>
-        <TopBar title="Batch Details" showBack avatarText="SL" />
+        <TopBar title={t('manufacturer.production.batchDetailTitle')} showBack avatarText="SL" />
         <EmptyState
           icon="flask-outline"
-          title="Batch not found"
-          description="Unable to locate this production batch record."
-          actionLabel="Back to production"
+          title={t('manufacturer.production.emptyTitle')}
+          description={t('manufacturer.production.emptyDesc')}
+          actionLabel={t('actions.goBack')}
           onAction={() => router.back()}
         />
       </BurgundyCanvas>
@@ -338,33 +340,33 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
           <View style={styles.heroTop}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               <Text style={styles.batchId}>{batch.id}</Text>
-              {batch.isDraft && <StatusBadge label="DRAFT" tone="amber" />}
+              {batch.isDraft && <StatusBadge label={translateStatus('DRAFT')} tone="amber" />}
               {batch.batchType && <StatusBadge label={batch.batchType} tone="grey" />}
             </View>
-            <StatusBadge label={batch.status} tone={tone} />
+            <StatusBadge label={translateStatus(batch.status)} tone={tone} />
           </View>
           <Text style={styles.title}>{batch.productName}</Text>
           <Text style={styles.meta}>
-            {batch.recipeVersion} · Lead {batch.operator} · {batch.startedAt}
+            {batch.recipeVersion} · {t('manufacturer.dashboard.leadPrefix')} {batch.operator} · {batch.startedAt}
           </Text>
           {batch.productionLocation && (
             <Text style={styles.meta}>
-              {batch.productionLocation} · Timezone {timezone}
+              {batch.productionLocation} · {timezone}
             </Text>
           )}
           {(derivedDates.manufacturingDate || derivedDates.expiryDate) && (
             <Text style={styles.metaHighlight}>
-              Mfg Date: {derivedDates.manufacturingDate ? formatDisplayDate(derivedDates.manufacturingDate) : 'Pending'} · Expiry:{' '}
-              {derivedDates.expiryDate ? formatDisplayDate(derivedDates.expiryDate) : 'Pending'}
+              {derivedDates.manufacturingDate ? formatDisplayDate(derivedDates.manufacturingDate) : translateStatus('PENDING')} ·{' '}
+              {derivedDates.expiryDate ? formatDisplayDate(derivedDates.expiryDate) : translateStatus('PENDING')}
               {recipe?.shelfLifeLabel ? ` (${recipe.shelfLifeLabel})` : ''}
             </Text>
           )}
 
           <View style={styles.progBlock}>
             <View style={styles.progHead}>
-              <Text style={styles.progLbl}>Actual vs Target Yield · Packaged {totalPackagedKg} kg</Text>
+              <Text style={styles.progLbl}>{t('manufacturer.batchDetails.yieldProgress')} · {totalPackagedKg} {t('units.kg')}</Text>
               <Text style={styles.progVal}>
-                {batch.actualKg} / {batch.targetKg} kg ({pct}%)
+                {batch.actualKg} / {batch.targetKg} {t('units.kg')} ({pct}%)
               </Text>
             </View>
             <View style={styles.track}>
@@ -378,7 +380,7 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
               style={styles.heroBtn}
             >
               <Ionicons name="calculator-outline" size={14} color={Burgundy.goldLight} />
-              <Text style={styles.heroBtnText}>Reconciliation</Text>
+              <Text style={styles.heroBtnText}>{t('manufacturer.batchDetails.reconciliationBtn')}</Text>
             </Pressable>
             <Pressable
               onPress={() => router.push(`/manufacturer/production/batches/${batch.id}/release` as never)}
@@ -386,7 +388,12 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
             >
               <Ionicons name="shield-checkmark-outline" size={14} color={Burgundy.creamBtnText} />
               <Text style={styles.heroBtnPrimaryText}>
-                {batch.releasedAt ? 'Release & Shop Control' : `Release Gate (${readiness.checksPassed}/${readiness.checksTotal})`}
+                {batch.releasedAt
+                  ? t('manufacturer.batchDetails.releaseFooterRelease')
+                  : t('manufacturer.batchDetails.releaseReadiness', {
+                      passed: readiness.checksPassed,
+                      total: readiness.checksTotal,
+                    })}
               </Text>
             </Pressable>
           </View>
@@ -397,13 +404,13 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
           <FrostedBackdrop />
           <View style={styles.rowBetween}>
             <View>
-              <Text style={styles.staffTitle}>Active Plant Operator / QA Sign-in</Text>
+              <Text style={styles.staffTitle}>{t('manufacturer.batchDetails.switchOperator')}</Text>
               <Text style={styles.staffSub}>
-                {activeStaff ? `${activeStaff.fullName} · ${activeStaff.role} (${activeStaff.employeeCode})` : 'Select plant staff'}
+                {activeStaff ? `${activeStaff.fullName} · ${activeStaff.role} (${activeStaff.employeeCode})` : t('manufacturer.batchDetails.switchOperator')}
               </Text>
             </View>
             <StatusBadge
-              label={qaAuth.authorized ? 'QA / Release Authorised' : 'Operator Only'}
+              label={translateStatus(qaAuth.authorized ? 'AUTHORISED' : 'RESTRICTED')}
               tone={qaAuth.authorized ? 'green' : 'amber'}
             />
           </View>
@@ -439,20 +446,20 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
         >
           {(
             [
-              { key: 'overview', label: 'Overview & Lots' },
-              { key: 'stages', label: `Stages (${batch.stages?.length ?? 0})` },
-              { key: 'curing', label: 'Curing' },
-              { key: 'quality', label: 'Quality & Pkg' },
-              { key: 'dates', label: 'Dates & Audit' },
+              { key: 'overview', label: t('manufacturer.batchDetails.tabOverview') },
+              { key: 'stages', label: `${t('manufacturer.batchDetails.tabStages')} (${batch.stages?.length ?? 0})` },
+              { key: 'curing', label: t('manufacturer.batchDetails.tabCuring') },
+              { key: 'quality', label: t('manufacturer.batchDetails.tabQualityPkg') },
+              { key: 'dates', label: `${t('manufacturer.batchDetails.tabDates')} & ${t('manufacturer.batchDetails.tabAudit')}` },
             ] as const
-          ).map((t) => (
+          ).map((item) => (
             <Pressable
-              key={t.key}
-              onPress={() => setTab(t.key)}
-              style={[styles.tabPill, tab === t.key && styles.tabPillActive]}
+              key={item.key}
+              onPress={() => setTab(item.key)}
+              style={[styles.tabPill, tab === item.key && styles.tabPillActive]}
             >
-              <Text style={[styles.tabPillText, tab === t.key && styles.tabPillTextActive]}>
-                {t.label}
+              <Text style={[styles.tabPillText, tab === item.key && styles.tabPillTextActive]}>
+                {item.label}
               </Text>
             </Pressable>
           ))}
@@ -462,11 +469,11 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
           <>
             {batch.team && (
               <>
-                <Text style={styles.sectionTitle}>Assigned Production Team</Text>
+                <Text style={styles.sectionTitle}>{t('manufacturer.batchDetails.overviewCardTitle')}</Text>
                 <View style={styles.card}>
                   <FrostedBackdrop />
                   <Text style={styles.kvLine}>
-                    Supervisor: <Text style={styles.kvStrong}>{batch.team.supervisor}</Text>
+                    {t('manufacturer.createBatch.supervisorLabel')}: <Text style={styles.kvStrong}>{batch.team.supervisor}</Text>
                   </Text>
                   <Text style={styles.kvLine}>
                     Lead Operator: <Text style={styles.kvStrong}>{batch.team.leadOperator}</Text>
@@ -492,7 +499,10 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
             )}
 
             <Text style={styles.sectionTitle}>
-              Release Readiness ({readiness.checksPassed}/{readiness.checksTotal})
+              {t('manufacturer.batchDetails.releaseReadiness', {
+                passed: readiness.checksPassed,
+                total: readiness.checksTotal,
+              })}
             </Text>
             <View style={styles.card}>
               <FrostedBackdrop />
@@ -500,8 +510,8 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                 <View style={styles.valRow}>
                   <Ionicons name="checkmark-circle" size={20} color={Burgundy.mintText} />
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.valTitle}>All 7 release gates satisfied</Text>
-                    <Text style={styles.valDetail}>Ready for final QA release and Customer Shop sync.</Text>
+                    <Text style={styles.valTitle}>{t('manufacturer.batchDetails.releaseFooterRelease')}</Text>
+                    <Text style={styles.valDetail}>{t('manufacturer.batchDetails.approveReleaseBtn')}</Text>
                   </View>
                 </View>
               ) : (
@@ -518,7 +528,7 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                       <Text style={styles.valTitle}>{blk.title}</Text>
                       <Text style={styles.valDetail}>{blk.detail}</Text>
                     </View>
-                    <StatusBadge label="BLOCKER" tone="red" />
+                    <StatusBadge label={translateStatus('BLOCKER')} tone="red" />
                   </View>
                 ))
               )}
@@ -552,13 +562,13 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                       <Text style={styles.valTitle}>{val.title}</Text>
                       <Text style={styles.valDetail}>{val.detail}</Text>
                     </View>
-                    <StatusBadge label={val.status} tone={vTone} />
+                    <StatusBadge label={translateStatus(val.status)} tone={vTone} />
                   </View>
                 );
               })}
             </View>
 
-            <Text style={styles.sectionTitle}>Material Allocations, Consumption & Returns</Text>
+            <Text style={styles.sectionTitle}>{t('manufacturer.batchDetails.tabRawLots')}</Text>
             <View style={styles.card}>
               <FrostedBackdrop />
               {batch.allocations && batch.allocations.length > 0 ? (
@@ -576,7 +586,7 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                       <View style={styles.rowBetween}>
                         <Text style={styles.lotName}>{alloc.ingredientName}</Text>
                         <StatusBadge
-                          label={alloc.allocationStatus}
+                          label={translateStatus(alloc.allocationStatus)}
                           tone={
                             alloc.allocationStatus === 'Exact' || alloc.allocationStatus === 'Consumed'
                               ? 'green'
@@ -585,14 +595,12 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                         />
                       </View>
                       <Text style={styles.lotId}>
-                        Required {formatQtyWithUnit(alloc.requiredQty, alloc.unit)} · Planned{' '}
-                        {formatQtyWithUnit(alloc.plannedQty, alloc.unit)} · Allocated{' '}
-                        {formatQtyWithUnit(alloc.allocatedQty, alloc.unit)}
+                        {formatQtyWithUnit(alloc.requiredQty, alloc.unit)} · {formatQtyWithUnit(alloc.plannedQty, alloc.unit)} · {formatQtyWithUnit(alloc.allocatedQty, alloc.unit)}
                         {alloc.actualConsumedQty != null
-                          ? ` · Actual ${formatQtyWithUnit(alloc.actualConsumedQty, alloc.unit)}`
+                          ? ` · ${formatQtyWithUnit(alloc.actualConsumedQty, alloc.unit)}`
                           : ''}
                         {alloc.returnedQty && alloc.returnedQty > 0
-                          ? ` · Returned ${formatQtyWithUnit(alloc.returnedQty, alloc.unit)}`
+                          ? ` · ${formatQtyWithUnit(alloc.returnedQty, alloc.unit)}`
                           : ''}
                       </Text>
                       {alloc.selectedLots.map((l) => {
@@ -602,15 +610,14 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                           : l.availableSnapshot;
                         return (
                           <Text key={l.lotRecordId} style={styles.subMeta}>
-                            Lot {l.lotId} ({l.supplierName}) · Recv {l.receivedDate} · Insp{' '}
-                            {l.inspectionDate} · Unreserved store: {liveNet} {l.unit}
-                            {l.expiryDate ? ` · Exp ${l.expiryDate}` : ''}
+                            {l.lotId} ({l.supplierName}) · {l.receivedDate} · {liveNet} {l.unit}
+                            {l.expiryDate ? ` · ${l.expiryDate}` : ''}
                           </Text>
                         );
                       })}
                       {alloc.deviationReason ? (
                         <Text style={styles.devText}>
-                          Deviation: {alloc.deviationReason} ({alloc.deviationApprovedBy || 'Approved'})
+                          {alloc.deviationReason} ({alloc.deviationApprovedBy || translateStatus('APPROVED')})
                         </Text>
                       ) : null}
 
@@ -628,7 +635,7 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                             style={styles.smallInput}
                           />
                           <Button
-                            title={`Log actual (${alloc.unit})`}
+                            title={`${t('manufacturer.batchDetails.logActualConsumption')} (${alloc.unit})`}
                             compact
                             variant="secondary"
                             onPress={() => {
@@ -644,7 +651,7 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                           />
                           {firstLot && (
                             <Button
-                              title="Return unused"
+                              title={t('manufacturer.batchDetails.returnUnusedBtn')}
                               compact
                               variant="secondary"
                               onPress={() => {
@@ -661,7 +668,7 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                       {isReturnOpen && firstLot && (
                         <View style={styles.inlineEditor}>
                           <Text style={styles.editorHeading}>
-                            Return unused material to {firstLot.lotId}
+                            {t('manufacturer.batchDetails.returnUnusedBtn')} · {firstLot.lotId}
                           </Text>
                           {returnError && <Text style={styles.errInline}>{returnError}</Text>}
                           <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -669,24 +676,24 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                               value={returnQtyStr}
                               onChangeText={setReturnQtyStr}
                               keyboardType="numeric"
-                              placeholder={`Qty (${alloc.unit})`}
+                              placeholder={`(${alloc.unit})`}
                               style={[styles.singleInput, { width: 88 }]}
                             />
                             <TextInput
                               value={returnReason}
                               onChangeText={setReturnReason}
-                              placeholder="Traceability return reason..."
+                              placeholder={t('manufacturer.batchDetails.returnReasonPlaceholder')}
                               style={[styles.singleInput, { flex: 1 }]}
                             />
                           </View>
                           <View style={{ flexDirection: 'row', gap: 8 }}>
                             <Button
-                              title="Confirm Return"
+                              title={t('actions.confirm')}
                               compact
                               onPress={() => handleReturnMaterial(alloc.id, firstLot.lotRecordId)}
                             />
                             <Button
-                              title="Cancel"
+                              title={t('actions.cancel')}
                               compact
                               variant="secondary"
                               onPress={() => setOpenReturnAllocId(null)}
@@ -768,7 +775,7 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                           {st.stageNumber}. {st.title}
                         </Text>
                         <StatusBadge
-                          label={st.status}
+                          label={translateStatus(st.status)}
                           tone={
                             st.status === 'Verified' || st.status === 'Completed'
                               ? 'green'
@@ -779,39 +786,37 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                         />
                       </View>
                       <Text style={styles.lotId}>
-                        Operator: {st.assignedOperator}
-                        {st.equipmentUsed ? ` · Equipment: ${st.equipmentUsed}` : ''}
+                        {st.assignedOperator}
+                        {st.equipmentUsed ? ` · ${st.equipmentUsed}` : ''}
                       </Text>
                       <Text style={styles.subMeta}>
-                        Planned: {formatDisplayDate(st.plannedStartAt, timezone)} →{' '}
+                        {formatDisplayDate(st.plannedStartAt, timezone)} →{' '}
                         {formatDisplayDate(st.expectedCompletionAt, timezone)}
                       </Text>
                       {(st.actualStartAt || st.actualCompletionAt) && (
                         <Text style={styles.actualMeta}>
-                          Actual:{' '}
                           {st.actualStartAt ? formatDisplayDate(st.actualStartAt, timezone) : '—'} →{' '}
                           {st.actualCompletionAt
                             ? formatDisplayDate(st.actualCompletionAt, timezone)
-                            : 'In progress'}
+                            : translateStatus('IN PROGRESS')}
                         </Text>
                       )}
                       {(st.actualQuantityKg != null || st.rejectedQuantityKg != null || st.wastageQuantityKg != null) && (
                         <Text style={styles.subMeta}>
-                          Processed: {st.actualQuantityKg ?? 0} kg · Rejected: {st.rejectedQuantityKg ?? 0} kg · Wastage:{' '}
-                          {st.wastageQuantityKg ?? 0} kg
+                          {st.actualQuantityKg ?? 0} {t('units.kg')} · {st.rejectedQuantityKg ?? 0} {t('units.kg')} · {st.wastageQuantityKg ?? 0} {t('units.kg')}
                         </Text>
                       )}
                       {st.observations ? (
-                        <Text style={styles.kvLine}>Notes: {st.observations}</Text>
+                        <Text style={styles.kvLine}>{st.observations}</Text>
                       ) : null}
                       {st.photoUri ? (
                         <Text style={styles.verifiedText}>
-                          Stage photo attached ({st.photoUri.slice(0, 38)}...)
+                          {st.photoUri.slice(0, 38)}...
                         </Text>
                       ) : null}
                       {st.supervisorVerified && (
                         <Text style={styles.verifiedText}>
-                          Verified by {st.verifiedBy} ({formatDisplayDate(st.verifiedAt, timezone)})
+                          {t('manufacturer.batchDetails.stageVerified', { name: st.verifiedBy })} ({formatDisplayDate(st.verifiedAt, timezone)})
                         </Text>
                       )}
 
@@ -819,7 +824,7 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                         <View style={styles.stageActionRow}>
                           {st.status === 'Not Started' && (
                             <Button
-                              title="Start stage"
+                              title={t('manufacturer.batchDetails.markInProgressBtn')}
                               compact
                               variant="secondary"
                               onPress={() =>
@@ -834,7 +839,7 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                           )}
                           {(st.status === 'In Progress' || st.status === 'Not Started') && (
                             <Button
-                              title="Complete"
+                              title={t('manufacturer.batchDetails.markCompletedBtn')}
                               compact
                               onPress={() =>
                                 updateBatchStageExecution(
@@ -847,7 +852,7 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                             />
                           )}
                           <Button
-                            title={isEditing ? 'Close details' : 'Log qty / notes'}
+                            title={isEditing ? t('actions.close') : t('manufacturer.batchDetails.logActualConsumption')}
                             compact
                             variant="secondary"
                             onPress={() =>
@@ -856,7 +861,7 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                           />
                           {!st.supervisorVerified && st.status !== 'Not Started' && (
                             <Button
-                              title="Supervisor verify"
+                              title={t('manufacturer.batchDetails.verifyStageBtn')}
                               compact
                               variant="secondary"
                               onPress={() => {
@@ -1016,39 +1021,42 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                     </Text>
                   )}
                   <Text style={styles.kvLine}>
-                    Actual Completion:{' '}
+                    {t('manufacturer.batchDetails.actualCompletionLabel')}:{' '}
                     {batch.curing.actualCompletionDate
                       ? formatDisplayDate(batch.curing.actualCompletionDate, timezone)
-                      : 'Pending'}
+                      : translateStatus('PENDING')}
                   </Text>
                   <Text style={styles.kvLine}>
-                    Final Curing Approval:{' '}
+                    {t('manufacturer.batchDetails.finalApprovalLabel')}:{' '}
                     {batch.curing.finalApprovalDate
                       ? `${formatDisplayDate(batch.curing.finalApprovalDate, timezone)} (${batch.curing.approvedBy})`
-                      : 'Awaiting authorised QA sign-off'}
+                      : t('manufacturer.batchDetails.awaitingQaSignoff')}
                   </Text>
                   <Text style={styles.subMeta}>
-                    Planned inspections: {batch.curing.plannedInspectionDates.join(', ') || 'None'}
+                    {t('manufacturer.batchDetails.plannedInspections', {
+                      list: batch.curing.plannedInspectionDates.join(', ') || t('actions.none'),
+                    })}
                   </Text>
                   <Text style={styles.subMeta}>
-                    Actual inspections:{' '}
-                    {batch.curing.actualInspectionDates.join(', ') || 'None recorded yet'}
+                    {t('manufacturer.batchDetails.actualInspections', {
+                      list: batch.curing.actualInspectionDates.join(', ') || t('actions.none'),
+                    })}
                   </Text>
                   <Text style={styles.curingPolicyNote}>
-                    Policy: Reaching expected curing completion date NEVER auto-approves this batch for sale.
+                    {t('manufacturer.batchDetails.curingPolicyBanner')}
                   </Text>
                 </View>
 
                 {!isLocked && (
                   <View style={styles.card}>
                     <FrostedBackdrop />
-                    <Text style={styles.reviewHeading}>Curing Observations & Inspections</Text>
+                    <Text style={styles.reviewHeading}>{t('manufacturer.batchDetails.curingObservationsTitle')}</Text>
                     {curingError && <Text style={styles.errInline}>{curingError}</Text>}
 
                     <TextInput
                       value={curingObsText}
                       onChangeText={setCuringObsText}
-                      placeholder="Log tank curing observation (oil separation, pH, brine aroma)..."
+                      placeholder={t('manufacturer.batchDetails.curingObsPlaceholder')}
                       style={styles.singleInput}
                     />
                     <Pressable
@@ -1060,10 +1068,10 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                         size={18}
                         color={Burgundy.goldLight}
                       />
-                      <Text style={styles.kvLine}>Attach curing vessel photograph</Text>
+                      <Text style={styles.kvLine}>{t('manufacturer.batchDetails.attachVesselPhoto')}</Text>
                     </Pressable>
                     <Button
-                      title="Save curing observation"
+                      title={t('manufacturer.batchDetails.saveObsBtn')}
                       variant="secondary"
                       fullWidth
                       onPress={() => {
@@ -1086,11 +1094,11 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                     <TextInput
                       value={inspectionNote}
                       onChangeText={setInspectionNote}
-                      placeholder="Inspection observations..."
+                      placeholder={t('manufacturer.batchDetails.inspectionNotePlaceholder')}
                       style={styles.singleInput}
                     />
                     <Button
-                      title="Record curing inspection today"
+                      title={t('manufacturer.batchDetails.recordInspectionToday')}
                       variant="secondary"
                       fullWidth
                       onPress={() =>
@@ -1107,24 +1115,24 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                     {batch.curing.status !== 'Completed' && (
                       <>
                         <View style={styles.divider} />
-                        <Text style={styles.lotName}>Extend curing duration (Supervisor / QA)</Text>
+                        <Text style={styles.lotName}>{t('manufacturer.batchDetails.extendCuringHeading')}</Text>
                         <View style={{ flexDirection: 'row', gap: 8 }}>
                           <TextInput
                             value={extDaysStr}
                             onChangeText={setExtDaysStr}
                             keyboardType="numeric"
-                            placeholder="Days"
+                            placeholder={t('manufacturer.batchDetails.daysPlaceholder')}
                             style={[styles.singleInput, { width: 78 }]}
                           />
                           <TextInput
                             value={extReason}
                             onChangeText={setExtReason}
-                            placeholder="Reason for curing extension..."
+                            placeholder={t('manufacturer.batchDetails.extReasonPlaceholder')}
                             style={[styles.singleInput, { flex: 1 }]}
                           />
                         </View>
                         <Button
-                          title="Extend curing with reason"
+                          title={t('manufacturer.batchDetails.extendCuringBtn')}
                           variant="secondary"
                           fullWidth
                           onPress={handleExtendCuring}
@@ -1138,7 +1146,7 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                         <View style={{ flexDirection: 'row', gap: 8 }}>
                           {!batch.curing.actualCompletionDate && (
                             <Button
-                              title="Mark Completed (QA Due)"
+                              title={t('manufacturer.batchDetails.markCompletedQaDue')}
                               variant="secondary"
                               compact
                               style={{ flex: 1 }}
@@ -1149,7 +1157,7 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                             />
                           )}
                           <Button
-                            title="Final QA Approve"
+                            title={t('manufacturer.batchDetails.finalQaApprove')}
                             compact
                             style={{ flex: 1 }}
                             onPress={() => {
@@ -1166,7 +1174,7 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                 {batch.curing.observationLogs && batch.curing.observationLogs.length > 0 && (
                   <View style={styles.card}>
                     <FrostedBackdrop />
-                    <Text style={styles.reviewHeading}>Curing Observation & Extension History</Text>
+                    <Text style={styles.reviewHeading}>{t('manufacturer.batchDetails.curingHistoryTitle')}</Text>
                     {batch.curing.observationLogs.map((log, idx) => (
                       <View
                         key={log.id}
@@ -1199,11 +1207,11 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
 
         {tab === 'quality' && (
           <>
-            <Text style={styles.sectionTitle}>Quality Control Plan (Phase 2)</Text>
+            <Text style={styles.sectionTitle}>{t('manufacturer.batchDetails.qcPlanTitle')}</Text>
             <View style={styles.card}>
               <FrostedBackdrop />
               {!batch.qualityPlan || batch.qualityPlan.length === 0 ? (
-                <Text style={styles.emptyLots}>No custom quality checklist attached.</Text>
+                <Text style={styles.emptyLots}>{t('manufacturer.batchDetails.noCustomQc')}</Text>
               ) : (
                 batch.qualityPlan
                   .filter((q) => q.applicable)
@@ -1218,7 +1226,7 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                           <Text style={[styles.lotName, { flex: 1 }]}>{qc.name}</Text>
                           <View style={{ flexDirection: 'row', gap: 6 }}>
                             <StatusBadge
-                              label={qc.status}
+                              label={translateStatus(qc.status)}
                               tone={
                                 qc.status === 'Pass'
                                   ? 'green'
@@ -1231,7 +1239,7 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                             />
                             {qc.approvalStatus && qc.approvalStatus !== 'Pending' && (
                               <StatusBadge
-                                label={qc.approvalStatus}
+                                label={translateStatus(qc.approvalStatus)}
                                 tone={
                                   qc.approvalStatus === 'Approved'
                                     ? 'green'
@@ -1244,28 +1252,31 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                           </View>
                         </View>
                         <Text style={styles.subMeta}>
-                          Expected: {qc.expectedCriteria || qc.acceptanceCriteria}
+                          {t('manufacturer.batchDetails.expectedPrefix', {
+                            text: qc.expectedCriteria || qc.acceptanceCriteria,
+                          })}
                         </Text>
                         {qc.actualResult ? (
-                          <Text style={styles.kvLine}>Actual: {qc.actualResult}</Text>
+                          <Text style={styles.kvLine}>
+                            {t('manufacturer.batchDetails.actualPrefix', { text: qc.actualResult })}
+                          </Text>
                         ) : null}
                         {qc.correctiveAction ? (
                           <Text style={styles.devText}>
-                            Corrective Action: {qc.correctiveAction}
-                            {qc.reinspectionResult ? ` · Reinspection: ${qc.reinspectionResult}` : ''}
+                            {t('manufacturer.batchDetails.correctivePrefix', { action: qc.correctiveAction })}
+                            {qc.reinspectionResult ? ` · ${qc.reinspectionResult}` : ''}
                           </Text>
                         ) : null}
                         {qc.checkedBy && (
                           <Text style={styles.subMeta}>
-                            Inspector: {qc.checkedBy} ({formatDisplayDate(qc.checkedAt, timezone)})
-                            {qc.evidenceUri ? ' · Evidence attached' : ''}
+                            {qc.checkedBy} ({formatDisplayDate(qc.checkedAt, timezone)})
                           </Text>
                         )}
 
                         {!isLocked && (
                           <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
                             <Button
-                              title={isEditing ? 'Close QC form' : 'Evaluate / Inspect'}
+                              title={isEditing ? t('manufacturer.batchDetails.closeQcForm') : t('manufacturer.batchDetails.evaluateInspectBtn')}
                               compact
                               variant="secondary"
                               onPress={() =>
@@ -1278,20 +1289,20 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                         {isEditing && (
                           <View style={styles.inlineEditor}>
                             {qcError && <Text style={styles.errInline}>{qcError}</Text>}
-                            <Text style={styles.fieldLabel}>Expected Acceptance Criteria</Text>
+                            <Text style={styles.fieldLabel}>{t('manufacturer.batchDetails.expectedCriteriaField')}</Text>
                             <TextInput
                               value={qcExpected}
                               onChangeText={setQcExpected}
                               style={styles.singleInput}
                             />
-                            <Text style={styles.fieldLabel}>Actual Inspection Result</Text>
+                            <Text style={styles.fieldLabel}>{t('manufacturer.batchDetails.actualResultField')}</Text>
                             <TextInput
                               value={qcActual}
                               onChangeText={setQcActual}
-                              placeholder="Measured reading or sensory finding..."
+                              placeholder={t('manufacturer.batchDetails.actualResultPlaceholder')}
                               style={styles.singleInput}
                             />
-                            <Text style={styles.fieldLabel}>Inspection Outcome</Text>
+                            <Text style={styles.fieldLabel}>{t('manufacturer.batchDetails.inspectionOutcome')}</Text>
                             <View style={{ flexDirection: 'row', gap: 6 }}>
                               {(['Pass', 'Warning', 'Fail'] as const).map((opt) => (
                                 <Pressable
@@ -1312,7 +1323,7 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                                       qcStatus === opt && styles.choiceTextActive,
                                     ]}
                                   >
-                                    {opt}
+                                    {translateStatus(opt)}
                                   </Text>
                                 </Pressable>
                               ))}
@@ -1320,24 +1331,24 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
 
                             {(qcStatus === 'Fail' || qcStatus === 'Warning' || qcCorrective.length > 0) && (
                               <>
-                                <Text style={styles.fieldLabel}>Corrective Action Taken</Text>
+                                <Text style={styles.fieldLabel}>{t('manufacturer.batchDetails.correctiveTakenField')}</Text>
                                 <TextInput
                                   value={qcCorrective}
                                   onChangeText={setQcCorrective}
-                                  placeholder="Required before re-approving failed check..."
+                                  placeholder={t('manufacturer.batchDetails.correctivePlaceholder')}
                                   style={styles.singleInput}
                                 />
-                                <Text style={styles.fieldLabel}>Reinspection Result</Text>
+                                <Text style={styles.fieldLabel}>{t('manufacturer.batchDetails.reinspectionField')}</Text>
                                 <TextInput
                                   value={qcReinspection}
                                   onChangeText={setQcReinspection}
-                                  placeholder="e.g., Passed reinspection after rework"
+                                  placeholder={t('manufacturer.batchDetails.reinspectionPlaceholder')}
                                   style={styles.singleInput}
                                 />
                               </>
                             )}
 
-                            <Text style={styles.fieldLabel}>QA Approval Decision (QA Inspector / Supervisor)</Text>
+                            <Text style={styles.fieldLabel}>{t('manufacturer.batchDetails.qaDecisionField')}</Text>
                             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                               {(
                                 ['Pending', 'Approved', 'Reinspection Requested', 'Rejected'] as const
@@ -1356,17 +1367,17 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                                       qcApproval === ap && styles.choiceTextActive,
                                     ]}
                                   >
-                                    {ap}
+                                    {translateStatus(ap)}
                                   </Text>
                                 </Pressable>
                               ))}
                             </View>
 
-                            <Text style={styles.fieldLabel}>Observations</Text>
+                            <Text style={styles.fieldLabel}>{t('manufacturer.batchDetails.observationsField')}</Text>
                             <TextInput
                               value={qcNotes}
                               onChangeText={setQcNotes}
-                              placeholder="Additional QC notes..."
+                              placeholder={t('manufacturer.batchDetails.observationsPlaceholder')}
                               style={styles.singleInput}
                             />
 
@@ -1379,11 +1390,11 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                                 size={18}
                                 color={Burgundy.goldLight}
                               />
-                              <Text style={styles.kvLine}>Attach supporting QA evidence photo</Text>
+                              <Text style={styles.kvLine}>{t('manufacturer.batchDetails.attachQaEvidence')}</Text>
                             </Pressable>
 
                             <Button
-                              title="Save QC Evaluation"
+                              title={t('manufacturer.batchDetails.saveQcBtn')}
                               fullWidth
                               onPress={() => handleSaveQc(qc)}
                             />
@@ -1396,10 +1407,10 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
             </View>
 
             <View style={styles.rowBetween}>
-              <Text style={styles.sectionTitle}>Multi-Size Packaging Execution</Text>
+              <Text style={styles.sectionTitle}>{t('manufacturer.batchDetails.multiPkgHeading')}</Text>
               {!isLocked && (
                 <Button
-                  title={showPkgForm ? 'Close' : '+ Add Size Line'}
+                  title={showPkgForm ? t('actions.close') : t('manufacturer.batchDetails.addSizeLine')}
                   compact
                   variant="secondary"
                   onPress={() => (showPkgForm ? setShowPkgForm(false) : openNewPackagingLineForm())}
@@ -1412,30 +1423,17 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
               {batch.packagingPlan && (
                 <View style={styles.datesSummaryBox}>
                   <Text style={styles.kvLine}>
-                    Container: {batch.packagingPlan.packagingType} · {batch.packagingPlan.jarMaterial}
+                    {batch.packagingPlan.packagingType} · {batch.packagingPlan.jarMaterial}
                   </Text>
                   <Text style={styles.kvLine}>
-                    Storage: {batch.packagingPlan.storageInstructions}
-                  </Text>
-                  <Text style={styles.kvLine}>
-                    Recipe Shelf Life: <Text style={styles.kvStrong}>{recipe?.shelfLifeLabel || 'Per recipe SOP'}</Text>
-                  </Text>
-                  <Text style={styles.kvLine}>
-                    Derived Mfg Date:{' '}
-                    <Text style={styles.kvStrong}>
-                      {derivedDates.manufacturingDate ? formatDisplayDate(derivedDates.manufacturingDate) : 'Pending completion'}
-                    </Text>{' '}
-                    · Expiry:{' '}
-                    <Text style={styles.kvStrong}>
-                      {derivedDates.expiryDate ? formatDisplayDate(derivedDates.expiryDate) : 'Pending completion'}
-                    </Text>
+                    {batch.packagingPlan.storageInstructions}
                   </Text>
                 </View>
               )}
 
               {showPkgForm && (
                 <View style={styles.inlineEditor}>
-                  <Text style={styles.editorHeading}>Packaging Line Entry</Text>
+                  <Text style={styles.editorHeading}>{t('manufacturer.batchDetails.pkgLineEntry')}</Text>
                   {pkgError && <Text style={styles.errInline}>{pkgError}</Text>}
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     {['250 g', '500 g', '1 kg'].map((sz) => (
@@ -1452,57 +1450,57 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                   </View>
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.fieldLabel}>Jar Size</Text>
+                      <Text style={styles.fieldLabel}>{t('manufacturer.batchDetails.jarSizeField')}</Text>
                       <TextInput value={pkgJarSize} onChangeText={setPkgJarSize} style={styles.singleInput} />
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.fieldLabel}>Jars Filled</Text>
+                      <Text style={styles.fieldLabel}>{t('manufacturer.batchDetails.jarsFilledField')}</Text>
                       <TextInput value={pkgJarsFilled} onChangeText={setPkgJarsFilled} keyboardType="numeric" style={styles.singleInput} />
                     </View>
                   </View>
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.fieldLabel}>Accepted Jars</Text>
+                      <Text style={styles.fieldLabel}>{t('manufacturer.batchDetails.acceptedJarsField')}</Text>
                       <TextInput value={pkgAcceptedJars} onChangeText={setPkgAcceptedJars} keyboardType="numeric" style={styles.singleInput} />
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.fieldLabel}>Rejected Jars</Text>
+                      <Text style={styles.fieldLabel}>{t('manufacturer.batchDetails.rejectedJarsField')}</Text>
                       <TextInput value={pkgRejectedJars} onChangeText={setPkgRejectedJars} keyboardType="numeric" style={styles.singleInput} />
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.fieldLabel}>Wastage (kg)</Text>
+                      <Text style={styles.fieldLabel}>{t('manufacturer.batchDetails.wastageKgField')}</Text>
                       <TextInput value={pkgWastageKg} onChangeText={setPkgWastageKg} keyboardType="numeric" style={styles.singleInput} />
                     </View>
                   </View>
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.fieldLabel}>Material Lot</Text>
+                      <Text style={styles.fieldLabel}>{t('manufacturer.batchDetails.materialLotField')}</Text>
                       <TextInput value={pkgMaterialLot} onChangeText={setPkgMaterialLot} style={styles.singleInput} />
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.fieldLabel}>Label Version</Text>
+                      <Text style={styles.fieldLabel}>{t('manufacturer.batchDetails.labelVerField')}</Text>
                       <TextInput value={pkgLabelVer} onChangeText={setPkgLabelVer} style={styles.singleInput} />
                     </View>
                   </View>
-                  <Text style={styles.fieldLabel}>Printed Batch Code</Text>
+                  <Text style={styles.fieldLabel}>{t('manufacturer.batchDetails.batchCodeField')}</Text>
                   <TextInput value={pkgBatchCode} onChangeText={setPkgBatchCode} style={styles.singleInput} />
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.fieldLabel}>Filling Date (YYYY-MM-DD)</Text>
+                      <Text style={styles.fieldLabel}>{t('manufacturer.batchDetails.fillingDateField')}</Text>
                       <TextInput value={pkgFillingDate} onChangeText={setPkgFillingDate} style={styles.singleInput} />
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.fieldLabel}>Completion Date (YYYY-MM-DD)</Text>
+                      <Text style={styles.fieldLabel}>{t('manufacturer.batchDetails.completionDateField')}</Text>
                       <TextInput value={pkgCompletionDate} onChangeText={setPkgCompletionDate} style={styles.singleInput} />
                     </View>
                   </View>
-                  <Button title="Save Packaging Line" fullWidth onPress={handleSavePackagingLine} />
+                  <Button title={t('manufacturer.batchDetails.savePkgLineBtn')} fullWidth onPress={handleSavePackagingLine} />
                 </View>
               )}
 
               {!batch.packagingLines || batch.packagingLines.length === 0 ? (
                 <Text style={styles.emptyLots}>
-                  No packaging lines recorded yet. Add one or more jar size lines above.
+                  {t('manufacturer.batchDetails.noPkgLinesYet')}
                 </Text>
               ) : (
                 batch.packagingLines.map((line, idx) => (
@@ -1515,28 +1513,24 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                   >
                     <View style={styles.rowBetween}>
                       <Text style={styles.lotName}>
-                        {line.jarSize} · {line.acceptedJars} accepted / {line.jarsFilled} filled
+                        {line.jarSize} · {line.acceptedJars} / {line.jarsFilled} {t('units.jars')}
                       </Text>
                       <StatusBadge
-                        label={line.finalInspectionPassed ? 'PKG APPROVED' : 'PENDING PKG QA'}
+                        label={translateStatus(line.finalInspectionPassed ? 'APPROVED' : 'PENDING')}
                         tone={line.finalInspectionPassed ? 'green' : 'amber'}
                       />
                     </View>
                     <Text style={styles.subMeta}>
-                      Batch Code {line.batchCode} · Material Lot {line.materialLot} · Label {line.labelVersion}
+                      {line.batchCode} · {line.materialLot} · {line.labelVersion}
                     </Text>
                     <Text style={styles.subMeta}>
-                      Rejected {line.rejectedJars} jars · Wastage {line.packagingWastageKg} kg · Net{' '}
-                      {Math.round((line.acceptedJars * line.jarGrams) / 10) / 100} kg
-                    </Text>
-                    <Text style={styles.subMeta}>
-                      Filling: {line.fillingDate || '—'} · Completion: {line.packagingCompletionDate || 'Pending'}
-                      {line.inspectorName ? ` · Inspector: ${line.inspectorName}` : ''}
+                      {line.rejectedJars} · {line.packagingWastageKg} {t('units.kg')} ·{' '}
+                      {Math.round((line.acceptedJars * line.jarGrams) / 10) / 100} {t('units.kg')}
                     </Text>
                     {!isLocked && (
                       <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
                         <Button
-                          title="Pass Final Inspection"
+                          title={t('manufacturer.batchDetails.passFinalInspection')}
                           compact
                           variant={line.finalInspectionPassed ? 'secondary' : 'primary'}
                           onPress={() => {
@@ -1545,7 +1539,7 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                           }}
                         />
                         <Button
-                          title="Fail"
+                          title={t('manufacturer.batchDetails.failBtn')}
                           compact
                           variant="danger"
                           onPress={() => completeBatchPackagingLine(batch.id, line.id, false)}
@@ -1560,7 +1554,7 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
 
             <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
               <Button
-                title="Reconciliation"
+                title={t('manufacturer.batchDetails.reconciliationBtn')}
                 variant="secondary"
                 style={{ flex: 1 }}
                 onPress={() =>
@@ -1568,7 +1562,7 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                 }
               />
               <Button
-                title="Final Batch Release"
+                title={t('manufacturer.batchDetails.finalReleaseBtn')}
                 style={{ flex: 1 }}
                 onPress={() =>
                   router.push(`/manufacturer/production/batches/${batch.id}/release` as never)
@@ -1580,58 +1574,45 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
 
         {tab === 'dates' && (
           <>
-            <Text style={styles.sectionTitle}>Lifecycle Dates ({timezone})</Text>
+            <Text style={styles.sectionTitle}>{t('manufacturer.batchDetails.lifecycleDatesTitle', { tz: timezone })}</Text>
             <View style={styles.card}>
               <FrostedBackdrop />
               {batch.dates && (
                 <View style={styles.datesSummaryBox}>
                   <Text style={styles.kvLine}>
-                    Created: {formatDisplayDate(batch.dates.createdAt, timezone)}
+                    {formatDisplayDate(batch.dates.createdAt, timezone)}
                   </Text>
                   <Text style={styles.kvLine}>
-                    Planned Start: {batch.dates.plannedStartDate} · Actual Start:{' '}
+                    {batch.dates.plannedStartDate} ·{' '}
                     {batch.dates.actualStartDate
                       ? formatDisplayDate(batch.dates.actualStartDate, timezone)
-                      : 'Pending'}
+                      : translateStatus('PENDING')}
                   </Text>
                   <Text style={styles.kvLine}>
-                    Expected Completion: {batch.dates.expectedCompletionDate} · Actual Completion:{' '}
+                    {batch.dates.expectedCompletionDate} ·{' '}
                     {batch.dates.actualCompletionDate
                       ? formatDisplayDate(batch.dates.actualCompletionDate, timezone)
-                      : 'Pending'}
+                      : translateStatus('PENDING')}
                   </Text>
                   <Text style={styles.kvLine}>
-                    Curing Completion:{' '}
                     {batch.curing?.actualCompletionDate
                       ? formatDisplayDate(batch.curing.actualCompletionDate, timezone)
-                      : 'Pending'}
+                      : translateStatus('PENDING')}
                   </Text>
                   <Text style={styles.kvLine}>
-                    Final QA Approval:{' '}
                     {batch.dates.finalQualityApprovalDate
                       ? formatDisplayDate(batch.dates.finalQualityApprovalDate, timezone)
-                      : 'Pending'}
+                      : translateStatus('PENDING')}
                   </Text>
                   <Text style={styles.kvLine}>
-                    Packaging Date:{' '}
-                    {derivedDates.packagingDate ? formatDisplayDate(derivedDates.packagingDate) : 'Pending'}
-                  </Text>
-                  <Text style={styles.kvLine}>
-                    Manufacturing Date:{' '}
-                    {derivedDates.manufacturingDate ? formatDisplayDate(derivedDates.manufacturingDate) : 'Pending'} ·{' '}
-                    Expiry Date:{' '}
-                    {derivedDates.expiryDate ? formatDisplayDate(derivedDates.expiryDate) : 'Pending'}
-                  </Text>
-                  <Text style={styles.kvLine}>
-                    Batch Release:{' '}
-                    {batch.releasedAt ? formatDisplayDate(batch.releasedAt, timezone) : 'Not released yet'}
+                    {batch.releasedAt ? formatDisplayDate(batch.releasedAt, timezone) : translateStatus('PENDING')}
                   </Text>
                 </View>
               )}
 
               {batch.timelineEvents && batch.timelineEvents.length > 0 && (
                 <>
-                  <Text style={styles.reviewHeading}>Phase 2 Immutable Audit Trail</Text>
+                  <Text style={styles.reviewHeading}>{t('manufacturer.batchDetails.auditTrailTitle')}</Text>
                   {batch.timelineEvents.map((evt, idx) => (
                     <View
                       key={evt.id}
@@ -1661,11 +1642,11 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
               )}
             </View>
 
-            <Text style={styles.sectionTitle}>Date Change History</Text>
+            <Text style={styles.sectionTitle}>{t('manufacturer.batchDetails.dateHistoryTitle')}</Text>
             <View style={styles.card}>
               <FrostedBackdrop />
               {!batch.dateHistory || batch.dateHistory.length === 0 ? (
-                <Text style={styles.emptyLots}>No recorded date changes yet.</Text>
+                <Text style={styles.emptyLots}>{t('manufacturer.batchDetails.noDateChanges')}</Text>
               ) : (
                 batch.dateHistory.map((dh, idx) => (
                   <View
@@ -1679,7 +1660,7 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                       <View style={styles.rowBetween}>
                         <Text style={styles.valTitle}>{dh.eventLabel}</Text>
                         <StatusBadge
-                          label={dh.dateKind.toUpperCase()}
+                          label={translateStatus(dh.dateKind)}
                           tone={
                             dh.dateKind === 'actual'
                               ? 'green'
@@ -1701,7 +1682,7 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
 
             {batch.statusHistory && batch.statusHistory.length > 0 && (
               <>
-                <Text style={styles.sectionTitle}>Batch Status History</Text>
+                <Text style={styles.sectionTitle}>{t('manufacturer.batchDetails.statusHistoryTitle')}</Text>
                 <View style={styles.card}>
                   <FrostedBackdrop />
                   {batch.statusHistory.map((sh, idx) => (
@@ -1714,8 +1695,8 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                     >
                       <View style={{ flex: 1 }}>
                         <Text style={styles.valTitle}>
-                          {sh.fromStatus ? `${sh.fromStatus} → ` : ''}
-                          {sh.toStatus}
+                          {sh.fromStatus ? `${translateStatus(sh.fromStatus)} → ` : ''}
+                          {translateStatus(sh.toStatus)}
                         </Text>
                         <Text style={styles.valDetail}>
                           {formatDisplayDate(sh.createdAt, timezone)} · {sh.changedBy}
@@ -1734,16 +1715,21 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
         <View style={styles.reviewCard}>
           <FrostedBackdrop variant="elevated" intensity={30} />
           <Text style={styles.reviewHeading}>
-            {batch.releasedAt ? 'Batch Release & Shop Sync' : 'Batch Release Validation Gate'}
+            {batch.releasedAt ? t('manufacturer.batchDetails.releaseFooterRelease') : t('manufacturer.batchDetails.releaseFooterGate')}
           </Text>
           <Text style={styles.reviewSub}>
-            {batch.releasedAt
-              ? `Released by ${batch.releasedBy} on ${formatDisplayDate(batch.releasedAt, timezone)}. Manage Customer Shop publication or hold/recall on the Release screen.`
-              : `${readiness.checksPassed} of ${readiness.checksTotal} release gates satisfied. Only an active QA Inspector or Supervisor can approve release.`}
+            {t('manufacturer.batchDetails.releaseReadiness', {
+              passed: readiness.checksPassed,
+              total: readiness.checksTotal,
+            })}
           </Text>
           <View style={styles.btnStack}>
             <Button
-              title={batch.releasedAt ? 'Open Release & Shop Controls' : 'Open Reconciliation & Mass Balance'}
+              title={
+                batch.releasedAt
+                  ? t('manufacturer.batchDetails.openReleaseShopBtn')
+                  : t('manufacturer.batchDetails.openReconciliationBtn')
+              }
               variant={batch.releasedAt ? 'primary' : 'secondary'}
               fullWidth
               onPress={() =>
@@ -1756,7 +1742,10 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
             />
             {!batch.releasedAt && (
               <Button
-                title={`Open Final Batch Release Gate (${readiness.checksPassed}/${readiness.checksTotal})`}
+                title={t('manufacturer.batchDetails.openFinalGateBtn', {
+                  passed: readiness.checksPassed,
+                  total: readiness.checksTotal,
+                })}
                 fullWidth
                 leftIcon={
                   <Ionicons name="shield-checkmark-outline" size={18} color={Burgundy.creamBtnText} />
@@ -1771,12 +1760,12 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
                 <TextInput
                   value={holdNote}
                   onChangeText={setHoldNote}
-                  placeholder="Enter QA hold reason if blocking..."
+                  placeholder={t('manufacturer.batchDetails.holdReasonPlaceholder')}
                   placeholderTextColor={Burgundy.creamMuted}
                   style={styles.singleInput}
                 />
                 <Button
-                  title="Place batch on QA hold"
+                  title={t('manufacturer.batchDetails.placeQaHoldBtn')}
                   variant="danger"
                   fullWidth
                   onPress={() => setBlockConfirm(true)}
@@ -1789,9 +1778,9 @@ export function BatchDetailsView({ batchId }: { batchId?: string }) {
 
       <ConfirmDialog
         visible={blockConfirm}
-        title="Block batch from jar filling?"
-        message={`Holding ${batch.id} prevents finished-goods release until QA clears the variance.`}
-        confirmLabel="Hold batch"
+        title={t('manufacturer.batchDetails.blockDialogTitle')}
+        message={t('manufacturer.batchDetails.blockDialogMsg', { id: batch.id })}
+        confirmLabel={t('manufacturer.batchDetails.holdBatchConfirm')}
         danger
         onConfirm={() => {
           updateBatchStatus(batch.id, 'BLOCKED', `Placed on QA hold: ${holdNote}`);

@@ -18,6 +18,8 @@ import {
 import { Colors } from '@/constants/theme';
 import { ToastBanner } from '@/components/common/ToastBanner';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { loadSavedLanguage } from '@/lib/i18n';
+import '@/lib/i18n';
 import { b2bSupabaseRepository } from '@/data/repositories/b2bSupabaseRepository';
 import { useAppStore } from '@/store/useAppStore';
 
@@ -28,6 +30,7 @@ export default function RootLayout() {
   const hydrateCustomerFromSupabase = useAppStore((s) => s.hydrateCustomerFromSupabase);
   const customerUser = useAppStore((s) => s.customerUser);
   const role = useAppStore((s) => s.role);
+  const setLanguage = useAppStore((s) => s.setLanguage);
   const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
     Inter_500Medium,
@@ -42,6 +45,14 @@ export default function RootLayout() {
       SplashScreen.hideAsync().catch(() => {});
     }
   }, [fontsLoaded, fontError]);
+
+  useEffect(() => {
+    loadSavedLanguage().then((saved) => {
+      if (saved) {
+        setLanguage(saved);
+      }
+    }).catch(() => {});
+  }, [setLanguage]);
 
   useEffect(() => {
     if (!isSupabaseConfigured() || !supabase) return;

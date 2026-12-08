@@ -8,6 +8,7 @@ import { CustomerProduct } from '@/types';
 import { useAppStore } from '@/store/useAppStore';
 import { formatINR } from '@/utils/format';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
+import { useTranslation, translateProductName, translateWeight, translateCombo } from '@/lib/i18n';
 
 interface ComboOfferTileProps {
   offer: ComboOffer;
@@ -17,6 +18,21 @@ interface ComboOfferTileProps {
 
 export function ComboOfferTile({ offer, products, width = 300 }: ComboOfferTileProps) {
   const addComboToCart = useAppStore((state) => state.addComboToCart);
+  const language = useAppStore((state) => state.language);
+  const { t } = useTranslation();
+
+  const comboInfo = translateCombo(offer.id, language);
+  const title = comboInfo?.title ?? offer.title;
+  const description = comboInfo?.description ?? offer.description;
+
+  const comboPackLabel = t('customer.home.comboPack', 'Combo Pack');
+  const saveLabel =
+    language === 'te'
+      ? `${offer.savingsPercent}% ఆదా`
+      : language === 'hi'
+      ? `${offer.savingsPercent}% बचत`
+      : t('customer.home.savePercent', 'Save {{percent}}%', { percent: offer.savingsPercent });
+  const addToCartLabel = t('customer.home.addToCart', 'Add to cart');
 
   return (
     <View style={[styles.card, { width }, WebGlassStyle.card(22)]}>
@@ -39,16 +55,20 @@ export function ComboOfferTile({ offer, products, width = 300 }: ComboOfferTileP
 
         <View style={styles.copy}>
           <View style={styles.badges}>
-            <Text style={styles.comboBadge}>Combo Pack</Text>
-            <Text style={styles.savingsBadge}>Save {offer.savingsPercent}%</Text>
+            <Text style={styles.comboBadge}>{comboPackLabel}</Text>
+            <Text style={styles.savingsBadge}>{saveLabel}</Text>
           </View>
-          <Text style={styles.title}>{offer.title}</Text>
-          <Text style={styles.description}>{offer.description}</Text>
-          {offer.items.map((item) => (
-            <Text key={item.productId} style={styles.itemName} numberOfLines={1}>
-              ✓ {item.name} (250 g)
-            </Text>
-          ))}
+          <Text style={styles.title}>{title}</Text>
+          <Text style={styles.description}>{description}</Text>
+          {offer.items.map((item) => {
+            const translatedItemName = translateProductName(item.name, language);
+            const weightText = translateWeight('250 g', language);
+            return (
+              <Text key={item.productId} style={styles.itemName} numberOfLines={1}>
+                ✓ {translatedItemName} ({weightText})
+              </Text>
+            );
+          })}
         </View>
       </View>
 
@@ -59,11 +79,11 @@ export function ComboOfferTile({ offer, products, width = 300 }: ComboOfferTileP
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Add ${offer.title} to cart`}
+          accessibilityLabel={`${addToCartLabel}: ${title}`}
           onPress={() => addComboToCart(offer, products)}
           style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}
         >
-          <Text style={styles.addButtonText}>Add to cart</Text>
+          <Text style={styles.addButtonText}>{addToCartLabel}</Text>
         </Pressable>
       </View>
     </View>

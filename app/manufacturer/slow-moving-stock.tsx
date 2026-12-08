@@ -22,8 +22,10 @@ import {
 } from '@/services/slowMovingStockEngine';
 import { roundQty, parseJarGrams } from '@/services/productionBatchEngine';
 import { WholesaleShopProspect, RepackagingJob, WholesaleOffer, WholesaleOrder } from '@/types';
+import { translateCategory, translateStatus, useTranslation } from '@/lib/i18n';
 
 export default function SlowMovingStockScreen() {
+  const { t } = useTranslation();
   const router = useRouter();
   const batches = useAppStore((s) => s.batches);
   const customerOrders = useAppStore((s) => s.customerOrders);
@@ -189,8 +191,8 @@ export default function SlowMovingStockScreen() {
             <Ionicons name="arrow-back" size={22} color={Burgundy.cream} />
           </TouchableOpacity>
           <View style={{ flex: 1 }}>
-            <Text style={styles.headerTitle}>Slow-Moving Stock & Redistribution</Text>
-            <Text style={styles.headerSubtitle}>Analyze surplus stock & redistribute to nearby small shops</Text>
+            <Text style={styles.headerTitle}>{t('manufacturer.forecast.slowStockHeroTitle')}</Text>
+            <Text style={styles.headerSubtitle}>{t('manufacturer.forecast.slowStockHeroSub')}</Text>
           </View>
         </View>
 
@@ -206,35 +208,35 @@ export default function SlowMovingStockScreen() {
             onPress={() => setActiveTab('dashboard')}
           >
             <Ionicons name="stats-chart" size={16} color={activeTab === 'dashboard' ? Burgundy.cream : Burgundy.goldLight} />
-            <Text style={[styles.tabText, activeTab === 'dashboard' && styles.activeTabText]}>Stock Dashboard</Text>
+            <Text style={[styles.tabText, activeTab === 'dashboard' && styles.activeTabText]}>{t('manufacturer.forecast.tabOverview')}</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.tabButton, activeTab === 'calculator' && styles.activeTabButton]}
             onPress={() => setActiveTab('calculator')}
           >
             <Ionicons name="cube" size={16} color={activeTab === 'calculator' ? Burgundy.cream : Burgundy.goldLight} />
-            <Text style={[styles.tabText, activeTab === 'calculator' && styles.activeTabText]}>Packet Calculator</Text>
+            <Text style={[styles.tabText, activeTab === 'calculator' && styles.activeTabText]}>{t('manufacturer.forecast.tabRepackage')}</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.tabButton, activeTab === 'shops' && styles.activeTabButton]}
             onPress={() => setActiveTab('shops')}
           >
             <Ionicons name="storefront" size={16} color={activeTab === 'shops' ? Burgundy.cream : Burgundy.goldLight} />
-            <Text style={[styles.tabText, activeTab === 'shops' && styles.activeTabText]}>Small Shops ({wholesaleShops.length})</Text>
+            <Text style={[styles.tabText, activeTab === 'shops' && styles.activeTabText]}>{t('manufacturer.forecast.tabShops')} ({wholesaleShops.length})</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.tabButton, activeTab === 'matching' && styles.activeTabButton]}
             onPress={() => setActiveTab('matching')}
           >
             <Ionicons name="git-compare" size={16} color={activeTab === 'matching' ? Burgundy.cream : Burgundy.goldLight} />
-            <Text style={[styles.tabText, activeTab === 'matching' && styles.activeTabText]}>Smart Matching</Text>
+            <Text style={[styles.tabText, activeTab === 'matching' && styles.activeTabText]}>{t('manufacturer.forecast.smallShopsCount')}</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.tabButton, activeTab === 'orders' && styles.activeTabButton]}
             onPress={() => setActiveTab('orders')}
           >
             <Ionicons name="receipt" size={16} color={activeTab === 'orders' ? Burgundy.cream : Burgundy.goldLight} />
-            <Text style={[styles.tabText, activeTab === 'orders' && styles.activeTabText]}>Offers & Orders ({wholesaleOrders.length})</Text>
+            <Text style={[styles.tabText, activeTab === 'orders' && styles.activeTabText]}>{t('manufacturer.forecast.tabOffers')} ({wholesaleOrders.length})</Text>
           </TouchableOpacity>
         </ScrollView>
 
@@ -246,27 +248,27 @@ export default function SlowMovingStockScreen() {
               <View style={styles.kpiGrid}>
                 <View style={styles.kpiCard}>
                   <FrostedBackdrop />
-                  <Text style={styles.kpiLabel}>Total Unsold Stock</Text>
-                  <Text style={styles.kpiValue}>{totalUnsoldKg} kg</Text>
-                  <Text style={styles.kpiSub}>Across released batches</Text>
+                  <Text style={styles.kpiLabel}>{t('manufacturer.forecast.totalSurplusKg')}</Text>
+                  <Text style={styles.kpiValue}>{totalUnsoldKg} {t('units.kg')}</Text>
+                  <Text style={styles.kpiSub}>{t('manufacturer.forecast.slowStockHeroKicker')}</Text>
                 </View>
                 <View style={[styles.kpiCard, { borderLeftColor: Burgundy.redText }]}>
                   <FrostedBackdrop />
-                  <Text style={styles.kpiLabel}>Slow-Moving Stock</Text>
-                  <Text style={[styles.kpiValue, { color: Burgundy.redText }]}>{slowMovingKg} kg</Text>
-                  <Text style={styles.kpiSub}>{affectedCount} products affected</Text>
+                  <Text style={styles.kpiLabel}>{t('manufacturer.forecast.atRiskLots')}</Text>
+                  <Text style={[styles.kpiValue, { color: Burgundy.redText }]}>{slowMovingKg} {t('units.kg')}</Text>
+                  <Text style={styles.kpiSub}>{affectedCount} SKUs</Text>
                 </View>
                 <View style={styles.kpiCard}>
                   <FrostedBackdrop />
-                  <Text style={styles.kpiLabel}>Stock Value at Risk</Text>
+                  <Text style={styles.kpiLabel}>{t('manufacturer.forecast.recoveredRev')}</Text>
                   <Text style={styles.kpiValue}>₹{valueAtRisk.toLocaleString('en-IN')}</Text>
-                  <Text style={styles.kpiSub}>Wholesale valuation</Text>
+                  <Text style={styles.kpiSub}>{t('manufacturer.forecast.tabOffers')}</Text>
                 </View>
                 <View style={styles.kpiCard}>
                   <FrostedBackdrop />
-                  <Text style={styles.kpiLabel}>Approaching Expiry</Text>
-                  <Text style={[styles.kpiValue, { color: Burgundy.goldLight }]}>{nearingExpiryCount} batches</Text>
-                  <Text style={styles.kpiSub}>Requires priority clearance</Text>
+                  <Text style={styles.kpiLabel}>{t('manufacturer.forecast.smallShopsCount')}</Text>
+                  <Text style={[styles.kpiValue, { color: Burgundy.goldLight }]}>{nearingExpiryCount}</Text>
+                  <Text style={styles.kpiSub}>{t('manufacturer.forecast.tabOverview')}</Text>
                 </View>
               </View>
 
@@ -274,7 +276,7 @@ export default function SlowMovingStockScreen() {
               <View style={styles.filterRow}>
                 <TextInput
                   style={styles.searchInput}
-                  placeholder="Search product or batch ID..."
+                  placeholder={t('actions.search')}
                   placeholderTextColor={Burgundy.creamMuted}
                   value={searchFilter}
                   onChangeText={setSearchFilter}
@@ -287,7 +289,7 @@ export default function SlowMovingStockScreen() {
                     onPress={() => setClassificationFilter(cat)}
                   >
                     <Text style={[styles.filterChipText, classificationFilter === cat && styles.activeFilterChipText]}>
-                      {cat}
+                      {cat === 'ALL' ? translateCategory('All') : cat}
                     </Text>
                   </TouchableOpacity>
                 ))}
@@ -295,7 +297,7 @@ export default function SlowMovingStockScreen() {
             </View>
 
             {/* Batch Stock Analysis Table */}
-            <Text style={styles.sectionTitle}>Batch Stock Ageing & Velocity Analysis</Text>
+            <Text style={styles.sectionTitle}>{t('manufacturer.forecast.tabOverview')}</Text>
             {filteredAssessments.map((item) => (
                 <View key={item.batchId} style={styles.batchCard}>
                   <FrostedBackdrop />
@@ -368,7 +370,7 @@ export default function SlowMovingStockScreen() {
                       }}
                     >
                       <Ionicons name="cube-outline" size={16} color={Burgundy.cream} />
-                      <Text style={styles.redistributeButtonText}>Convert to Small Packets & Redistribute</Text>
+                      <Text style={styles.redistributeButtonText}>{t('manufacturer.forecast.calculatePacketsBtn')}</Text>
                     </TouchableOpacity>
                   )}
                 </View>
@@ -379,14 +381,14 @@ export default function SlowMovingStockScreen() {
         {/* TAB 2: PACKET CALCULATOR */}
         {activeTab === 'calculator' && (
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Small Packet Redistribution Calculator</Text>
+            <Text style={styles.sectionTitle}>{t('manufacturer.forecast.repackageTitle')}</Text>
             <Text style={styles.sectionDesc}>
-              Convert eligible bulk pickle stock into smaller retail packets (20g to 100g) preferred by kirana stores and small supermarkets.
+              {t('manufacturer.forecast.slowStockHeroSub')}
             </Text>
 
             <View style={styles.card}>
               <FrostedBackdrop />
-              <Text style={styles.label}>Select Released Batch for Repackaging</Text>
+              <Text style={styles.label}>{t('manufacturer.forecast.sourceLotLabel')}</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 8 }}>
                 {assessments.filter((a) => a.isEligibleForRedistribution).map((a) => (
                   <TouchableOpacity
@@ -395,7 +397,7 @@ export default function SlowMovingStockScreen() {
                     onPress={() => setSelectedBatchId(a.batchId)}
                   >
                     <Text style={[styles.batchSelectText, selectedBatchId === a.batchId && styles.activeBatchSelectText]}>
-                      {a.productName} ({a.availableUnsoldKg} kg)
+                      {a.productName} ({a.availableUnsoldKg} {t('units.kg')})
                     </Text>
                   </TouchableOpacity>
                 ))}
@@ -403,13 +405,13 @@ export default function SlowMovingStockScreen() {
 
               {selectedAssessment && (
                 <View style={styles.selectedBatchSummary}>
-                  <Text style={styles.summaryTitle}>Selected: {selectedAssessment.productName} ({selectedAssessment.batchId})</Text>
-                  <Text style={styles.summaryInfo}>Available Eligible Stock: <Text style={{ fontWeight: 'bold' }}>{selectedAssessment.availableUnsoldKg} kg</Text></Text>
-                  <Text style={styles.summaryInfo}>Original Expiry Date: {selectedAssessment.expiryDate} (Unchanged)</Text>
+                  <Text style={styles.summaryTitle}>{selectedAssessment.productName} ({selectedAssessment.batchId})</Text>
+                  <Text style={styles.summaryInfo}>{t('manufacturer.forecast.totalSurplusKg')}: <Text style={{ fontWeight: 'bold' }}>{selectedAssessment.availableUnsoldKg} {t('units.kg')}</Text></Text>
+                  <Text style={styles.summaryInfo}>{selectedAssessment.expiryDate}</Text>
                 </View>
               )}
 
-              <Text style={[styles.label, { marginTop: 16 }]}>Select Retail Packet Size</Text>
+              <Text style={[styles.label, { marginTop: 16 }]}>{t('manufacturer.forecast.packetSizeLabel')}</Text>
               <View style={styles.packetSizeGrid}>
                 {[20, 30, 40, 50, 60, 70, 100].map((size) => (
                   <TouchableOpacity
@@ -418,7 +420,7 @@ export default function SlowMovingStockScreen() {
                     onPress={() => setSelectedPacketGrams(size)}
                   >
                     <Text style={[styles.sizeButtonText, selectedPacketGrams === size && styles.activeSizeButtonText]}>
-                      {size} g
+                      {size} {t('units.grams')}
                     </Text>
                   </TouchableOpacity>
                 ))}
@@ -464,7 +466,7 @@ export default function SlowMovingStockScreen() {
 
               <TouchableOpacity style={styles.executeButton} onPress={handleRunRepackaging}>
                 <Ionicons name="checkmark-circle" size={20} color={Burgundy.cream} />
-                <Text style={styles.executeButtonText}>Approve & Execute Repackaging Job</Text>
+                <Text style={styles.executeButtonText}>{t('manufacturer.forecast.calculatePacketsBtn')}</Text>
               </TouchableOpacity>
             </View>
 
@@ -488,14 +490,14 @@ export default function SlowMovingStockScreen() {
         {activeTab === 'shops' && (
           <View style={styles.section}>
             <View style={styles.rowBetween}>
-              <Text style={styles.sectionTitle}>Nearby Small Retail Shops</Text>
+              <Text style={styles.sectionTitle}>{t('manufacturer.forecast.tabShops')}</Text>
               <TouchableOpacity style={styles.primaryButton} onPress={() => setShowAddShopModal(true)}>
                 <Ionicons name="add" size={16} color={Burgundy.cream} />
-                <Text style={styles.primaryButtonText}>Add Shop</Text>
+                <Text style={styles.primaryButtonText}>{t('manufacturer.forecast.addShopBtn')}</Text>
               </TouchableOpacity>
             </View>
             <Text style={styles.sectionDesc}>
-              Verified local kirana stores, provision stores, and supermarkets within distribution radius.
+              {t('manufacturer.forecast.slowStockHeroSub')}
             </Text>
 
             {wholesaleShops.map((shop) => (
@@ -504,7 +506,7 @@ export default function SlowMovingStockScreen() {
                 <View style={styles.shopHeader}>
                   <View>
                     <Text style={styles.shopName}>{shop.shopName}</Text>
-                    <Text style={styles.shopOwner}>Owner: {shop.ownerName} · {shop.phone}</Text>
+                    <Text style={styles.shopOwner}>{shop.ownerName} · {shop.phone}</Text>
                   </View>
                   <View style={styles.shopCategoryBadge}>
                     <Text style={styles.shopCategoryText}>{shop.category}</Text>
@@ -512,7 +514,7 @@ export default function SlowMovingStockScreen() {
                 </View>
 
                 <Text style={styles.shopAddress}>{shop.address}, {shop.city}</Text>
-                <Text style={styles.shopPrefs}>Preferred Sizes: {shop.preferredPacketSizes.join(', ')}</Text>
+                <Text style={styles.shopPrefs}>{shop.preferredPacketSizes.join(', ')}</Text>
 
                 <View style={styles.shopFooter}>
                   <View style={styles.statusPill}>
@@ -525,7 +527,7 @@ export default function SlowMovingStockScreen() {
                       setShowOfferModal(true);
                     }}
                   >
-                    <Text style={styles.offerLaunchText}>Create Wholesale Offer</Text>
+                    <Text style={styles.offerLaunchText}>{t('manufacturer.forecast.sendOfferBtn')}</Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -567,53 +569,53 @@ export default function SlowMovingStockScreen() {
         {/* TAB 5: OFFERS & ORDERS */}
         {activeTab === 'orders' && (
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Wholesale Offers & Confirmed Orders</Text>
-            <Text style={styles.sectionDesc}>Track redistribution offers sent to shops and manage order fulfillment.</Text>
+            <Text style={styles.sectionTitle}>{t('manufacturer.forecast.tabOffers')}</Text>
+            <Text style={styles.sectionDesc}>{t('manufacturer.forecast.slowStockHeroSub')}</Text>
 
             {wholesaleOffers.map((offer) => (
               <View key={offer.id} style={styles.offerCard}>
                 <FrostedBackdrop />
                 <View style={styles.rowBetween}>
                   <Text style={styles.offerShopName}>{offer.shopName}</Text>
-                  <Text style={styles.offerStatusBadge}>{offer.status}</Text>
+                  <Text style={styles.offerStatusBadge}>{translateStatus(offer.status)}</Text>
                 </View>
-                <Text style={styles.offerDetail}>Product: {offer.productName} ({offer.packetSize})</Text>
-                <Text style={styles.offerDetail}>Quantity: {offer.packetCount} packets · Total Value: ₹{offer.totalOfferValueInr.toLocaleString('en-IN')}</Text>
+                <Text style={styles.offerDetail}>{offer.productName} ({offer.packetSize})</Text>
+                <Text style={styles.offerDetail}>{offer.packetCount} · ₹{offer.totalOfferValueInr.toLocaleString('en-IN')}</Text>
 
                 {offer.status === 'Offer Sent' && (
                   <TouchableOpacity
                     style={styles.convertButton}
                     onPress={() => createWholesaleOrderFromOffer(offer.id, offer.wholesalePricePerPacket, '7 Days Credit')}
                   >
-                    <Text style={styles.convertButtonText}>Convert to Confirmed Order</Text>
+                    <Text style={styles.convertButtonText}>{t('manufacturer.forecast.createOrderBtn')}</Text>
                   </TouchableOpacity>
                 )}
               </View>
             ))}
 
-            <Text style={[styles.sectionTitle, { marginTop: 24 }]}>Confirmed Wholesale Orders</Text>
+            <Text style={[styles.sectionTitle, { marginTop: 24 }]}>{t('manufacturer.forecast.tabOffers')}</Text>
             {wholesaleOrders.map((ord) => (
               <View key={ord.id} style={styles.orderCard}>
                 <FrostedBackdrop />
                 <View style={styles.rowBetween}>
                   <Text style={styles.orderIdText}>{ord.id} - {ord.shopName}</Text>
-                  <Text style={styles.orderStatusBadge}>{ord.status}</Text>
+                  <Text style={styles.orderStatusBadge}>{translateStatus(ord.status)}</Text>
                 </View>
-                <Text style={styles.orderDetail}>Item: {ord.productName} ({ord.packetSize} × {ord.packetCount})</Text>
-                <Text style={styles.orderDetail}>Total Value: ₹{ord.totalValueInr.toLocaleString('en-IN')} · Terms: {ord.paymentTerms}</Text>
+                <Text style={styles.orderDetail}>{ord.productName} ({ord.packetSize} × {ord.packetCount})</Text>
+                <Text style={styles.orderDetail}>₹{ord.totalValueInr.toLocaleString('en-IN')} · {ord.paymentTerms}</Text>
 
                 <View style={styles.orderActionRow}>
                   <TouchableOpacity
                     style={styles.statusActionBtn}
                     onPress={() => updateWholesaleOrderStatus(ord.id, 'Dispatched')}
                   >
-                    <Text style={styles.statusActionText}>Mark Dispatched</Text>
+                    <Text style={styles.statusActionText}>{translateStatus('DISPATCHED')}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={styles.statusActionBtn}
                     onPress={() => updateWholesaleOrderStatus(ord.id, 'Delivered')}
                   >
-                    <Text style={styles.statusActionText}>Mark Delivered</Text>
+                    <Text style={styles.statusActionText}>{translateStatus('DELIVERED')}</Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -627,7 +629,7 @@ export default function SlowMovingStockScreen() {
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <FrostedBackdrop variant="elevated" intensity={38} />
-            <Text style={styles.modalTitle}>Add New Small Retail Shop</Text>
+            <Text style={styles.modalTitle}>{t('manufacturer.forecast.addShopBtn')}</Text>
             <TextInput
               style={styles.input}
               placeholder="Shop Name (e.g. Sri Balaji Kirana)"
@@ -637,31 +639,31 @@ export default function SlowMovingStockScreen() {
             />
             <TextInput
               style={styles.input}
-              placeholder="Owner Name"
+              placeholder={t('auth.fullName')}
               placeholderTextColor={Burgundy.creamMuted}
               value={newOwnerName}
               onChangeText={setNewOwnerName}
             />
             <TextInput
               style={styles.input}
-              placeholder="Phone Number"
+              placeholder={t('auth.mobileNumber')}
               placeholderTextColor={Burgundy.creamMuted}
               value={newPhone}
               onChangeText={setNewPhone}
             />
             <TextInput
               style={styles.input}
-              placeholder="Full Address & Area"
+              placeholder={t('manufacturer.procurement.fpoModals.deliveryAddressField')}
               placeholderTextColor={Burgundy.creamMuted}
               value={newAddress}
               onChangeText={setNewAddress}
             />
             <View style={styles.modalBtnRow}>
               <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setShowAddShopModal(false)}>
-                <Text style={styles.modalCancelText}>Cancel</Text>
+                <Text style={styles.modalCancelText}>{t('actions.cancel')}</Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.modalSaveBtn} onPress={handleSaveNewShop}>
-                <Text style={styles.modalSaveText}>Save Shop</Text>
+                <Text style={styles.modalSaveText}>{t('actions.save')}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -673,8 +675,8 @@ export default function SlowMovingStockScreen() {
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <FrostedBackdrop variant="elevated" intensity={38} />
-            <Text style={styles.modalTitle}>Create Wholesale Offer</Text>
-            <Text style={styles.label}>Select Surplus Batch</Text>
+            <Text style={styles.modalTitle}>{t('manufacturer.forecast.sendOfferBtn')}</Text>
+            <Text style={styles.label}>{t('manufacturer.forecast.sourceLotLabel')}</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 8 }}>
               {assessments.filter((a) => a.isEligibleForRedistribution).map((a) => (
                 <TouchableOpacity
@@ -683,7 +685,7 @@ export default function SlowMovingStockScreen() {
                   onPress={() => setOfferBatchId(a.batchId)}
                 >
                   <Text style={[styles.batchSelectText, offerBatchId === a.batchId && styles.activeBatchSelectText]}>
-                    {a.productName} ({a.availableUnsoldKg} kg)
+                    {a.productName} ({a.availableUnsoldKg} {t('units.kg')})
                   </Text>
                 </TouchableOpacity>
               ))}
@@ -707,7 +709,7 @@ export default function SlowMovingStockScreen() {
             />
             <TextInput
               style={styles.input}
-              placeholder="Offer Notes / Delivery terms"
+              placeholder={t('manufacturer.procurement.fpoModals.notesField')}
               placeholderTextColor={Burgundy.creamMuted}
               value={offerNotes}
               onChangeText={setOfferNotes}
@@ -715,10 +717,10 @@ export default function SlowMovingStockScreen() {
 
             <View style={styles.modalBtnRow}>
               <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setShowOfferModal(false)}>
-                <Text style={styles.modalCancelText}>Cancel</Text>
+                <Text style={styles.modalCancelText}>{t('actions.cancel')}</Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.modalSaveBtn} onPress={handleCreateOffer}>
-                <Text style={styles.modalSaveText}>Send Offer</Text>
+                <Text style={styles.modalSaveText}>{t('actions.submit')}</Text>
               </TouchableOpacity>
             </View>
           </View>

@@ -8,8 +8,10 @@ import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
 import { useAppStore } from '@/store/useAppStore';
+import { useTranslation } from '@/lib/i18n';
 
 export default function InvoiceOcrScreen() {
+  const { t } = useTranslation();
   const showToast = useAppStore((s) => s.showToast);
 
   const [invoiceNo, setInvoiceNo] = useState('INV-GH-2026-0092');
@@ -25,35 +27,33 @@ export default function InvoiceOcrScreen() {
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <TopBar title="Supplier Invoice OCR" showBack avatarText="SL" />
+        <TopBar title={t('manufacturer.screens.invoiceOcr')} showBack avatarText="SL" />
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <View style={styles.notice}>
             <FrostedBackdrop />
             <Ionicons name="scan-outline" size={17} color={Burgundy.goldLight} />
-            <Text style={styles.noticeText}>
-              Simulated OCR extraction demo. Low-confidence fields are highlighted for manual accounting confirmation.
-            </Text>
+            <Text style={styles.noticeText}>{t('manufacturer.tools.invoiceOcrSub')}</Text>
           </View>
 
           <View style={styles.dupAlert}>
             <FrostedBackdrop />
             <Ionicons name="warning-outline" size={17} color={Burgundy.redText} />
             <Text style={styles.dupText}>
-              Possible match check: PO-2026-0084 already linked to GreenHarvest FPO. Verify invoice number before posting.
+              {t('manufacturer.tools.duplicateWarning')} · PO-2026-0084 · GreenHarvest FPO
             </Text>
           </View>
 
         <View style={styles.card}>
           <FrostedBackdrop />
           <View style={styles.cardHead}>
-            <Text style={styles.cardTitle}>Extracted invoice fields</Text>
+            <Text style={styles.cardTitle}>{t('manufacturer.tools.invoiceOcrTitle')}</Text>
             <StatusBadge
-              label={confirmed ? 'POSTED TO LEDGER' : 'REVIEW REQUIRED'}
+              label={confirmed ? 'APPROVED' : 'REVIEW DUE'}
               tone={confirmed ? 'green' : 'amber'}
             />
           </View>
 
-          <Text style={styles.label}>Invoice number (98% confidence)</Text>
+          <Text style={styles.label}>Invoice #</Text>
           <TextInput
             value={invoiceNo}
             onChangeText={setInvoiceNo}
@@ -61,7 +61,7 @@ export default function InvoiceOcrScreen() {
             style={styles.input}
           />
 
-          <Text style={styles.label}>Supplier name (96% confidence)</Text>
+          <Text style={styles.label}>{t('manufacturer.notebookOcr.customerName')}</Text>
           <TextInput
             value={supplier}
             onChangeText={setSupplier}
@@ -69,7 +69,7 @@ export default function InvoiceOcrScreen() {
             style={styles.input}
           />
 
-          <Text style={styles.label}>Supplier GSTIN (74% low confidence — verify)</Text>
+          <Text style={styles.label}>{t('manufacturer.profile.gstin')}</Text>
           <TextInput
             value={gstin}
             onChangeText={setGstin}
@@ -79,7 +79,7 @@ export default function InvoiceOcrScreen() {
 
           <View style={styles.row}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Raw Mango qty (kg)</Text>
+              <Text style={styles.label}>{t('manufacturer.notebookOcr.quantity')} (kg)</Text>
               <TextInput
                 value={qtyKg}
                 onChangeText={setQtyKg}
@@ -89,7 +89,7 @@ export default function InvoiceOcrScreen() {
               />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Total amount (₹)</Text>
+              <Text style={styles.label}>{t('manufacturer.notebookOcr.totalAmount')}</Text>
               <TextInput
                 value={amount}
                 onChangeText={setAmount}
@@ -102,12 +102,12 @@ export default function InvoiceOcrScreen() {
         </View>
 
         <Button
-          title={confirmed ? 'Confirmed & recorded' : 'Verify & post to payable ledger'}
+          title={confirmed ? t('statuses.COMPLETED') : t('actions.confirm')}
           fullWidth
           disabled={confirmed}
           onPress={() => {
             setConfirmed(true);
-            showToast(`Invoice ${invoiceNo} verified and saved (demo)`);
+            showToast(`${invoiceNo} · ${t('statuses.COMPLETED')}`);
           }}
         />
       </ScrollView>

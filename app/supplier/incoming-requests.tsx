@@ -20,10 +20,12 @@ import { SectionTitle } from '@/components/common/SectionTitle';
 import { useAppStore } from '@/store/useAppStore';
 import { FpoMarketplaceQuote, FpoRequestRecipient } from '@/types';
 import { formatINR, formatWeight } from '@/utils/format';
+import { translateStatus, useTranslation } from '@/lib/i18n';
 
 type TabFilter = 'all' | 'new' | 'quoted' | 'accepted' | 'declined';
 
 export default function IncomingManufacturerRequestsScreen() {
+  const { t } = useTranslation();
   const supplierProfile = useAppStore((s) => s.supplierProfile);
   const customerUser = useAppStore((s) => s.customerUser);
   const incomingRequests = useAppStore((s) => s.incomingRequests);
@@ -121,7 +123,7 @@ export default function IncomingManufacturerRequestsScreen() {
     setModalError(null);
     const price = Math.round(Number(quotedPriceStr) || 0);
     if (action !== 'DECLINE' && price <= 0) {
-      setModalError('Enter a valid quoted rate above ₹0.');
+      setModalError(t('supplier.incoming.errInvalidRate'));
       return;
     }
 
@@ -148,7 +150,7 @@ export default function IncomingManufacturerRequestsScreen() {
     setModalError(null);
     const price = Math.round(Number(quotedPriceStr) || 0);
     if (action !== 'DECLINE' && price <= 0) {
-      setModalError('Enter a valid quoted rate above ₹0.');
+      setModalError(t('supplier.incoming.errInvalidRate'));
       return;
     }
 
@@ -173,25 +175,27 @@ export default function IncomingManufacturerRequestsScreen() {
   return (
     <BurgundyCanvas>
       <View style={styles.root}>
-        <TopBar title="Incoming Requests" showBack avatarText={avatarInitials} />
+        <TopBar
+          title={t('supplier.screens.incomingRequests')}
+          showBack
+          avatarText={avatarInitials}
+        />
         <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
           <View style={styles.heroCard}>
             <FrostedBackdrop variant="elevated" intensity={30} />
             <View style={styles.heroTop}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.heroKicker}>BIDIRECTIONAL PROCUREMENT INBOX</Text>
-                <Text style={styles.heroTitle}>Manufacturer Requests & Inquiries</Text>
+                <Text style={styles.heroKicker}>{t('supplier.incoming.heroKicker')}</Text>
+                <Text style={styles.heroTitle}>{t('supplier.incoming.heroTitle')}</Text>
               </View>
               <Button
-                title={marketplaceLoading ? 'Syncing' : 'Refresh'}
+                title={marketplaceLoading ? t('supplier.incoming.syncingBtn') : t('actions.refresh')}
                 compact
                 variant="secondary"
                 onPress={() => loadMarketplaceData()}
               />
             </View>
-            <Text style={styles.heroSub}>
-              Includes auto-matched procurement requirements and direct buyer inquiries from your published raw material listings.
-            </Text>
+            <Text style={styles.heroSub}>{t('supplier.incoming.heroSub')}</Text>
           </View>
 
           {marketplaceMigrationPending && (
@@ -210,7 +214,7 @@ export default function IncomingManufacturerRequestsScreen() {
                 Unable to load incoming requests: {marketplaceDataError}
               </Text>
               <Button
-                title="Retry"
+                title={t('actions.retry')}
                 compact
                 variant="secondary"
                 onPress={() => loadMarketplaceData()}
@@ -225,11 +229,16 @@ export default function IncomingManufacturerRequestsScreen() {
         >
           {(
             [
-              ['all', `All (${incomingRequests.length + supplyInquiries.length})`],
-              ['new', 'New'],
-              ['quoted', 'Quoted'],
-              ['accepted', 'Accepted'],
-              ['declined', 'Declined'],
+              [
+                'all',
+                t('supplier.incoming.tabAll', {
+                  count: incomingRequests.length + supplyInquiries.length,
+                }),
+              ],
+              ['new', t('supplier.incoming.tabNew')],
+              ['quoted', t('supplier.incoming.tabQuoted')],
+              ['accepted', t('supplier.incoming.tabAccepted')],
+              ['declined', t('supplier.incoming.tabDeclined')],
             ] as const
           ).map(([key, lbl]) => {
             const active = tab === key;
@@ -248,14 +257,18 @@ export default function IncomingManufacturerRequestsScreen() {
         {!marketplaceDataError && filteredRecipients.length === 0 && filteredInquiries.length === 0 ? (
           <EmptyState
             icon="git-compare-outline"
-            title="No incoming manufacturer requests"
-            description="When a manufacturer evaluates a procurement requirement that matches your FPO or sends an inquiry on your listing, it appears here immediately."
+            title={t('supplier.incoming.emptyTitle')}
+            description={t('supplier.incoming.emptyDesc')}
           />
         ) : filteredRecipients.length === 0 && filteredInquiries.length === 0 ? null : (
           <>
             {filteredRecipients.length > 0 && (
               <>
-                <SectionTitle title={`Matched procurement requests (${filteredRecipients.length})`} />
+                <SectionTitle
+                  title={t('supplier.incoming.matchedHeading', {
+                    count: filteredRecipients.length,
+                  })}
+                />
                 {filteredRecipients.map((rec) => {
                   const tone =
                     rec.status === 'ACCEPTED' || rec.status === 'ORDERED'
@@ -276,32 +289,34 @@ export default function IncomingManufacturerRequestsScreen() {
                           </Text>
                         </View>
                         <View style={styles.badgesCol}>
-                          <StatusBadge label={rec.status} tone={tone} />
-                          <Text style={styles.matchScore}>Match {rec.matchScore}/100</Text>
+                          <StatusBadge label={translateStatus(rec.status)} tone={tone} />
+                          <Text style={styles.matchScore}>
+                            {t('supplier.incoming.matchLabel', { score: rec.matchScore })}
+                          </Text>
                         </View>
                       </View>
 
                       <View style={styles.metricsRow}>
                         <View style={styles.metricCell}>
-                          <Text style={styles.mLbl}>QTY NEEDED</Text>
+                          <Text style={styles.mLbl}>{t('supplier.incoming.qtyNeededKicker')}</Text>
                           <Text style={styles.mVal}>
                             {formatWeight(rec.requiredQuantity, rec.unit)}
                           </Text>
                         </View>
                         <View style={styles.metricCell}>
-                          <Text style={styles.mLbl}>MAX BUDGET</Text>
+                          <Text style={styles.mLbl}>{t('supplier.incoming.maxBudgetKicker')}</Text>
                           <Text style={styles.mVal}>
                             {formatINR(rec.maxPricePerUnit)}/{rec.unit}
                           </Text>
                         </View>
                         <View style={styles.metricCell}>
-                          <Text style={styles.mLbl}>DELIVER BY</Text>
+                          <Text style={styles.mLbl}>{t('supplier.incoming.deliverByKicker')}</Text>
                           <Text style={styles.mVal}>{rec.requiredDeliveryDate}</Text>
                         </View>
                       </View>
 
                       <Text style={styles.addrText} numberOfLines={2}>
-                        Deliver to: {rec.deliveryAddress}
+                        {t('supplier.incoming.deliverTo', { addr: rec.deliveryAddress })}
                       </Text>
                       {rec.eligibilitySummary ? (
                         <Text style={styles.summaryText}>{rec.eligibilitySummary}</Text>
@@ -310,7 +325,11 @@ export default function IncomingManufacturerRequestsScreen() {
                       <View style={styles.actionsRow}>
                         <View style={{ flex: 1 }}>
                           <Button
-                            title={rec.status === 'QUOTED' ? 'Update Quote' : 'Submit Quotation'}
+                            title={
+                              rec.status === 'QUOTED'
+                                ? t('supplier.incoming.updateQuoteBtn')
+                                : t('supplier.incoming.submitQuoteBtn')
+                            }
                             compact
                             disabled={rec.status === 'ORDERED'}
                             onPress={() => openRecipientModal(rec)}
@@ -318,7 +337,7 @@ export default function IncomingManufacturerRequestsScreen() {
                         </View>
                         {rec.status !== 'DECLINED' && rec.status !== 'ORDERED' && (
                           <Button
-                            title="Accept @ Budget"
+                            title={t('supplier.incoming.acceptAtBudgetBtn')}
                             compact
                             variant="secondary"
                             onPress={() =>
@@ -342,7 +361,11 @@ export default function IncomingManufacturerRequestsScreen() {
 
             {filteredInquiries.length > 0 && (
               <>
-                <SectionTitle title={`Direct listing supply inquiries (${filteredInquiries.length})`} />
+                <SectionTitle
+                  title={t('supplier.incoming.directHeading', {
+                    count: filteredInquiries.length,
+                  })}
+                />
                 {filteredInquiries.map((qt) => {
                   const tone =
                     qt.status === 'ACCEPTED' || qt.status === 'CONVERTED_TO_PO'
@@ -362,21 +385,25 @@ export default function IncomingManufacturerRequestsScreen() {
                             {qt.rawMaterial} · {qt.qualityGrade}
                           </Text>
                         </View>
-                        <StatusBadge label={qt.status} tone={tone} />
+                        <StatusBadge label={translateStatus(qt.status)} tone={tone} />
                       </View>
                       <View style={styles.metricsRow}>
                         <View style={styles.metricCell}>
-                          <Text style={styles.mLbl}>REQUESTED</Text>
+                          <Text style={styles.mLbl}>{t('supplier.incoming.requestedKicker')}</Text>
                           <Text style={styles.mVal}>{formatWeight(qt.quantity, qt.unit)}</Text>
                         </View>
                         <View style={styles.metricCell}>
-                          <Text style={styles.mLbl}>BUYER TARGET</Text>
+                          <Text style={styles.mLbl}>
+                            {t('supplier.incoming.buyerTargetKicker')}
+                          </Text>
                           <Text style={styles.mVal}>
-                            {qt.targetPricePerUnit ? `${formatINR(qt.targetPricePerUnit)}/${qt.unit}` : 'Negotiable'}
+                            {qt.targetPricePerUnit
+                              ? `${formatINR(qt.targetPricePerUnit)}/${qt.unit}`
+                              : t('supplier.incoming.negotiable')}
                           </Text>
                         </View>
                         <View style={styles.metricCell}>
-                          <Text style={styles.mLbl}>DELIVER BY</Text>
+                          <Text style={styles.mLbl}>{t('supplier.incoming.deliverByKicker')}</Text>
                           <Text style={styles.mVal}>{qt.deliveryBy}</Text>
                         </View>
                       </View>
@@ -384,7 +411,7 @@ export default function IncomingManufacturerRequestsScreen() {
                       <View style={styles.actionsRow}>
                         <View style={{ flex: 1 }}>
                           <Button
-                            title="Respond / Quote"
+                            title={t('supplier.incoming.respondQuoteBtn')}
                             compact
                             disabled={qt.status === 'CONVERTED_TO_PO'}
                             onPress={() => openInquiryModal(qt)}
@@ -392,7 +419,7 @@ export default function IncomingManufacturerRequestsScreen() {
                         </View>
                         {qt.status !== 'DECLINED' && qt.status !== 'CONVERTED_TO_PO' && (
                           <Button
-                            title="Decline"
+                            title={t('supplier.incoming.declineBtn')}
                             compact
                             variant="secondary"
                             onPress={() =>
@@ -426,13 +453,13 @@ export default function IncomingManufacturerRequestsScreen() {
             <FrostedBackdrop variant="elevated" intensity={38} />
             <View style={styles.modalHeader}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.modalKicker}>SUPPLIER QUOTATION RESPONSE</Text>
+                <Text style={styles.modalKicker}>{t('supplier.incoming.modalKicker')}</Text>
                 <Text style={styles.modalTitle}>
                   {selectedRecipient?.manufacturerName || selectedInquiry?.manufacturerName}
                 </Text>
                 <Text style={styles.modalSub}>
                   {selectedRecipient
-                    ? `${selectedRecipient.rawMaterial} · ${selectedRecipient.requiredQuantity} ${selectedRecipient.unit} · Max ₹${selectedRecipient.maxPricePerUnit}/${selectedRecipient.unit}`
+                    ? `${selectedRecipient.rawMaterial} · ${selectedRecipient.requiredQuantity} ${selectedRecipient.unit} · ₹${selectedRecipient.maxPricePerUnit}/${selectedRecipient.unit}`
                     : selectedInquiry
                     ? `${selectedInquiry.rawMaterial} · ${selectedInquiry.quantity} ${selectedInquiry.unit}`
                     : ''}
@@ -453,11 +480,13 @@ export default function IncomingManufacturerRequestsScreen() {
             <View style={styles.row2}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.fieldLabel}>
-                  Your Quote Rate (₹/{selectedRecipient?.unit || selectedInquiry?.unit || 'kg'})
+                  {t('supplier.incoming.quoteRateLabel', {
+                    unit: selectedRecipient?.unit || selectedInquiry?.unit || 'kg',
+                  })}
                 </Text>
                 <TextInput
                   value={quotedPriceStr}
-                  onChangeText={(t) => setQuotedPriceStr(t.replace(/[^0-9]/g, ''))}
+                  onChangeText={(v) => setQuotedPriceStr(v.replace(/[^0-9]/g, ''))}
                   keyboardType="numeric"
                   placeholder="0"
                   placeholderTextColor={Burgundy.creamMuted}
@@ -465,10 +494,10 @@ export default function IncomingManufacturerRequestsScreen() {
                 />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.fieldLabel}>Freight / Delivery (₹)</Text>
+                <Text style={styles.fieldLabel}>{t('supplier.incoming.freightLabel')}</Text>
                 <TextInput
                   value={freightStr}
-                  onChangeText={(t) => setFreightStr(t.replace(/[^0-9]/g, ''))}
+                  onChangeText={(v) => setFreightStr(v.replace(/[^0-9]/g, ''))}
                   keyboardType="numeric"
                   placeholder="0"
                   placeholderTextColor={Burgundy.creamMuted}
@@ -478,22 +507,22 @@ export default function IncomingManufacturerRequestsScreen() {
             </View>
 
             <View style={{ gap: 4 }}>
-              <Text style={styles.fieldLabel}>Payment Terms</Text>
+              <Text style={styles.fieldLabel}>{t('supplier.incoming.paymentTermsLabel')}</Text>
               <TextInput
                 value={paymentTerms}
                 onChangeText={setPaymentTerms}
-                placeholder="Payment terms"
+                placeholder={t('supplier.incoming.paymentTermsLabel')}
                 placeholderTextColor={Burgundy.creamMuted}
                 style={styles.input}
               />
             </View>
 
             <View style={{ gap: 4 }}>
-              <Text style={styles.fieldLabel}>Note to Manufacturer</Text>
+              <Text style={styles.fieldLabel}>{t('supplier.incoming.noteLabel')}</Text>
               <TextInput
                 value={note}
                 onChangeText={setNote}
-                placeholder="Add dispatch or quality note"
+                placeholder={t('supplier.incoming.notePlaceholder')}
                 placeholderTextColor={Burgundy.creamMuted}
                 multiline
                 style={[styles.input, { height: 74, textAlignVertical: 'top', paddingTop: 10 }]}
@@ -503,7 +532,7 @@ export default function IncomingManufacturerRequestsScreen() {
             <View style={styles.modalActionsRow}>
               <View style={{ flex: 1 }}>
                 <Button
-                  title="Decline"
+                  title={t('supplier.incoming.declineBtn')}
                   compact
                   variant="secondary"
                   disabled={submitting}
@@ -517,7 +546,7 @@ export default function IncomingManufacturerRequestsScreen() {
               {selectedRecipient && (
                 <View style={{ flex: 1 }}>
                   <Button
-                    title="Save Draft"
+                    title={t('supplier.incoming.saveDraftBtn')}
                     compact
                     variant="secondary"
                     disabled={submitting}
@@ -527,7 +556,11 @@ export default function IncomingManufacturerRequestsScreen() {
               )}
               <View style={{ flex: 1.4 }}>
                 <Button
-                  title={submitting ? 'Sending...' : 'Submit Quote'}
+                  title={
+                    submitting
+                      ? t('supplier.incoming.sendingBtn')
+                      : t('supplier.incoming.submitBtn')
+                  }
                   compact
                   loading={submitting}
                   disabled={submitting}

@@ -20,8 +20,10 @@ import { Button } from '@/components/common/Button';
 import { PICKLE_TYPE_OPTIONS, manufacturerProductSchema } from '@/services';
 import { useAppStore } from '@/store/useAppStore';
 import { ManufacturerProduct } from '@/types';
+import { translateCategory, translateStatus, useTranslation } from '@/lib/i18n';
 
 export default function ManufacturerProductsScreen() {
+  const { t } = useTranslation();
   const router = useRouter();
   const customerUser = useAppStore((s) => s.customerUser);
   const manufacturerProfile = useAppStore((s) => s.manufacturerProfile);
@@ -126,23 +128,23 @@ export default function ManufacturerProductsScreen() {
 
   return (
     <BurgundyCanvas>
-      <TopBar title="Manufacturer Products" showBack avatarText="SL" />
+      <TopBar title={t('manufacturer.screens.products')} showBack avatarText="SL" />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.innerColumn}>
           {!isApproved ? (
             <View style={styles.lockCard}>
               <FrostedBackdrop variant="elevated" />
               <Ionicons name="lock-closed-outline" size={26} color={Burgundy.redText} />
-              <Text style={styles.lockTitle}>Verification Required</Text>
+              <Text style={styles.lockTitle}>{t('onboardingStatus.title')}</Text>
               <Text style={styles.lockBody}>
-                Only Approved manufacturers can add or edit PicklePro product listings. Your current status is{' '}
+                {t('onboardingStatus.statuses.Approved.description')}{' '}
                 <Text style={{ fontFamily: Fonts.sansBold }}>
-                  {manufacturerProfile?.status ?? 'Draft'}
+                  {translateStatus(manufacturerProfile?.status ?? 'Draft')}
                 </Text>
                 .
               </Text>
               <Button
-                title="View verification status"
+                title={t('manufacturer.profile.verificationStatusBtn')}
                 onPress={() => router.replace('/manufacturer/onboarding-status')}
               />
             </View>
@@ -150,15 +152,15 @@ export default function ManufacturerProductsScreen() {
             <>
               <View style={styles.headerRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.title}>Pickle Product Catalog</Text>
+                  <Text style={styles.title}>{t('manufacturer.catalog.productsHeroTitle')}</Text>
                   <Text style={styles.sub}>
-                    {manufacturerProducts.length} manufacturer SKU(s) · Saved in Supabase
+                    {manufacturerProducts.length} SKU(s)
                   </Text>
                 </View>
-                <Button title="Add product" compact onPress={openNewModal} />
+                <Button title={t('manufacturer.catalog.addProductBtn')} compact onPress={openNewModal} />
               </View>
               <Button
-                title="Submit taste characteristics for approval"
+                title={t('manufacturer.more.tasteApprovals')}
                 variant="secondary"
                 fullWidth
                 onPress={() => router.push('/manufacturer/taste-submissions')}
@@ -168,11 +170,11 @@ export default function ManufacturerProductsScreen() {
                 <View style={styles.emptyCard}>
                   <FrostedBackdrop />
                   <Ionicons name="cube-outline" size={28} color={Burgundy.goldLight} />
-                  <Text style={styles.emptyTitle}>No manufacturer SKUs yet</Text>
+                  <Text style={styles.emptyTitle}>{t('manufacturer.catalog.productsHeroKicker')}</Text>
                   <Text style={styles.emptySub}>
-                    Add your verified pickle varieties, packaging jar sizes, shelf life, and ex-factory pricing.
+                    {t('manufacturer.more.productsCatalogSub')}
                   </Text>
-                  <Button title="Add first pickle SKU" onPress={openNewModal} />
+                  <Button title={t('manufacturer.catalog.addProductBtn')} onPress={openNewModal} />
                 </View>
               ) : (
                 manufacturerProducts.map((item) => (
@@ -186,7 +188,7 @@ export default function ManufacturerProductsScreen() {
                         </Text>
                       </View>
                       <StatusBadge
-                        label={item.isActive ? 'ACTIVE' : 'PAUSED'}
+                        label={item.isActive ? translateStatus('ACTIVE') : translateStatus('ON HOLD')}
                         tone={item.isActive ? 'green' : 'grey'}
                       />
                     </View>
@@ -194,19 +196,19 @@ export default function ManufacturerProductsScreen() {
                     <View style={styles.detailRow}>
                       <Text style={styles.priceText}>₹{item.sellingPrice}</Text>
                       <Text style={styles.sizesText}>
-                        Packs: {item.packagingSizes.join(' · ')}
+                        {item.packagingSizes.join(' · ')}
                       </Text>
                     </View>
 
                     <View style={styles.actionRow}>
                       <Button
-                        title="Edit"
+                        title={t('actions.edit')}
                         variant="secondary"
                         compact
                         onPress={() => openEditModal(item)}
                       />
                       <Button
-                        title="Delete"
+                        title={t('actions.delete')}
                         variant="danger"
                         compact
                         onPress={() => handleDelete(item.id)}
@@ -226,7 +228,7 @@ export default function ManufacturerProductsScreen() {
             <FrostedBackdrop variant="elevated" intensity={38} />
             <View style={styles.modalHead}>
               <Text style={styles.modalTitle}>
-                {editingId ? 'Edit Manufacturer Product' : 'New Manufacturer Product'}
+                {editingId ? t('manufacturer.catalog.editProductTitle') : t('manufacturer.catalog.addProductTitle')}
               </Text>
               <Pressable onPress={() => setModalOpen(false)} hitSlop={8}>
                 <Ionicons name="close" size={22} color={Burgundy.cream} />
@@ -237,7 +239,7 @@ export default function ManufacturerProductsScreen() {
               {errorMsg && <Text style={styles.err}>{errorMsg}</Text>}
 
               <View style={styles.field}>
-                <Text style={styles.label}>Pickle name *</Text>
+                <Text style={styles.label}>{t('manufacturer.catalog.productNameField')}</Text>
                 <TextInput
                   value={name}
                   onChangeText={setName}
@@ -248,7 +250,7 @@ export default function ManufacturerProductsScreen() {
               </View>
 
               <View style={styles.field}>
-                <Text style={styles.label}>Category *</Text>
+                <Text style={styles.label}>{t('manufacturer.catalog.categoryField')}</Text>
                 <View style={styles.chipRow}>
                   {PICKLE_TYPE_OPTIONS.map((opt) => (
                     <Pressable
@@ -257,7 +259,7 @@ export default function ManufacturerProductsScreen() {
                       style={[styles.chip, category === opt && styles.chipOn]}
                     >
                       <Text style={[styles.chipTxt, category === opt && styles.chipTxtOn]}>
-                        {opt}
+                        {translateCategory(opt)}
                       </Text>
                     </Pressable>
                   ))}
@@ -287,10 +289,10 @@ export default function ManufacturerProductsScreen() {
                   />
                 </View>
                 <View style={[styles.field, { flex: 1 }]}>
-                  <Text style={styles.label}>Selling price (₹) *</Text>
+                  <Text style={styles.label}>{t('manufacturer.catalog.priceField')}</Text>
                   <TextInput
                     value={sellingPrice}
-                    onChangeText={(t) => setSellingPrice(t.replace(/[^0-9]/g, ''))}
+                    onChangeText={(v) => setSellingPrice(v.replace(/[^0-9]/g, ''))}
                     keyboardType="number-pad"
                     placeholder="249"
                     placeholderTextColor={Burgundy.creamMuted}
@@ -300,7 +302,7 @@ export default function ManufacturerProductsScreen() {
               </View>
 
               <View style={styles.switchRow}>
-                <Text style={styles.label}>Product active for orders</Text>
+                <Text style={styles.label}>{translateStatus('ACTIVE')}</Text>
                 <Switch
                   value={isActive}
                   onValueChange={setIsActive}
@@ -310,11 +312,11 @@ export default function ManufacturerProductsScreen() {
 
               <View style={{ marginTop: 14, flexDirection: 'row', gap: 10 }}>
                 <View style={{ flex: 1 }}>
-                  <Button title="Cancel" variant="secondary" fullWidth onPress={() => setModalOpen(false)} />
+                  <Button title={t('actions.cancel')} variant="secondary" fullWidth onPress={() => setModalOpen(false)} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <Button
-                    title={editingId ? 'Save changes' : 'Create SKU'}
+                    title={t('manufacturer.catalog.saveProductBtn')}
                     fullWidth
                     loading={saving}
                     onPress={handleSave}

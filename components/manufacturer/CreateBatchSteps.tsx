@@ -37,6 +37,7 @@ import {
   PlantEmployee,
   SelectedLotAllocation,
 } from '@/types';
+import { translateStatus, useTranslation } from '@/lib/i18n';
 
 interface StepCommonProps {
   draft: BatchCreationDraft;
@@ -54,6 +55,7 @@ export function Step1ProductRecipe({
   lots,
   existingBatchIds,
 }: StepCommonProps) {
+  const { t } = useTranslation();
   const uniqueProducts = Array.from(new Set(recipes.map((r) => r.productName)));
   const productRecipes = recipes.filter((r) => r.productName === draft.productName);
   const selectedRecipe = recipes.find((r) => r.id === draft.recipeId) ?? productRecipes[0] ?? recipes[0];
@@ -153,34 +155,41 @@ export function Step1ProductRecipe({
       <View style={styles.metaBanner}>
         <FrostedBackdrop variant="elevated" intensity={28} />
         <View style={{ flex: 1 }}>
-          <Text style={styles.metaBannerLabel}>GENERATED BATCH ID</Text>
+          <Text style={styles.metaBannerLabel}>{t('manufacturer.createBatch.batchIdLabel')}</Text>
           <Text style={styles.metaBannerValue}>{draft.batchId}</Text>
         </View>
         <View style={{ alignItems: 'flex-end' }}>
-          <Text style={styles.metaBannerLabel}>CREATED ({draft.timezone})</Text>
+          <Text style={styles.metaBannerLabel}>{draft.timezone}</Text>
           <Text style={styles.metaBannerSub}>{formatDisplayDate(draft.createdAt, draft.timezone)}</Text>
         </View>
       </View>
 
       <View style={styles.card}>
         <FrostedBackdrop />
-        <Text style={styles.cardHeading}>1. Product & Approved Recipe</Text>
+        <Text style={styles.cardHeading}>{t('manufacturer.createBatch.step1Title')}</Text>
 
-        <Text style={styles.label}>Pickle product</Text>
+        <Text style={styles.label}>{t('manufacturer.createBatch.selectPickleProduct')}</Text>
         <FilterChips
           options={uniqueProducts}
           selected={draft.productName}
           onSelect={handleProductSelect}
         />
 
-        <Text style={styles.label}>Batch type</Text>
+        <Text style={styles.label}>{t('manufacturer.createBatch.batchType')}</Text>
         <FilterChips
           options={['Regular', 'Trial', 'Rework']}
           selected={draft.batchType}
           onSelect={(val) => updateDraft({ batchType: val as BatchType })}
+          getLabel={(val) =>
+            val === 'Regular'
+              ? t('manufacturer.createBatch.batchTypeRegular')
+              : val === 'Trial'
+              ? t('manufacturer.createBatch.batchTypeTrial')
+              : t('manufacturer.createBatch.batchTypeRework')
+          }
         />
 
-        <Text style={styles.label}>Select recipe formulation</Text>
+        <Text style={styles.label}>{t('manufacturer.createBatch.step2Title')}</Text>
         <View style={{ gap: 8 }}>
           {productRecipes.map((rec) => {
             const selected = rec.id === draft.recipeId;
@@ -196,12 +205,11 @@ export function Step1ProductRecipe({
                     {rec.recipeName} · {rec.version}
                   </Text>
                   <Text style={styles.selectSub}>
-                    Base yield {rec.baseYieldKg} kg · {rec.ingredients.length} ingredients ·{' '}
-                    {rec.curingRequired ? `${rec.defaultCuringDays}d curing` : 'No curing'}
+                    {rec.baseYieldKg} {t('units.kg')} · {rec.ingredients.length}
                   </Text>
                 </View>
                 <StatusBadge
-                  label={rec.approvalStatus}
+                  label={translateStatus(rec.approvalStatus)}
                   tone={isApproved ? 'green' : 'amber'}
                 />
               </Pressable>
@@ -213,19 +221,19 @@ export function Step1ProductRecipe({
           <View style={styles.warnBox}>
             <Ionicons name="alert-circle" size={16} color={Burgundy.redText} />
             <Text style={styles.warnText}>
-              Regular production batches only allow Approved recipes. Select an Approved recipe or change Batch Type to Trial / Rework.
+              {t('manufacturer.createBatch.selectApprovedRecipeWarn')}
             </Text>
           </View>
         )}
 
-        <Text style={styles.label}>Recipe version</Text>
+        <Text style={styles.label}>{t('manufacturer.createBatch.step2Title')}</Text>
         <TextInput
           value={draft.recipeVersion}
           onChangeText={(v) => updateDraft({ recipeVersion: v })}
           style={styles.input}
         />
 
-        <Text style={styles.label}>Target batch yield (kg)</Text>
+        <Text style={styles.label}>{t('manufacturer.createBatch.targetYieldKg')}</Text>
         <TextInput
           value={draft.targetKg ? String(draft.targetKg) : ''}
           onChangeText={handleTargetKgChange}
@@ -234,7 +242,7 @@ export function Step1ProductRecipe({
           style={styles.input}
         />
 
-        <Text style={styles.label}>Production location</Text>
+        <Text style={styles.label}>{t('manufacturer.profile.facilityAddress')}</Text>
         <FilterChips
           options={[...PLANT_PRODUCTION_LOCATIONS]}
           selected={draft.productionLocation}
@@ -248,7 +256,7 @@ export function Step1ProductRecipe({
 
         <View style={styles.twoCol}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.label}>Planned start (YYYY-MM-DD)</Text>
+            <Text style={styles.label}>{t('manufacturer.createBatch.plannedStartLabel')}</Text>
             <TextInput
               value={draft.plannedStartDate}
               onChangeText={(d) => {
@@ -259,7 +267,7 @@ export function Step1ProductRecipe({
             />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.label}>Expected completion</Text>
+            <Text style={styles.label}>{t('manufacturer.createBatch.plannedCompletionLabel')}</Text>
             <TextInput
               value={draft.expectedCompletionDate}
               onChangeText={(d) => updateDraft({ expectedCompletionDate: d })}
@@ -269,11 +277,11 @@ export function Step1ProductRecipe({
           </View>
         </View>
 
-        <Text style={styles.label}>Production notes</Text>
+        <Text style={styles.label}>{t('manufacturer.createBatch.notesLabel')}</Text>
         <TextInput
           value={draft.productionNotes}
           onChangeText={(v) => updateDraft({ productionNotes: v })}
-          placeholder="Optional floor or seasonal mango instructions..."
+          placeholder={t('manufacturer.createBatch.notesLabel')}
           multiline
           style={[styles.input, styles.textArea]}
         />
@@ -288,6 +296,7 @@ export function Step2LotSelection({
   recipes,
   lots,
 }: StepCommonProps) {
+  const { t } = useTranslation();
   const recipe = recipes.find((r) => r.id === draft.recipeId) ?? recipes[0];
 
   const handleToggleLot = (ingredientName: string, lot: ManufacturerInventoryLot, requiredQty: number, reqUnit: 'kg' | 'g' | 'L' | 'ml') => {
@@ -396,14 +405,14 @@ export function Step2LotSelection({
         <FrostedBackdrop variant="elevated" intensity={24} />
         <Ionicons name="shield-checkmark-outline" size={18} color={Burgundy.goldLight} />
         <Text style={styles.infoBannerText}>
-          Select inspected inventory lots per recipe ingredient. Expired, quarantined, and rejected lots are blocked. Drafts do not deduct stock.
+          {t('manufacturer.createBatch.draftSavedBanner')}
         </Text>
       </View>
 
       <Pressable onPress={handleAutoSelectAllLots} style={styles.autoBtn}>
         <FrostedBackdrop variant="pill" intensity={22} />
         <Ionicons name="flash-outline" size={15} color={Burgundy.goldLight} />
-        <Text style={styles.autoBtnText}>Auto-allocate earliest valid FEFO lots</Text>
+        <Text style={styles.autoBtnText}>{t('manufacturer.createBatch.autoAllocateFefo')}</Text>
       </Pressable>
 
       {draft.allocations.map((alloc) => {
@@ -425,12 +434,15 @@ export function Step2LotSelection({
               <View style={{ flex: 1 }}>
                 <Text style={styles.cardHeading}>{alloc.ingredientName}</Text>
                 <Text style={styles.selectSub}>
-                  Recipe need: {formatQtyWithUnit(alloc.requiredQty, alloc.unit)} · Allocated:{' '}
-                  {formatQtyWithUnit(alloc.allocatedQty, alloc.unit)}
+                  {t('manufacturer.createBatch.allocatedVsRequired', {
+                    allocated: formatQtyWithUnit(alloc.allocatedQty, alloc.unit),
+                    required: formatQtyWithUnit(alloc.requiredQty, alloc.unit),
+                    unit: '',
+                  })}
                 </Text>
               </View>
               <StatusBadge
-                label={alloc.allocationStatus}
+                label={translateStatus(alloc.allocationStatus)}
                 tone={
                   alloc.allocationStatus === 'Exact'
                     ? 'green'
@@ -477,14 +489,14 @@ export function Step2LotSelection({
                         </Text>
                       </View>
                       <StatusBadge
-                        label={check.isExpired ? 'Expired' : lot.qualityStatus}
+                        label={translateStatus(check.isExpired ? 'Expired' : lot.qualityStatus)}
                         tone={check.eligible ? 'green' : 'red'}
                       />
                     </View>
 
                     <Text style={styles.lotDates}>
-                      Purchased {lot.purchaseDate} · Received {lot.receivedDate} · Inspected {lot.inspectionDate}
-                      {lot.expiryDate ? ` · Best before ${lot.expiryDate}` : ''}
+                      {lot.purchaseDate} · {lot.receivedDate} · {lot.inspectionDate}
+                      {lot.expiryDate ? ` · ${lot.expiryDate}` : ''}
                     </Text>
 
                     {!check.eligible ? (
@@ -498,13 +510,13 @@ export function Step2LotSelection({
                           style={[styles.pickBtn, isPicked && styles.pickBtnActive]}
                         >
                           <Text style={[styles.pickBtnText, isPicked && styles.pickBtnTextActive]}>
-                            {isPicked ? 'Selected ✓' : 'Select lot'}
+                            {isPicked ? `${t('manufacturer.createBatch.pickedLot')} ✓` : t('manufacturer.createBatch.pickLot')}
                           </Text>
                         </Pressable>
 
                         {isPicked && pick && (
                           <View style={styles.qtyInline}>
-                            <Text style={styles.qtyInlineLabel}>Qty ({lot.unit}):</Text>
+                            <Text style={styles.qtyInlineLabel}>{t('manufacturer.createBatch.qtyToIssue')} ({lot.unit}):</Text>
                             <TextInput
                               value={String(pick.allocatedQty)}
                               onChangeText={(txt) => handleLotQtyChange(alloc.ingredientName, lot, txt)}
@@ -532,6 +544,7 @@ export function Step3IngredientAllocation({
   recipes,
   lots,
 }: StepCommonProps) {
+  const { t } = useTranslation();
   const recipe = recipes.find((r) => r.id === draft.recipeId) ?? recipes[0];
   const scaleFactor = roundQty(draft.targetKg / Math.max(recipe?.baseYieldKg || 1, 1));
 
@@ -548,12 +561,12 @@ export function Step3IngredientAllocation({
       <View style={styles.metaBanner}>
         <FrostedBackdrop variant="elevated" intensity={28} />
         <View style={{ flex: 1 }}>
-          <Text style={styles.metaBannerLabel}>SCALING FORMULA</Text>
+          <Text style={styles.metaBannerLabel}>{t('manufacturer.createBatch.step2Title')}</Text>
           <Text style={styles.metaBannerValue}>
-            Recipe ({recipe?.baseYieldKg ?? draft.targetKg} kg) × {scaleFactor}x = {draft.targetKg} kg
+            ({recipe?.baseYieldKg ?? draft.targetKg} {t('units.kg')}) × {scaleFactor}x = {draft.targetKg} {t('units.kg')}
           </Text>
         </View>
-        <Text style={styles.metaBannerSub}>Units preserved per ingredient</Text>
+        <Text style={styles.metaBannerSub}>{t('manufacturer.createBatch.scaleRatio', { ratio: scaleFactor })}</Text>
       </View>
 
       {draft.allocations.map((alloc) => {
@@ -571,7 +584,7 @@ export function Step3IngredientAllocation({
             <View style={styles.rowBetween}>
               <Text style={styles.cardHeading}>{alloc.ingredientName}</Text>
               <StatusBadge
-                label={alloc.allocationStatus}
+                label={translateStatus(alloc.allocationStatus)}
                 tone={
                   alloc.allocationStatus === 'Exact'
                     ? 'green'
@@ -626,11 +639,11 @@ export function Step3IngredientAllocation({
 
             {needsDeviationApproval && (
               <View style={styles.deviationBox}>
-                <Text style={styles.deviationTitle}>Recipe deviation requires reason & approval</Text>
+                <Text style={styles.deviationTitle}>{t('manufacturer.createBatch.deviationReasonLabel')}</Text>
                 <TextInput
                   value={alloc.deviationReason}
                   onChangeText={(v) => updateAllocationField(alloc.id, { deviationReason: v })}
-                  placeholder="Explain why planned/allocated quantity differs from recipe..."
+                  placeholder={t('manufacturer.createBatch.deviationReasonLabel')}
                   style={styles.input}
                 />
                 <Pressable
@@ -650,7 +663,7 @@ export function Step3IngredientAllocation({
                     color={Burgundy.goldLight}
                   />
                   <Text style={styles.checkLabel}>
-                    Approve deviation under {draft.team.supervisor} (Supervisor / QA)
+                    {t('manufacturer.createBatch.deviationApprove')} ({draft.team.supervisor})
                   </Text>
                 </Pressable>
               </View>
@@ -667,6 +680,7 @@ export function Step4TeamSchedule({
   updateDraft,
   employees,
 }: StepCommonProps) {
+  const { t } = useTranslation();
   const supervisors = employees.filter((e) => e.role === 'Supervisor').map((e) => e.fullName);
   const leads = employees.filter((e) => e.role === 'Lead Operator' || e.role === 'Supervisor').map((e) => e.fullName);
   const operators = employees.filter((e) => e.role === 'Operator' || e.role === 'Lead Operator').map((e) => e.fullName);
@@ -690,23 +704,23 @@ export function Step4TeamSchedule({
     <View style={styles.sectionGap}>
       <View style={styles.card}>
         <FrostedBackdrop />
-        <Text style={styles.cardHeading}>Production Team & Equipment</Text>
+        <Text style={styles.cardHeading}>{t('manufacturer.createBatch.step4Title')}</Text>
 
-        <Text style={styles.label}>Production supervisor</Text>
+        <Text style={styles.label}>{t('manufacturer.createBatch.supervisorLabel')}</Text>
         <FilterChips
           options={supervisors.length ? supervisors : ['K. Narayana']}
           selected={draft.team.supervisor}
           onSelect={(supervisor) => updateDraft({ team: { ...draft.team, supervisor } })}
         />
 
-        <Text style={styles.label}>Lead operator</Text>
+        <Text style={styles.label}>{t('manufacturer.dashboard.leadPrefix')}</Text>
         <FilterChips
           options={leads.length ? leads : ['R. Prasad']}
           selected={draft.team.leadOperator}
           onSelect={(leadOperator) => updateDraft({ team: { ...draft.team, leadOperator } })}
         />
 
-        <Text style={styles.label}>Supporting operators (tap to toggle)</Text>
+        <Text style={styles.label}>{t('manufacturer.settings.opsRole')}</Text>
         <View style={styles.multiChipWrap}>
           {operators.map((op) => {
             const active = draft.team.supportingOperators.includes(op);
@@ -724,21 +738,21 @@ export function Step4TeamSchedule({
           })}
         </View>
 
-        <Text style={styles.label}>Quality inspector</Text>
+        <Text style={styles.label}>{t('manufacturer.settings.qaRole')}</Text>
         <FilterChips
           options={qaInspectors.length ? qaInspectors : ['Dr. R. Venkata Rao']}
           selected={draft.team.qualityInspector}
           onSelect={(qualityInspector) => updateDraft({ team: { ...draft.team, qualityInspector } })}
         />
 
-        <Text style={styles.label}>Production shift</Text>
+        <Text style={styles.label}>{t('manufacturer.createBatch.shiftLabel')}</Text>
         <FilterChips
           options={[...PRODUCTION_SHIFTS]}
           selected={draft.team.productionShift}
           onSelect={(productionShift) => updateDraft({ team: { ...draft.team, productionShift } })}
         />
 
-        <Text style={styles.label}>Mixing vessel / equipment ID</Text>
+        <Text style={styles.label}>{t('manufacturer.createBatch.curingVessel')}</Text>
         <FilterChips
           options={[...MIXING_VESSEL_OPTIONS]}
           selected={draft.team.mixingVesselId}
@@ -749,10 +763,10 @@ export function Step4TeamSchedule({
       <View style={styles.card}>
         <FrostedBackdrop />
         <Text style={styles.cardHeading}>
-          Recipe-Specific Process Stages ({draft.stages.length} stages)
+          {t('manufacturer.createBatch.stagesChecklistHeading')} ({draft.stages.length})
         </Text>
         <Text style={styles.selectSub}>
-          Tailored for {draft.productName}. Assign operators and schedule per stage.
+          {draft.productName}
         </Text>
 
         <View style={{ gap: 10, marginTop: 6 }}>
@@ -763,14 +777,14 @@ export function Step4TeamSchedule({
                   {st.stageNumber}. {st.title}
                 </Text>
                 {st.requiresSupervisorVerification && (
-                  <StatusBadge label="Supervisor Sign-off" tone="amber" />
+                  <StatusBadge label={translateStatus('AWAITING APPROVAL')} tone="amber" />
                 )}
               </View>
               <Text style={styles.lotDates}>
-                Planned: {formatDisplayDate(st.plannedStartAt, draft.timezone)} →{' '}
+                {formatDisplayDate(st.plannedStartAt, draft.timezone)} →{' '}
                 {formatDisplayDate(st.expectedCompletionAt, draft.timezone)}
               </Text>
-              <Text style={styles.label}>Assigned operator</Text>
+              <Text style={styles.label}>{t('manufacturer.dashboard.leadPrefix')}</Text>
               <FilterChips
                 options={[draft.team.leadOperator, ...draft.team.supportingOperators].filter(
                   (v, i, arr) => v && arr.indexOf(v) === i
@@ -781,7 +795,7 @@ export function Step4TeamSchedule({
               <TextInput
                 value={st.observations}
                 onChangeText={(observations) => updateStage(st.id, { observations })}
-                placeholder="Stage prep notes or optional photo ref..."
+                placeholder={t('manufacturer.createBatch.notesLabel')}
                 style={styles.input}
               />
             </View>
@@ -796,6 +810,7 @@ export function Step5QualityPackagingCuring({
   draft,
   updateDraft,
 }: StepCommonProps) {
+  const { t } = useTranslation();
   const curingMetrics = computeCuringMetrics(draft.curing);
 
   const toggleCuringRequired = (required: boolean) => {
@@ -868,18 +883,19 @@ export function Step5QualityPackagingCuring({
       <View style={styles.card}>
         <FrostedBackdrop />
         <View style={styles.rowBetween}>
-          <Text style={styles.cardHeading}>Fermentation / Curing Plan</Text>
+          <Text style={styles.cardHeading}>{t('manufacturer.createBatch.step5Title')}</Text>
           <StatusBadge
-            label={curingMetrics.derivedStatus}
+            label={translateStatus(curingMetrics.derivedStatus)}
             tone={draft.curing.curingRequired ? 'amber' : 'grey'}
           />
         </View>
 
-        <Text style={styles.label}>Curing required</Text>
+        <Text style={styles.label}>{t('manufacturer.createBatch.curingRequiredToggle')}</Text>
         <FilterChips
           options={['Yes', 'No']}
           selected={draft.curing.curingRequired ? 'Yes' : 'No'}
           onSelect={(val) => toggleCuringRequired(val === 'Yes')}
+          getLabel={(val) => (val === 'Yes' ? t('actions.yes') : t('actions.no'))}
         />
 
         {!draft.curing.curingRequired ? (
@@ -887,19 +903,19 @@ export function Step5QualityPackagingCuring({
             <FrostedBackdrop variant="elevated" intensity={24} />
             <Ionicons name="checkmark-circle-outline" size={17} color={Burgundy.goldLight} />
             <Text style={styles.infoBannerText}>
-              Curing marked Not Applicable for this recipe. Batch proceeds directly to final QA inspection and packaging.
+              {translateStatus('NOT APPLICABLE')}
             </Text>
           </View>
         ) : (
           <>
-            <Text style={styles.label}>Curing method</Text>
+            <Text style={styles.label}>{t('manufacturer.batchDetails.tabCuring')}</Text>
             <TextInput
               value={draft.curing.method}
               onChangeText={(method) => updateDraft({ curing: { ...draft.curing, method } })}
               style={styles.input}
             />
 
-            <Text style={styles.label}>Curing vessel ID</Text>
+            <Text style={styles.label}>{t('manufacturer.createBatch.curingVessel')}</Text>
             <FilterChips
               options={[...CURING_VESSEL_OPTIONS]}
               selected={draft.curing.vesselId}
@@ -908,7 +924,7 @@ export function Step5QualityPackagingCuring({
 
             <View style={styles.twoCol}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.label}>Curing start (ISO)</Text>
+                <Text style={styles.label}>{t('manufacturer.createBatch.curingStart')}</Text>
                 <TextInput
                   value={draft.curing.startDateTime}
                   onChangeText={updateCuringStart}
@@ -917,7 +933,7 @@ export function Step5QualityPackagingCuring({
                 />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.label}>Expected duration (days)</Text>
+                <Text style={styles.label}>{t('manufacturer.createBatch.curingDurationDays')}</Text>
                 <TextInput
                   value={String(draft.curing.expectedDurationDays)}
                   onChangeText={updateCuringDuration}
@@ -931,25 +947,25 @@ export function Step5QualityPackagingCuring({
               <FrostedBackdrop variant="elevated" intensity={26} />
               <View style={styles.gridStats}>
                 <View style={styles.statBox}>
-                  <Text style={styles.statLbl}>Current Day</Text>
+                  <Text style={styles.statLbl}>{t('manufacturer.batchDetails.tabCuring')}</Text>
                   <Text style={styles.statVal}>
                     {curingMetrics.currentDay} / {curingMetrics.totalDays}
                   </Text>
                 </View>
                 <View style={styles.statBox}>
-                  <Text style={styles.statLbl}>Remaining</Text>
-                  <Text style={styles.statVal}>{curingMetrics.daysRemaining} d</Text>
+                  <Text style={styles.statLbl}>{t('units.days')}</Text>
+                  <Text style={styles.statVal}>{curingMetrics.daysRemaining} {t('units.days')}</Text>
                 </View>
                 <View style={styles.statBox}>
-                  <Text style={styles.statLbl}>Expected End</Text>
+                  <Text style={styles.statLbl}>{t('manufacturer.createBatch.plannedCompletionLabel')}</Text>
                   <Text style={styles.statVal}>{draft.curing.expectedCompletionDate}</Text>
                 </View>
               </View>
               <Text style={styles.selectSub}>
-                Planned inspections: {draft.curing.plannedInspectionDates.join(', ') || 'None'}
+                {t('manufacturer.createBatch.curingExpectedEnd', { date: draft.curing.expectedCompletionDate })}
               </Text>
               <Text style={styles.curingGateNote}>
-                Reaching expected curing completion date does NOT auto-approve this batch for sale; QA approval is required.
+                {t('manufacturer.createBatch.curingPolicyNotice')}
               </Text>
             </View>
           </>
@@ -959,9 +975,9 @@ export function Step5QualityPackagingCuring({
       {/* Quality Plan */}
       <View style={styles.card}>
         <FrostedBackdrop />
-        <Text style={styles.cardHeading}>Quality Checks & Acceptance Criteria</Text>
+        <Text style={styles.cardHeading}>{t('manufacturer.createBatch.qcChecklistHeading')}</Text>
         <Text style={styles.selectSub}>
-          Toggle applicable checks and configure plant-specific acceptance criteria.
+          {t('manufacturer.batchDetails.qcPlanTitle')}
         </Text>
         <View style={{ gap: 8, marginTop: 6 }}>
           {draft.qualityChecks.map((qc) => (
@@ -1005,9 +1021,9 @@ export function Step5QualityPackagingCuring({
       {/* Packaging Plan */}
       <View style={styles.card}>
         <FrostedBackdrop />
-        <Text style={styles.cardHeading}>Packaging Plan</Text>
+        <Text style={styles.cardHeading}>{t('manufacturer.createBatch.packagingSection')}</Text>
 
-        <Text style={styles.label}>Packaging type</Text>
+        <Text style={styles.label}>{t('manufacturer.createBatch.packagingTypeLabel')}</Text>
         <FilterChips
           options={[...PACKAGING_TYPES]}
           selected={draft.packaging.packagingType}
@@ -1016,7 +1032,7 @@ export function Step5QualityPackagingCuring({
           }
         />
 
-        <Text style={styles.label}>Jar / container material</Text>
+        <Text style={styles.label}>{t('manufacturer.createBatch.packagingTypeLabel')}</Text>
         <FilterChips
           options={[...JAR_MATERIAL_OPTIONS]}
           selected={draft.packaging.jarMaterial}
@@ -1025,7 +1041,7 @@ export function Step5QualityPackagingCuring({
           }
         />
 
-        <Text style={styles.label}>Jar size</Text>
+        <Text style={styles.label}>{t('manufacturer.createBatch.jarSizeLabel')}</Text>
         <FilterChips
           options={[...JAR_SIZE_OPTIONS]}
           selected={draft.packaging.jarSize}
@@ -1042,7 +1058,7 @@ export function Step5QualityPackagingCuring({
 
         <View style={styles.twoCol}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.label}>Planned number of jars</Text>
+            <Text style={styles.label}>{t('manufacturer.createBatch.plannedJarsLabel')}</Text>
             <TextInput
               value={String(draft.packaging.plannedJars)}
               onChangeText={(txt) =>
@@ -1055,7 +1071,7 @@ export function Step5QualityPackagingCuring({
             />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.label}>Planned packaging date</Text>
+            <Text style={styles.label}>{t('manufacturer.batchDetails.fillingDateField')}</Text>
             <TextInput
               value={draft.packaging.plannedDate}
               onChangeText={(plannedDate) =>
@@ -1068,7 +1084,7 @@ export function Step5QualityPackagingCuring({
 
         <View style={styles.twoCol}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.label}>Packaging material lot</Text>
+            <Text style={styles.label}>{t('manufacturer.createBatch.materialLotLabel')}</Text>
             <TextInput
               value={draft.packaging.packagingMaterialLot}
               onChangeText={(packagingMaterialLot) =>
@@ -1078,7 +1094,7 @@ export function Step5QualityPackagingCuring({
             />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.label}>Label version</Text>
+            <Text style={styles.label}>{t('manufacturer.batchDetails.labelVerField')}</Text>
             <TextInput
               value={draft.packaging.labelVersion}
               onChangeText={(labelVersion) =>
@@ -1089,7 +1105,7 @@ export function Step5QualityPackagingCuring({
           </View>
         </View>
 
-        <Text style={styles.label}>Batch code (printed on jar)</Text>
+        <Text style={styles.label}>{t('manufacturer.batchDetails.batchCodeField')}</Text>
         <TextInput
           value={draft.packaging.batchCode}
           onChangeText={(batchCode) =>
@@ -1098,7 +1114,7 @@ export function Step5QualityPackagingCuring({
           style={styles.input}
         />
 
-        <Text style={styles.label}>Storage instructions</Text>
+        <Text style={styles.label}>{t('manufacturer.createBatch.notesLabel')}</Text>
         <TextInput
           value={draft.packaging.storageInstructions}
           onChangeText={(storageInstructions) =>
@@ -1119,6 +1135,7 @@ export function Step6ReviewSubmit({
   draft: BatchCreationDraft;
   onJumpToStep: (step: number) => void;
 }) {
+  const { t } = useTranslation();
   const curingMetrics = computeCuringMetrics(draft.curing);
   const totalLotsLinked = draft.allocations.reduce((s, a) => s + a.selectedLots.length, 0);
   const applicableChecks = draft.qualityChecks.filter((q) => q.applicable).length;
@@ -1128,31 +1145,31 @@ export function Step6ReviewSubmit({
       <View style={styles.card}>
         <FrostedBackdrop />
         <View style={styles.rowBetween}>
-          <Text style={styles.cardHeading}>1. Product & Recipe</Text>
+          <Text style={styles.cardHeading}>{t('manufacturer.createBatch.reviewSectionProduct')}</Text>
           <Pressable onPress={() => onJumpToStep(1)}>
-            <Text style={styles.editLink}>Edit</Text>
+            <Text style={styles.editLink}>{t('actions.edit')}</Text>
           </Pressable>
         </View>
         <Text style={styles.reviewLine}>
           {draft.batchId} · {draft.productName} ({draft.recipeVersion})
         </Text>
         <Text style={styles.selectSub}>
-          {draft.batchType} batch · Target {draft.targetKg} kg · {draft.productionLocation}
+          {draft.batchType} · {draft.targetKg} {t('units.kg')} · {draft.productionLocation}
         </Text>
         <Text style={styles.selectSub}>
-          Planned start {draft.plannedStartDate} · Expected completion {draft.expectedCompletionDate}
+          {draft.plannedStartDate} → {draft.expectedCompletionDate}
         </Text>
       </View>
 
       <View style={styles.card}>
         <FrostedBackdrop />
         <View style={styles.rowBetween}>
-          <Text style={styles.cardHeading}>2 & 3. Raw Lots & Ingredient Allocations</Text>
+          <Text style={styles.cardHeading}>{t('manufacturer.createBatch.reviewSectionLots', { count: totalLotsLinked })}</Text>
           <Pressable onPress={() => onJumpToStep(2)}>
-            <Text style={styles.editLink}>Edit lots</Text>
+            <Text style={styles.editLink}>{t('actions.edit')}</Text>
           </Pressable>
         </View>
-        <Text style={styles.selectSub}>{totalLotsLinked} eligible raw material lot(s) selected</Text>
+        <Text style={styles.selectSub}>{t('manufacturer.production.rawLotsLinked', { count: totalLotsLinked })}</Text>
         <View style={{ gap: 6, marginTop: 6 }}>
           {draft.allocations.map((a) => (
             <View key={a.id} style={styles.reviewAllocRow}>
@@ -1161,7 +1178,7 @@ export function Step6ReviewSubmit({
                 {formatQtyWithUnit(a.allocatedQty, a.unit)} / {formatQtyWithUnit(a.requiredQty, a.unit)}
               </Text>
               <StatusBadge
-                label={a.allocationStatus}
+                label={translateStatus(a.allocationStatus)}
                 tone={a.allocationStatus === 'Exact' ? 'green' : 'amber'}
               />
             </View>
@@ -1172,36 +1189,35 @@ export function Step6ReviewSubmit({
       <View style={styles.card}>
         <FrostedBackdrop />
         <View style={styles.rowBetween}>
-          <Text style={styles.cardHeading}>4. Team & Process Stages</Text>
+          <Text style={styles.cardHeading}>{t('manufacturer.createBatch.reviewSectionProcess', { count: draft.stages.length })}</Text>
           <Pressable onPress={() => onJumpToStep(4)}>
-            <Text style={styles.editLink}>Edit</Text>
+            <Text style={styles.editLink}>{t('actions.edit')}</Text>
           </Pressable>
         </View>
         <Text style={styles.reviewLine}>
-          Supervisor: {draft.team.supervisor} · Lead: {draft.team.leadOperator} · QA: {draft.team.qualityInspector}
+          {draft.team.supervisor} · {draft.team.leadOperator} · {draft.team.qualityInspector}
         </Text>
         <Text style={styles.selectSub}>
-          {draft.team.productionShift} · {draft.team.mixingVesselId} · {draft.stages.length} stages configured
+          {draft.team.productionShift} · {draft.team.mixingVesselId}
         </Text>
       </View>
 
       <View style={styles.card}>
         <FrostedBackdrop />
         <View style={styles.rowBetween}>
-          <Text style={styles.cardHeading}>5. Curing, Quality & Packaging</Text>
+          <Text style={styles.cardHeading}>{t('manufacturer.createBatch.reviewSectionCuringQc')}</Text>
           <Pressable onPress={() => onJumpToStep(5)}>
-            <Text style={styles.editLink}>Edit</Text>
+            <Text style={styles.editLink}>{t('actions.edit')}</Text>
           </Pressable>
         </View>
         <Text style={styles.reviewLine}>
-          Curing:{' '}
           {draft.curing.curingRequired
-            ? `${draft.curing.expectedDurationDays} days (${draft.curing.startDateTime.slice(0, 10)} → ${curingMetrics.effectiveExpectedCompletion}) · ${draft.curing.vesselId}`
-            : 'Not Applicable'}
+            ? `${draft.curing.expectedDurationDays} ${t('units.days')} (${draft.curing.startDateTime.slice(0, 10)} → ${curingMetrics.effectiveExpectedCompletion}) · ${draft.curing.vesselId}`
+            : translateStatus('NOT APPLICABLE')}
         </Text>
         <Text style={styles.selectSub}>
-          Quality plan: {applicableChecks} checks · Packaging: {draft.packaging.plannedJars} × {draft.packaging.jarSize}{' '}
-          {draft.packaging.packagingType} (Lot {draft.packaging.packagingMaterialLot})
+          {applicableChecks} · {draft.packaging.plannedJars} × {draft.packaging.jarSize}{' '}
+          {draft.packaging.packagingType} ({draft.packaging.packagingMaterialLot})
         </Text>
       </View>
     </View>

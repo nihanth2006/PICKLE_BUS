@@ -15,6 +15,7 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { projectCustomerProductAvailability } from '@/services/productionBatchEngine';
 import { useAppStore } from '@/store/useAppStore';
 import { formatINR } from '@/utils/format';
+import { translateProductName, translateWeight, useTranslation } from '@/lib/i18n';
 
 const CATEGORY_INGREDIENT_IMAGE: Record<string, string> = {
   Mango: IMAGES.mango,
@@ -29,8 +30,10 @@ export default function CustomerProductDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { t } = useTranslation();
   const rawProducts = useAppStore((s) => s.customerProducts);
   const finishedInventoryLots = useAppStore((s) => s.finishedInventoryLots);
+  const language = useAppStore((s) => s.language);
   const products = useMemo(
     () => projectCustomerProductAvailability(rawProducts, finishedInventoryLots),
     [rawProducts, finishedInventoryLots]
@@ -68,21 +71,21 @@ export default function CustomerProductDetailScreen() {
     }
     const ingredientImg = CATEGORY_INGREDIENT_IMAGE[product.category] ?? IMAGES.spices;
     return [
-      { uri: product.image, label: 'Product jar' },
-      { uri: ingredientImg, label: 'Key ingredient' },
-      { uri: IMAGES.spices, label: 'Whole spices' },
+      { uri: product.image, label: t('customer.product.galleryJar', 'Product jar') },
+      { uri: ingredientImg, label: t('customer.product.galleryIngredient', 'Key ingredient') },
+      { uri: IMAGES.spices, label: t('customer.product.gallerySpices', 'Whole spices') },
     ];
-  }, [product]);
+  }, [product, t]);
 
   if (!product) {
     return (
       <BurgundyCanvas>
-        <TopBar title="Product details" showBack showCart />
+        <TopBar title={t('customer.product.title', 'Product details')} showBack showCart />
         <EmptyState
           icon="leaf-outline"
-          title="Pickle not found"
-          description="This product is no longer available in the demo catalogue."
-          actionLabel="Browse pickles"
+          title={t('customer.product.notFound', 'Pickle not found')}
+          description={t('customer.product.notFoundDesc', 'This product is no longer available in the demo catalogue.')}
+          actionLabel={t('customer.product.backToCatalog', 'Browse pickles')}
           onAction={() => router.replace('/customer/(tabs)/explore')}
         />
       </BurgundyCanvas>
@@ -100,23 +103,31 @@ export default function CustomerProductDetailScreen() {
   const activeImage = galleryImages[galleryIndex]?.uri ?? product.image;
 
   const infoSections = [
-    { key: 'ingredients', title: 'Ingredients supplied by manufacturer', body: product.ingredients },
+    {
+      key: 'ingredients',
+      title: t('customer.product.ingredientsTitle', 'Ingredients supplied by manufacturer'),
+      body: product.ingredients,
+    },
     {
       key: 'storage',
-      title: 'Storage & shelf life',
-      body: `${product.storage}${product.shelfLifeInfo ? `\nShelf life: ${product.shelfLifeInfo}` : ''}`,
+      title: t('customer.product.storageTitle', 'Storage & shelf life'),
+      body: `${product.storage}${product.shelfLifeInfo ? `\n${t('customer.product.shelfLifePrefix', 'Shelf life: {{info}}', { info: product.shelfLifeInfo })}` : ''}`,
     },
-    { key: 'allergens', title: 'Allergen information', body: product.allergens },
+    {
+      key: 'allergens',
+      title: t('customer.product.allergenTitle', 'Allergen information'),
+      body: product.allergens,
+    },
     {
       key: 'traceability',
-      title: 'Manufacturer & traceability',
+      title: t('customer.product.traceabilityTitle', 'Manufacturer & traceability'),
       body: `${product.maker}\nFSSAI: ${product.fssai}\n${product.traceability}`,
     },
   ];
 
   return (
     <BurgundyCanvas>
-      <TopBar title="Product details" showBack showCart />
+      <TopBar title={t('customer.product.title', 'Product details')} showBack showCart />
       <ScrollView contentContainerStyle={{ paddingBottom: 110 }} showsVerticalScrollIndicator={false}>
         <View style={styles.imageBox}>
           <Image source={getProductImageSource(activeImage)} style={styles.heroImg} contentFit="cover" />
@@ -159,22 +170,22 @@ export default function CustomerProductDetailScreen() {
           <View style={styles.starRow}>
             <Ionicons name="star" size={14} color={Burgundy.gold} />
             <Text style={styles.starText}>
-              {product.rating.toFixed(1)} · {product.reviewsCount} reviews
+              {product.rating.toFixed(1)} · {t('customer.product.reviewsCount', '{{count}} reviews', { count: product.reviewsCount })}
             </Text>
           </View>
 
-          <Text style={styles.title}>{product.name}</Text>
+          <Text style={styles.title}>{translateProductName(product.name, language)}</Text>
           <Text style={styles.maker}>{product.maker}</Text>
 
           <View style={styles.priceRow}>
             <Text style={styles.price}>{formatINR(currentOption.price)}</Text>
-            <Text style={styles.demoNote}>Authentic small-batch jar</Text>
+            <Text style={styles.demoNote}>{t('customer.product.smallBatchNote', 'Authentic small-batch jar')}</Text>
           </View>
 
           <Text style={styles.sizeHeading}>
-            Choose jar size
+            {t('customer.product.selectSize', 'Choose jar size')}
             {sizeStockCount !== undefined
-              ? ` · ${isSizeOutOfStock ? 'Out of stock' : `${sizeStockCount} jars available`}`
+              ? ` · ${isSizeOutOfStock ? t('customer.product.outOfStock', 'Out of stock') : t('customer.product.jarsAvailable', '{{count}} jars available', { count: sizeStockCount })}`
               : ''}
           </Text>
           <View style={styles.sizeRow}>
@@ -188,8 +199,8 @@ export default function CustomerProductDetailScreen() {
                   style={[styles.sizeBtn, active && styles.sizeBtnActive]}
                 >
                   <Text style={[styles.sizeText, active && styles.sizeTextActive]}>
-                    {sz.label}
-                    {stockForSz !== undefined ? (stockForSz > 0 ? ` (${stockForSz})` : ' (Sold)') : ''}
+                    {translateWeight(sz.label, language)}
+                    {stockForSz !== undefined ? (stockForSz > 0 ? ` (${stockForSz})` : ` (${t('customer.product.soldShort', 'Sold')})`) : ''}
                   </Text>
                 </Pressable>
               );
@@ -201,21 +212,23 @@ export default function CustomerProductDetailScreen() {
             <Ionicons name="car-outline" size={20} color={Burgundy.goldLight} />
             <View style={styles.deliveryCopy}>
               <Text style={styles.deliveryTitle}>
-                {isSizeOutOfStock ? 'Currently out of stock' : 'Fresh released batch ready · Est. delivery by 20 June'}
+                {isSizeOutOfStock
+                  ? t('customer.product.outOfStock', 'Currently out of stock')
+                  : t('customer.product.batchReady', 'Fresh released batch ready · Est. delivery by 20 June')}
               </Text>
               <Text style={styles.deliverySub} numberOfLines={2}>
-                Delivering to {selectedAddress}
+                {t('customer.product.deliveringTo', 'Delivering to {{address}}', { address: selectedAddress })}
               </Text>
             </View>
           </View>
 
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>A bold regional classic</Text>
+            <Text style={styles.sectionTitle}>{t('customer.product.regionalClassic', 'A bold regional classic')}</Text>
             <Text style={styles.sectionBody}>{product.description}</Text>
           </View>
 
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Product information</Text>
+            <Text style={styles.sectionTitle}>{t('customer.product.productInfo', 'Product information')}</Text>
             {infoSections.map((sec) => {
               const isOpen = openSection === sec.key;
               return (
@@ -240,7 +253,7 @@ export default function CustomerProductDetailScreen() {
           <View style={styles.cautionRow}>
             <Ionicons name="shield-checkmark-outline" size={16} color={Burgundy.mintText} />
             <Text style={styles.cautionText}>
-              Only manufacturer-supplied, approved product information is shown.
+              {t('customer.product.cautionText', 'Only manufacturer-supplied, approved product information is shown.')}
             </Text>
           </View>
         </View>
@@ -260,14 +273,14 @@ export default function CustomerProductDetailScreen() {
             />
           </Pressable>
           <View style={styles.buyBtnWrap}>
-          <Button
-            title={
-              isSizeOutOfStock
-                ? 'Out of stock'
-                : `Add to cart · ${formatINR(currentOption.price)}`
-            }
-            disabled={isSizeOutOfStock}
-            fullWidth
+            <Button
+              title={
+                isSizeOutOfStock
+                  ? t('customer.product.soldOut', 'Out of stock')
+                  : t('customer.product.addToCartPrice', 'Add to cart · {{price}}', { price: formatINR(currentOption.price) })
+              }
+              disabled={isSizeOutOfStock}
+              fullWidth
               onPress={() => {
                 if (isSizeOutOfStock) return;
                 addToCart(product, currentOption.label, currentOption.price);

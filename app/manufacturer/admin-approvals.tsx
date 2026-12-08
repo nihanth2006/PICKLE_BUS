@@ -32,6 +32,7 @@ import {
   ManufacturerProfile,
   VerificationAdminMember,
 } from '@/types';
+import { translateCategory, translateStatus, useTranslation } from '@/lib/i18n';
 
 const STATUS_FILTERS: (ManufacturerApplicationStatus | 'All')[] = [
   'All',
@@ -79,6 +80,7 @@ function formatDateTime(iso?: string): string {
 }
 
 export default function AdminManufacturerApprovalsScreen() {
+  const { t } = useTranslation();
   const router = useRouter();
   const customerUser = useAppStore((s) => s.customerUser);
   const showToast = useAppStore((s) => s.showToast);
@@ -207,14 +209,14 @@ export default function AdminManufacturerApprovalsScreen() {
   if (!isAdmin) {
     return (
       <BurgundyCanvas>
-        <TopBar title="Admin Approvals" showBack avatarText="SL" />
+        <TopBar title={t('manufacturer.screens.adminApprovals')} showBack avatarText="SL" />
         <View style={styles.centerLock}>
           <Ionicons name="shield-outline" size={32} color={Burgundy.redText} />
-          <Text style={styles.lockTitle}>Administrator Access Required</Text>
+          <Text style={styles.lockTitle}>{t('manufacturer.catalog.adminApprovalsTitle')}</Text>
           <Text style={styles.lockSub}>
-            Only verified PicklePro Administrators registered in public.admin_users can inspect manufacturer verification files and approve applications.
+            {t('register.adminNotice')}
           </Text>
-          <Button title="Return" onPress={() => router.back()} />
+          <Button title={t('actions.goBack')} onPress={() => router.back()} />
         </View>
       </BurgundyCanvas>
     );
@@ -223,7 +225,7 @@ export default function AdminManufacturerApprovalsScreen() {
   return (
     <BurgundyCanvas>
       <TopBar
-        title="Manufacturer Approvals"
+        title={t('manufacturer.screens.adminApprovals')}
         showBack
         onSignOutPress={() => {
           signOut();
@@ -235,18 +237,18 @@ export default function AdminManufacturerApprovalsScreen() {
           <View style={styles.headerRow}>
             <View style={{ flex: 1 }}>
               <View style={styles.roleHeadlineRow}>
-                <Text style={styles.title}>Admin Verification Queue</Text>
+                <Text style={styles.title}>{t('manufacturer.catalog.adminApprovalsTitle')}</Text>
                 <StatusBadge
-                  label={isSuperAdmin ? 'SUPER ADMIN' : 'VERIFICATION ADMIN'}
+                  label={translateStatus('ADMIN')}
                   tone={isSuperAdmin ? 'green' : 'amber'}
                 />
               </View>
               <Text style={styles.sub}>
-                Inspect KYC, FSSAI certificates, plant info, and approve manufacturer access
+                {t('manufacturer.more.adminApprovalsSub')}
               </Text>
             </View>
             <Button
-              title="Refresh"
+              title={t('actions.refresh')}
               variant="secondary"
               compact
               loading={loading}
@@ -257,7 +259,7 @@ export default function AdminManufacturerApprovalsScreen() {
           <TextInput
             value={searchQuery}
             onChangeText={setSearchQuery}
-            placeholder="Search company, owner, email, FSSAI or city..."
+            placeholder={t('actions.search')}
             placeholderTextColor={Burgundy.creamMuted}
             style={styles.searchInput}
           />
@@ -274,7 +276,7 @@ export default function AdminManufacturerApprovalsScreen() {
                 style={[styles.filterChip, filterStatus === st && styles.filterChipOn]}
               >
                 <Text style={[styles.filterTxt, filterStatus === st && styles.filterTxtOn]}>
-                  {st}
+                  {st === 'All' ? translateCategory('All') : translateStatus(st)}
                 </Text>
               </Pressable>
             ))}
@@ -312,14 +314,14 @@ export default function AdminManufacturerApprovalsScreen() {
                       {[app.city, app.state].filter(Boolean).join(', ') || 'Location pending'}
                     </Text>
                   </View>
-                  <StatusBadge label={app.status.toUpperCase()} tone={toneForStatus(app.status)} />
+                  <StatusBadge label={translateStatus(app.status)} tone={toneForStatus(app.status)} />
                 </View>
 
                 <View style={styles.appBottom}>
                   <Text style={styles.appMeta}>
-                    FSSAI: {app.fssaiNumber || '—'} · Submitted: {formatDateTime(app.submittedAt)}
+                    {t('onboardingStatus.fssaiLicense')}: {app.fssaiNumber || '—'} · {formatDateTime(app.submittedAt)}
                   </Text>
-                  <Text style={styles.inspectLink}>Inspect →</Text>
+                  <Text style={styles.inspectLink}>{t('actions.explore')} →</Text>
                 </View>
               </Pressable>
             ))
@@ -355,27 +357,26 @@ export default function AdminManufacturerApprovalsScreen() {
                 <View style={styles.detailBanner}>
                   <FrostedBackdrop />
                   <StatusBadge
-                    label={selectedDetail.profile.status.toUpperCase()}
+                    label={translateStatus(selectedDetail.profile.status)}
                     tone={toneForStatus(selectedDetail.profile.status)}
                   />
                   <Text style={styles.detailBannerMeta}>
-                    Submitted: {formatDateTime(selectedDetail.profile.submittedAt)} · Reviewed: {formatDateTime(selectedDetail.profile.reviewedAt)}
+                    {t('onboardingStatus.submittedAt')}: {formatDateTime(selectedDetail.profile.submittedAt)} · {t('onboardingStatus.lastReviewed')}: {formatDateTime(selectedDetail.profile.reviewedAt)}
                   </Text>
                 </View>
 
                 <View style={styles.sectionCard}>
                   <FrostedBackdrop />
-                  <Text style={styles.sectionTitle}>Owner & Business Profile</Text>
+                  <Text style={styles.sectionTitle}>{t('onboardingStatus.summaryTitle')}</Text>
                   {[
-                    ['Owner Name', selectedDetail.profile.fullName],
-                    ['Business Email', `${selectedDetail.profile.businessEmail} (${selectedDetail.profile.emailVerified ? 'Verified' : 'Unverified'})`],
-                    ['Mobile', `${selectedDetail.profile.mobileNumber} (${selectedDetail.profile.mobileVerified ? 'Verified' : 'Unverified'})`],
-                    ['Business Type', selectedDetail.profile.businessType],
-                    ['PAN / GSTIN', `${selectedDetail.profile.panNumber || '—'} · ${selectedDetail.profile.gstin || '—'}`],
-                    ['Reg. No. / Est.', `${selectedDetail.profile.businessRegNumber || '—'} · ${selectedDetail.profile.yearOfEstablishment || '—'}`],
-                    ['Business Address', `${selectedDetail.profile.businessAddress}, ${selectedDetail.profile.city}, ${selectedDetail.profile.district}, ${selectedDetail.profile.state} ${selectedDetail.profile.pinCode}`],
-                    ['Plant Address', selectedDetail.profile.manufacturingUnitAddress],
-                    ['Contact Person', `${selectedDetail.profile.contactPersonName} (${selectedDetail.profile.designation})`],
+                    [t('onboardingStatus.ownerContact'), selectedDetail.profile.fullName],
+                    [t('onboardingStatus.businessEmail'), `${selectedDetail.profile.businessEmail} (${selectedDetail.profile.emailVerified ? translateStatus('VERIFIED') : translateStatus('PENDING')})`],
+                    [t('onboardingStatus.mobileNumber'), `${selectedDetail.profile.mobileNumber} (${selectedDetail.profile.mobileVerified ? translateStatus('VERIFIED') : translateStatus('PENDING')})`],
+                    [t('onboardingStatus.businessType'), selectedDetail.profile.businessType],
+                    [t('onboardingStatus.panGstin'), `${selectedDetail.profile.panNumber || '—'} · ${selectedDetail.profile.gstin || '—'}`],
+                    [t('onboardingStatus.cityState'), `${selectedDetail.profile.city}, ${selectedDetail.profile.state} ${selectedDetail.profile.pinCode}`],
+                    [t('manufacturer.profile.facilityAddress'), selectedDetail.profile.manufacturingUnitAddress],
+                    [t('register.contactPersonReq'), `${selectedDetail.profile.contactPersonName} (${selectedDetail.profile.designation})`],
                   ].map(([k, v]) => (
                     <View key={k} style={styles.kvRow}>
                       <Text style={styles.kvLbl}>{k}</Text>
@@ -386,11 +387,10 @@ export default function AdminManufacturerApprovalsScreen() {
 
                 <View style={styles.sectionCard}>
                   <FrostedBackdrop />
-                  <Text style={styles.sectionTitle}>Manufacturing & FSSAI Credentials</Text>
+                  <Text style={styles.sectionTitle}>{t('manufacturer.profile.credentials')}</Text>
                   {[
-                    ['FSSAI License No.', selectedDetail.profile.fssaiNumber],
-                    ['FSSAI Expiry', selectedDetail.profile.fssaiExpiryDate],
-                    ['Production Capacity', selectedDetail.profile.productionCapacity],
+                    [t('manufacturer.profile.fssaiLicense'), selectedDetail.profile.fssaiNumber],
+                    [t('manufacturer.profile.productionCapacity'), selectedDetail.profile.productionCapacity],
                     ['Pickle Categories', selectedDetail.profile.pickleTypes.join(', ')],
                     ['Packaging Types', selectedDetail.profile.packagingTypes.join(', ')],
                     ['Shelf-Life Standards', selectedDetail.profile.shelfLifeStandards],
@@ -462,7 +462,7 @@ export default function AdminManufacturerApprovalsScreen() {
                       <TextInput
                         value={actionReason}
                         onChangeText={setActionReason}
-                        placeholder="Required suspension reason (shown to manufacturer)"
+                        placeholder={t('manufacturer.catalog.decisionReasonPlaceholder')}
                         placeholderTextColor={Burgundy.creamMuted}
                         multiline
                         style={[
@@ -471,7 +471,7 @@ export default function AdminManufacturerApprovalsScreen() {
                         ]}
                       />
                       <Button
-                        title="Suspend Account"
+                        title={t('manufacturer.catalog.suspendAccountBtn')}
                         variant="danger"
                         compact
                         loading={actionBusy}
@@ -481,12 +481,12 @@ export default function AdminManufacturerApprovalsScreen() {
                     </>
                   ) : selectedDetail.profile.status === 'Suspended' ? (
                     <>
-                      <Text style={styles.sectionTitle}>Suspended Manufacturer</Text>
+                      <Text style={styles.sectionTitle}>{translateStatus('SUSPENDED')}</Text>
                       <Text style={styles.emptySub}>
-                        Suspension reason: {selectedDetail.profile.rejectionReason || 'Not provided'}
+                        {selectedDetail.profile.rejectionReason || '—'}
                       </Text>
                       <Button
-                        title="Reactivate Account"
+                        title={t('manufacturer.catalog.approveAccountBtn')}
                         variant="secondary"
                         compact
                         loading={actionBusy}
@@ -496,18 +496,18 @@ export default function AdminManufacturerApprovalsScreen() {
                   ) : selectedDetail.profile.status === 'Pending' ||
                     selectedDetail.profile.status === 'Under Review' ? (
                     <>
-                      <Text style={styles.sectionTitle}>Admin Review Decision</Text>
+                      <Text style={styles.sectionTitle}>{t('manufacturer.catalog.adminApprovalsTitle')}</Text>
                       <TextInput
                         value={adminNotes}
                         onChangeText={setAdminNotes}
-                        placeholder="Internal compliance notes..."
+                        placeholder={t('manufacturer.catalog.decisionReasonPlaceholder')}
                         placeholderTextColor={Burgundy.creamMuted}
                         style={styles.input}
                       />
                       <TextInput
                         value={actionReason}
                         onChangeText={setActionReason}
-                        placeholder="Reason for rejection or document request (required)"
+                        placeholder={t('manufacturer.catalog.decisionReasonPlaceholder')}
                         placeholderTextColor={Burgundy.creamMuted}
                         multiline
                         style={[
@@ -519,7 +519,7 @@ export default function AdminManufacturerApprovalsScreen() {
                       <View style={styles.decisionGrid}>
                         {selectedDetail.profile.status === 'Pending' && (
                           <Button
-                            title="Mark Under Review"
+                            title={t('manufacturer.catalog.tabUnderReview')}
                             variant="secondary"
                             compact
                             loading={actionBusy}
@@ -527,20 +527,20 @@ export default function AdminManufacturerApprovalsScreen() {
                           />
                         )}
                         <Button
-                          title="Approve Manufacturer"
+                          title={t('manufacturer.catalog.approveAccountBtn')}
                           compact
                           loading={actionBusy}
                           onPress={() => handleAdminAction('approve')}
                         />
                         <Button
-                          title="Request More Docs"
+                          title={t('manufacturer.catalog.requestInfoBtn')}
                           variant="turmeric"
                           compact
                           loading={actionBusy}
                           onPress={() => handleAdminAction('request_docs')}
                         />
                         <Button
-                          title="Reject"
+                          title={t('manufacturer.catalog.rejectAccountBtn')}
                           variant="danger"
                           compact
                           loading={actionBusy}

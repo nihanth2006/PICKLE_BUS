@@ -21,6 +21,7 @@ import {
   SplitAllocationPlan,
 } from '@/types';
 import { buildSplitAllocationPlan } from '@/services/fpoRankingEngine';
+import { translateStatus, useTranslation } from '@/lib/i18n';
 
 /* ============================================================================
  * 1. FPO Profile Modal
@@ -40,6 +41,7 @@ export function FpoProfileModal({
   onIssuePO,
   onRequestQuote,
 }: FpoProfileModalProps) {
+  const { t } = useTranslation();
   if (!ranking) return null;
   const { fpoRecord } = ranking;
 
@@ -50,7 +52,7 @@ export function FpoProfileModal({
           <FrostedBackdrop variant="elevated" intensity={38} />
           <View style={styles.modalHeader}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.modalKicker}>REGISTERED FPO PROFILE</Text>
+              <Text style={styles.modalKicker}>{t('manufacturer.procurement.fpoModals.fpoProfileTitle')}</Text>
               <Text style={styles.modalTitle}>{fpoRecord.orgName}</Text>
               <Text style={styles.modalSub}>
                 {fpoRecord.supplierType} · {ranking.fpoLocation}
@@ -64,9 +66,9 @@ export function FpoProfileModal({
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.modalScroll}>
             <View style={styles.metaGrid}>
               <View style={styles.metaCell}>
-                <Text style={styles.metaLabel}>VERIFICATION</Text>
+                <Text style={styles.metaLabel}>{t('onboardingStatus.title')}</Text>
                 <StatusBadge
-                  label={fpoRecord.verificationStatus}
+                  label={translateStatus(fpoRecord.verificationStatus)}
                   tone={
                     fpoRecord.verificationStatus === 'Verified'
                       ? 'green'
@@ -147,7 +149,7 @@ export function FpoProfileModal({
                       </Text>
                     </View>
                     <StatusBadge
-                      label={qr.status}
+                      label={translateStatus(qr.status)}
                       tone={qr.status === 'ACCEPTED' ? 'green' : qr.status === 'ISSUE' ? 'red' : 'amber'}
                     />
                   </View>
@@ -158,10 +160,10 @@ export function FpoProfileModal({
             <View style={styles.sectionBlock}>
               <FrostedBackdrop />
               <Text style={styles.blockTitle}>
-                Delivery & Shipment Track Record ({fpoRecord.shipments.length})
+                {t('manufacturer.procurement.deliveryWindow')} ({fpoRecord.shipments.length})
               </Text>
               {fpoRecord.shipments.length === 0 ? (
-                <Text style={styles.emptySmall}>No prior shipments recorded in system.</Text>
+                <Text style={styles.emptySmall}>{t('actions.none')}</Text>
               ) : (
                 fpoRecord.shipments.slice(0, 4).map((shp) => (
                   <View key={shp.id} style={styles.miniRow}>
@@ -172,7 +174,7 @@ export function FpoProfileModal({
                       </Text>
                     </View>
                     <StatusBadge
-                      label={shp.status}
+                      label={translateStatus(shp.status)}
                       tone={shp.status === 'DELIVERED' ? 'green' : 'blue'}
                     />
                   </View>
@@ -184,7 +186,7 @@ export function FpoProfileModal({
           <View style={styles.modalActions}>
             <View style={{ flex: 1 }}>
               <Button
-                title="Request Quote"
+                title={t('manufacturer.procurement.requestQuoteBtn')}
                 variant="secondary"
                 compact
                 onPress={() => {
@@ -195,7 +197,11 @@ export function FpoProfileModal({
             </View>
             <View style={{ flex: 1 }}>
               <Button
-                title={ranking.verificationStatus === 'Verified' ? 'Issue PO' : 'PO Blocked'}
+                title={
+                  ranking.verificationStatus === 'Verified'
+                    ? t('manufacturer.procurement.issuePoBtn')
+                    : translateStatus('BLOCKED')
+                }
                 compact
                 disabled={
                   !ranking.matchedIngredientId ||
@@ -233,6 +239,7 @@ export function CompareFposModal({
   onClose,
   onIssuePO,
 }: CompareFposModalProps) {
+  const { t } = useTranslation();
   if (!visible || items.length === 0 || !requirement) return null;
 
   return (
@@ -242,7 +249,7 @@ export function CompareFposModal({
           <FrostedBackdrop variant="elevated" intensity={38} />
           <View style={styles.modalHeader}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.modalKicker}>SIDE-BY-SIDE COMPARISON</Text>
+              <Text style={styles.modalKicker}>{t('manufacturer.procurement.fpoModals.compareTitle')}</Text>
               <Text style={styles.modalTitle}>
                 {requirement.rawMaterial} ({requirement.requiredQuantity} {requirement.unit})
               </Text>
@@ -270,15 +277,15 @@ export function CompareFposModal({
                     </View>
 
                     {[
-                      ['Eligibility', item.eligibilityStatus.replace('_', ' ').toUpperCase()],
-                      ['Rate', `${formatINR(item.pricePerUnit)}/${item.unit}`],
-                      ['Available Stock', `${item.availableQuantity} ${item.unit}`],
-                      ['Est. Delivery', item.estimatedDeliveryLabel],
-                      ['Docs Status', item.docsVerified ? 'Verified' : item.verificationStatus],
-                      ['Quality (30%)', `${item.breakdown.qualityScore}/100`],
-                      ['Delivery (25%)', `${item.breakdown.deliveryScore}/100`],
-                      ['Price (25%)', `${item.breakdown.priceScore}/100`],
-                      ['Stock (20%)', `${item.breakdown.availabilityScore}/100`],
+                      [t('manufacturer.procurement.scoreLabel'), `${item.breakdown.totalScore}/100`],
+                      [t('manufacturer.procurement.priceScore'), `${formatINR(item.pricePerUnit)}/${item.unit}`],
+                      [t('manufacturer.procurement.availableQty'), `${item.availableQuantity} ${item.unit}`],
+                      [t('manufacturer.procurement.deliveryWindow'), item.estimatedDeliveryLabel],
+                      [t('onboardingStatus.title'), translateStatus(item.docsVerified ? 'VERIFIED' : item.verificationStatus)],
+                      [t('manufacturer.procurement.qualityScore'), `${item.breakdown.qualityScore}/100`],
+                      [t('manufacturer.procurement.deliveryScore'), `${item.breakdown.deliveryScore}/100`],
+                      [t('manufacturer.procurement.priceScore'), `${item.breakdown.priceScore}/100`],
+                      [t('manufacturer.procurement.reliabilityScore'), `${item.breakdown.availabilityScore}/100`],
                     ].map(([lbl, val]) => (
                       <View key={lbl} style={styles.compareCell}>
                         <Text style={styles.compareLbl}>{lbl}</Text>
@@ -287,7 +294,11 @@ export function CompareFposModal({
                     ))}
 
                     <Button
-                      title={item.verificationStatus === 'Verified' ? 'Issue PO' : 'PO Blocked'}
+                      title={
+                        item.verificationStatus === 'Verified'
+                          ? t('manufacturer.procurement.issuePoBtn')
+                          : translateStatus('BLOCKED')
+                      }
                       compact
                       disabled={
                         !item.matchedIngredientId ||
@@ -333,6 +344,7 @@ export function IssuePoModal({
   onClose,
   onSubmit,
 }: IssuePoModalProps) {
+  const { t } = useTranslation();
   const [qtyStr, setQtyStr] = useState('');
   const [freightStr, setFreightStr] = useState('2500');
   const [terms, setTerms] = useState('50% advance · Balance within 15 days of accepted delivery');
@@ -359,10 +371,10 @@ export function IssuePoModal({
           <FrostedBackdrop variant="elevated" intensity={38} />
           <View style={styles.modalHeader}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.modalKicker}>CONFIRM PURCHASE ORDER</Text>
+              <Text style={styles.modalKicker}>{t('manufacturer.procurement.fpoModals.issuePoTitle')}</Text>
               <Text style={styles.modalTitle}>{ranking.fpoName}</Text>
               <Text style={styles.modalSub}>
-                {ranking.matchedIngredientName} ({ranking.matchedGrade}) · Lot {ranking.matchedLotId}
+                {ranking.matchedIngredientName} ({ranking.matchedGrade}) · {ranking.matchedLotId}
               </Text>
             </View>
             <Pressable onPress={onClose} style={styles.closeBtn}>
@@ -379,7 +391,7 @@ export function IssuePoModal({
 
           <View style={styles.formField}>
             <Text style={styles.fieldLabel}>
-              Order Quantity ({requirement.unit}) · Max available: {ranking.availableQuantity}{' '}
+              {t('manufacturer.procurement.fpoModals.qtyField', { unit: requirement.unit })} · {ranking.availableQuantity}{' '}
               {requirement.unit}
             </Text>
             <TextInput
@@ -387,24 +399,24 @@ export function IssuePoModal({
               onChangeText={setQtyStr}
               keyboardType="numeric"
               style={styles.input}
-              placeholder={`Enter ${requirement.unit}`}
+              placeholder={t('manufacturer.procurement.fpoModals.qtyField', { unit: requirement.unit })}
             />
             {exceedsStock && (
               <Text style={styles.warnInline}>
-                Requested quantity exceeds FPO stock ({ranking.availableQuantity} {requirement.unit}). Reduce quantity or use Split PO.
+                {ranking.availableQuantity} {requirement.unit}
               </Text>
             )}
           </View>
 
           <View style={styles.row2}>
             <View style={[styles.formField, { flex: 1 }]}>
-              <Text style={styles.fieldLabel}>Unit Rate (₹/{requirement.unit})</Text>
+              <Text style={styles.fieldLabel}>{t('manufacturer.procurement.fpoModals.targetPriceField', { unit: requirement.unit })}</Text>
               <View style={styles.readonlyField}>
                 <Text style={styles.readonlyVal}>{formatINR(ranking.pricePerUnit)}</Text>
               </View>
             </View>
             <View style={[styles.formField, { flex: 1 }]}>
-              <Text style={styles.fieldLabel}>Est. Freight (₹)</Text>
+              <Text style={styles.fieldLabel}>Freight (₹)</Text>
               <TextInput
                 value={freightStr}
                 onChangeText={setFreightStr}
@@ -415,21 +427,21 @@ export function IssuePoModal({
           </View>
 
           <View style={styles.formField}>
-            <Text style={styles.fieldLabel}>Payment Terms</Text>
+            <Text style={styles.fieldLabel}>{t('manufacturer.procurement.fpoModals.paymentTermsField')}</Text>
             <TextInput value={terms} onChangeText={setTerms} style={styles.input} />
           </View>
 
           <View style={styles.summaryStrip}>
             <FrostedBackdrop variant="elevated" intensity={24} />
             <View>
-              <Text style={styles.summaryLabel}>TOTAL PO VALUE</Text>
-              <Text style={styles.summaryNote}>Deliver to: {requirement.deliveryAddress}</Text>
+              <Text style={styles.summaryLabel}>{t('manufacturer.procurement.fpoModals.estimatedTotal')}</Text>
+              <Text style={styles.summaryNote}>{requirement.deliveryAddress}</Text>
             </View>
             <Text style={styles.summaryVal}>{formatINR(total)}</Text>
           </View>
 
           <Button
-            title={submitting ? 'Submitting PO...' : 'Confirm & Issue Purchase Order'}
+            title={submitting ? t('actions.loading') : t('manufacturer.procurement.fpoModals.confirmPoBtn')}
             loading={submitting}
             disabled={submitting || qty <= 0 || exceedsStock}
             fullWidth
@@ -463,6 +475,7 @@ export function RequestQuoteModal({
   onClose,
   onSubmit,
 }: RequestQuoteModalProps) {
+  const { t } = useTranslation();
   const [packaging, setPackaging] = useState('Ventilated food-grade crates / drums');
   const [note, setNote] = useState('');
 
@@ -483,10 +496,10 @@ export function RequestQuoteModal({
           <FrostedBackdrop variant="elevated" intensity={38} />
           <View style={styles.modalHeader}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.modalKicker}>REQUEST QUOTATION (RFQ)</Text>
+              <Text style={styles.modalKicker}>{t('manufacturer.procurement.fpoModals.requestQuoteTitle')}</Text>
               <Text style={styles.modalTitle}>{ranking.fpoName}</Text>
               <Text style={styles.modalSub}>
-                {requirement.rawMaterial} · {requirement.requiredQuantity} {requirement.unit} · Target ≤{' '}
+                {requirement.rawMaterial} · {requirement.requiredQuantity} {requirement.unit} · ≤{' '}
                 {formatINR(requirement.maxPricePerUnit)}/{requirement.unit}
               </Text>
             </View>
@@ -503,12 +516,12 @@ export function RequestQuoteModal({
           ) : null}
 
           <View style={styles.formField}>
-            <Text style={styles.fieldLabel}>Required Packaging</Text>
+            <Text style={styles.fieldLabel}>{t('manufacturer.createBatch.packagingTypeLabel')}</Text>
             <TextInput value={packaging} onChangeText={setPackaging} style={styles.input} />
           </View>
 
           <View style={styles.formField}>
-            <Text style={styles.fieldLabel}>Specification & Freight Note to FPO</Text>
+            <Text style={styles.fieldLabel}>{t('manufacturer.procurement.fpoModals.notesField')}</Text>
             <TextInput
               value={note}
               onChangeText={setNote}
@@ -518,7 +531,7 @@ export function RequestQuoteModal({
           </View>
 
           <Button
-            title={submitting ? 'Sending RFQ...' : 'Send Quote Request to FPO'}
+            title={submitting ? t('actions.loading') : t('manufacturer.procurement.fpoModals.sendQuoteBtn')}
             loading={submitting}
             disabled={submitting}
             fullWidth
@@ -552,6 +565,7 @@ export function SplitProcurementModal({
   onClose,
   onConfirmSplit,
 }: SplitProcurementModalProps) {
+  const { t } = useTranslation();
   const [allocMap, setAllocMap] = useState<Record<string, string>>({});
   const [terms, setTerms] = useState('50% advance · Balance within 15 days');
 
@@ -620,12 +634,12 @@ export function SplitProcurementModal({
           <FrostedBackdrop variant="elevated" intensity={38} />
           <View style={styles.modalHeader}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.modalKicker}>MULTI-FPO SPLIT PROCUREMENT</Text>
+              <Text style={styles.modalKicker}>{t('manufacturer.procurement.fpoModals.splitOrderTitle')}</Text>
               <Text style={styles.modalTitle}>
-                Split {requirement.requiredQuantity} {requirement.unit} · {requirement.rawMaterial}
+                {requirement.requiredQuantity} {requirement.unit} · {requirement.rawMaterial}
               </Text>
               <Text style={styles.modalSub}>
-                Combine stock across ranked FPOs atomically to fulfill full volume
+                {t('manufacturer.procurement.rankingHeroTitle')}
               </Text>
             </View>
             <Pressable onPress={onClose} style={styles.closeBtn}>
@@ -692,7 +706,7 @@ export function SplitProcurementModal({
             })}
 
             <View style={styles.formField}>
-              <Text style={styles.fieldLabel}>Payment Terms</Text>
+              <Text style={styles.fieldLabel}>{t('manufacturer.procurement.fpoModals.paymentTermsField')}</Text>
               <TextInput value={terms} onChangeText={setTerms} style={styles.input} />
             </View>
           </ScrollView>
@@ -701,12 +715,12 @@ export function SplitProcurementModal({
             <FrostedBackdrop variant="elevated" intensity={24} />
             <View>
               <Text style={styles.summaryLabel}>
-                ALLOCATED {totalAllocated} / {requirement.requiredQuantity} {requirement.unit}
+                {totalAllocated} / {requirement.requiredQuantity} {requirement.unit}
               </Text>
               <Text style={styles.summaryNote}>
                 {shortfall > 0
-                  ? `Remaining shortfall: ${shortfall} ${requirement.unit}`
-                  : `100% covered across ${allocations.length} FPOs · Avg ${formatINR(currentPlan.weightedAvgPrice)}/${requirement.unit}`}
+                  ? `${shortfall} ${requirement.unit}`
+                  : `${allocations.length} FPOs · ${formatINR(currentPlan.weightedAvgPrice)}/${requirement.unit}`}
               </Text>
             </View>
             <Text style={styles.summaryVal}>{formatINR(totalCost)}</Text>
@@ -715,8 +729,8 @@ export function SplitProcurementModal({
           <Button
             title={
               submitting
-                ? 'Creating Split POs...'
-                : `Issue ${allocations.length} Split Purchase Orders`
+                ? t('actions.loading')
+                : `${t('manufacturer.procurement.fpoModals.confirmSplitBtn')} (${allocations.length})`
             }
             loading={submitting}
             disabled={submitting || allocations.length === 0 || hasStockViolation}

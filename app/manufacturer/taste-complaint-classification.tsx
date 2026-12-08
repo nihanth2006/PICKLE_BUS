@@ -20,6 +20,7 @@ import { StatusBadge } from '@/components/common/StatusBadge';
 import { FilterChips } from '@/components/common/FilterChips';
 import { useAppStore } from '@/store/useAppStore';
 import { TasteFeedbackSubmission, TasteComplaintCategory, InvestigationStatus } from '@/types';
+import { translateStatus, useTranslation } from '@/lib/i18n';
 
 const CATEGORIES: TasteComplaintCategory[] = [
   'Spice Level',
@@ -43,6 +44,7 @@ const STATUSES: InvestigationStatus[] = [
 ];
 
 export default function ManufacturerTasteComplaintClassificationScreen() {
+  const { t } = useTranslation();
   const router = useRouter();
   const showToast = useAppStore((s) => s.showToast);
   const tasteFeedbacks = useAppStore((s) => s.tasteFeedbacks);
@@ -160,7 +162,7 @@ export default function ManufacturerTasteComplaintClassificationScreen() {
       causes,
       actions
     );
-    showToast(`Investigation for ${selectedFeedback.id} updated to ${newStatus}`);
+    showToast(t('toasts.investigationUpdated', { id: selectedFeedback.id, status: translateStatus(newStatus) }));
     setSelectedFeedback(null);
   };
 
@@ -188,24 +190,24 @@ export default function ManufacturerTasteComplaintClassificationScreen() {
 
   return (
     <BurgundyCanvas>
-      <TopBar title="Taste Complaint Classification" showBack />
+      <TopBar title={t('manufacturer.screens.tasteComplaintClassification')} showBack />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
 
         {/* HERO SECTION / STATS OVERVIEW */}
         <View style={styles.heroSummaryCard}>
           <FrostedBackdrop variant="elevated" intensity={30} />
           <View style={styles.heroTop}>
-            <View>
-              <Text style={styles.heroKicker}>QUALITY INTELLIGENCE</Text>
-              <Text style={styles.heroTitle}>Sensory Complaint Engine</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.heroKicker}>{t('manufacturer.complaints.tasteIntelHero')}</Text>
+              <Text style={styles.heroTitle}>{t('manufacturer.complaints.tasteIntelTitle')}</Text>
             </View>
             <View style={styles.statBadge}>
               <Text style={styles.statBadgeVal}>{totalFeedback}</Text>
-              <Text style={styles.statBadgeLbl}>Reports</Text>
+              <Text style={styles.statBadgeLbl}>{t('manufacturer.complaints.totalFeedbackKicker')}</Text>
             </View>
           </View>
           <Text style={styles.heroSub}>
-            Customer sensory complaints auto-classified into root-cause parameters. Linked directly to batch recipe executions and formulation adjustments.
+            {t('manufacturer.complaints.tasteIntelSub')}
           </Text>
         </View>
 
@@ -214,27 +216,27 @@ export default function ManufacturerTasteComplaintClassificationScreen() {
           <View style={styles.metricCard}>
             <FrostedBackdrop />
             <Text style={styles.metricVal}>{totalFeedback}</Text>
-            <Text style={styles.metricLbl}>Total Feedback</Text>
+            <Text style={styles.metricLbl}>{t('manufacturer.complaints.totalFeedbackKicker')}</Text>
           </View>
           <View style={styles.metricCard}>
             <FrostedBackdrop />
             <Text style={[styles.metricVal, { color: Burgundy.redText }]}>{totalConcerns}</Text>
-            <Text style={styles.metricLbl}>Taste Concerns</Text>
+            <Text style={styles.metricLbl}>{t('manufacturer.complaints.openCasesKicker')}</Text>
           </View>
           <View style={styles.metricCard}>
             <FrostedBackdrop />
             <Text style={[styles.metricVal, { color: Burgundy.redText }]}>{newCount}</Text>
-            <Text style={styles.metricLbl}>New</Text>
+            <Text style={styles.metricLbl}>{t('statuses.NEW')}</Text>
           </View>
           <View style={styles.metricCard}>
             <FrostedBackdrop />
             <Text style={[styles.metricVal, { color: Burgundy.goldLight }]}>{inProgressCount}</Text>
-            <Text style={styles.metricLbl}>In Progress</Text>
+            <Text style={styles.metricLbl}>{t('statuses.IN PROGRESS')}</Text>
           </View>
           <View style={styles.metricCard}>
             <FrostedBackdrop />
             <Text style={[styles.metricVal, { color: Burgundy.mintText }]}>{completedCount}</Text>
-            <Text style={styles.metricLbl}>Completed</Text>
+            <Text style={styles.metricLbl}>{t('statuses.COMPLETED')}</Text>
           </View>
         </View>
 
@@ -243,18 +245,18 @@ export default function ManufacturerTasteComplaintClassificationScreen() {
           <FrostedBackdrop variant="pill" intensity={22} />
           <Ionicons name="alert-circle" size={18} color={Burgundy.goldLight} />
           <Text style={styles.alertText}>
-            Most Frequently Reported Concern:{' '}
-            <Text style={{ fontFamily: Fonts.sansBold }}>{mostFrequentIssue}</Text> ({categoryStats[mostFrequentIssue]?.count ?? 0} occurrences)
+            {t('manufacturer.complaints.categoryBreakdown')}:{' '}
+            <Text style={{ fontFamily: Fonts.sansBold }}>{mostFrequentIssue}</Text> ({categoryStats[mostFrequentIssue]?.count ?? 0})
           </Text>
         </View>
 
         {/* DASHBOARD NAVIGATION TABS */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabsRow}>
           {[
-            { key: 'overview', label: `All Reports (${filteredFeedbacks.length})` },
-            { key: 'categories', label: 'Category Matrix (9)' },
-            { key: 'products', label: 'Product-Wise Analysis' },
-            { key: 'batches', label: 'Batch Traceability' },
+            { key: 'overview', label: `${t('manufacturer.complaints.allStatuses')} (${filteredFeedbacks.length})` },
+            { key: 'categories', label: `${t('manufacturer.complaints.categoryBreakdown')} (9)` },
+            { key: 'products', label: t('manufacturer.catalog.productsHeroTitle') },
+            { key: 'batches', label: t('manufacturer.complaints.batchHotspots') },
           ].map((tab) => (
             <Pressable
               key={tab.key}
@@ -277,41 +279,48 @@ export default function ManufacturerTasteComplaintClassificationScreen() {
               <TextInput
                 value={searchQuery}
                 onChangeText={setSearchQuery}
-                placeholder="Search customer, product name, ID, or comments..."
+                placeholder={t('actions.search')}
                 placeholderTextColor={Burgundy.creamMuted}
                 style={styles.searchBox}
               />
 
-              <Text style={styles.filterLabel}>Filter by Complaint Category</Text>
+              <Text style={styles.filterLabel}>{t('manufacturer.complaints.allCategories')}</Text>
               <FilterChips
                 options={['All', ...CATEGORIES]}
                 selected={selectedCategory}
                 onSelect={(val) => setSelectedCategory(val as any)}
+                getLabel={(opt) => (opt === 'All' ? t('manufacturer.complaints.filterAll') : opt)}
               />
 
-              <Text style={styles.filterLabel}>Filter by Product</Text>
+              <Text style={styles.filterLabel}>{t('actions.filter')}</Text>
               <FilterChips
                 options={distinctProducts}
                 selected={selectedProductFilter}
                 onSelect={setSelectedProductFilter}
+                getLabel={(opt) => (opt === 'All' ? t('manufacturer.complaints.filterAll') : opt)}
               />
 
-              <Text style={styles.filterLabel}>Filter by Status</Text>
+              <Text style={styles.filterLabel}>{t('manufacturer.complaints.allStatuses')}</Text>
               <FilterChips
                 options={['All', ...STATUSES]}
                 selected={selectedStatusFilter}
                 onSelect={setSelectedStatusFilter}
+                getLabel={(opt) =>
+                  opt === 'All' ? t('manufacturer.complaints.filterAll') : translateStatus(opt)
+                }
               />
             </View>
 
-            <Text style={styles.secTitle}>Feedback Records ({filteredFeedbacks.length})</Text>
+            <Text style={styles.secTitle}>
+              {t('manufacturer.complaints.totalFeedbackKicker')} ({filteredFeedbacks.length})
+            </Text>
 
             {filteredFeedbacks.length === 0 ? (
               <View style={styles.emptyBox}>
                 <FrostedBackdrop />
                 <Ionicons name="search-outline" size={32} color={Burgundy.creamMuted} />
-                <Text style={styles.emptyTitle}>No matching feedback records</Text>
-                <Text style={styles.emptySub}>Try clearing filters or search keywords.</Text>
+                <Text style={styles.emptyTitle}>{t('nav.noNotifications')}</Text>
+                <Text style={styles.emptySub}>{t('actions.reset')}</Text>
               </View>
             ) : (
               filteredFeedbacks.map((f) => (
@@ -327,7 +336,7 @@ export default function ManufacturerTasteComplaintClassificationScreen() {
                       <Text style={styles.feedbackProduct}>{f.productName}</Text>
                     </View>
                     <StatusBadge
-                      label={f.investigationStatus}
+                      label={translateStatus(f.investigationStatus)}
                       tone={
                         f.investigationStatus === 'Investigation Completed'
                           ? 'green'
@@ -341,7 +350,7 @@ export default function ManufacturerTasteComplaintClassificationScreen() {
                   </View>
 
                   <Text style={styles.feedbackMeta}>
-                    Customer: {f.customerName} · Order #{f.orderId} · Batch: {f.batchRef ?? 'Batch Not Identified'} · {f.createdAt}
+                    {f.customerName} · #{f.orderId} · {f.batchRef ?? '—'} · {f.createdAt}
                   </Text>
 
                   {/* CATEGORIES PILLS */}
@@ -360,8 +369,10 @@ export default function ManufacturerTasteComplaintClassificationScreen() {
                   ) : null}
 
                   <View style={styles.cardFooter}>
-                    <Text style={styles.cardRating}>Rating: {f.overallRating}★ · Buy Again: {f.wouldBuyAgain}</Text>
-                    <Text style={styles.managePrompt}>Manage investigation →</Text>
+                    <Text style={styles.cardRating}>
+                      {f.overallRating}★ · {f.wouldBuyAgain}
+                    </Text>
+                    <Text style={styles.managePrompt}>{t('manufacturer.complaints.inspectCaseBtn')} →</Text>
                   </View>
                 </Pressable>
               ))
@@ -372,9 +383,9 @@ export default function ManufacturerTasteComplaintClassificationScreen() {
         {/* TAB 2: CATEGORY MATRIX (INTERACTIVE CARDS) */}
         {activeTab === 'categories' && (
           <View style={{ gap: 12 }}>
-            <Text style={styles.secTitle}>Interactive Category-Wise Matrix</Text>
+            <Text style={styles.secTitle}>{t('manufacturer.complaints.categoryBreakdown')}</Text>
             <Text style={styles.secSub}>
-              Tap any category to view all linked feedback records and subcategory distributions.
+              {t('manufacturer.complaints.tasteIntelSub')}
             </Text>
 
             <View style={styles.categoryGrid}>
@@ -383,7 +394,7 @@ export default function ManufacturerTasteComplaintClassificationScreen() {
                 const pct = totalFeedback > 0 ? Math.round((data.count / totalFeedback) * 100) : 0;
                 
                 // top subcategory
-                let topSub = 'None';
+                let topSub = t('actions.none');
                 let topSubCount = 0;
                 Object.entries(data.subcategories).forEach(([sub, count]) => {
                   if (count > topSubCount) {
@@ -404,7 +415,7 @@ export default function ManufacturerTasteComplaintClassificationScreen() {
                     <FrostedBackdrop />
                     <View style={styles.catCardTop}>
                       <Text style={styles.catCardName}>{cat}</Text>
-                      <StatusBadge label={`${data.count} reports`} tone={data.count > 0 ? 'amber' : 'grey'} />
+                      <StatusBadge label={`${data.count}`} tone={data.count > 0 ? 'amber' : 'grey'} />
                     </View>
 
                     <View style={styles.progressRow}>
@@ -415,10 +426,10 @@ export default function ManufacturerTasteComplaintClassificationScreen() {
                     </View>
 
                     <Text style={styles.catSubText}>
-                      Most common issue: <Text style={{ fontFamily: Fonts.sansBold }}>{topSub}</Text>
+                      <Text style={{ fontFamily: Fonts.sansBold }}>{topSub}</Text>
                     </Text>
 
-                    <Text style={styles.catDrillLink}>Click to inspect category records →</Text>
+                    <Text style={styles.catDrillLink}>{t('manufacturer.complaints.inspectCaseBtn')} →</Text>
                   </Pressable>
                 );
               })}
@@ -448,7 +459,7 @@ export default function ManufacturerTasteComplaintClassificationScreen() {
                   <Text style={styles.prodMeta}>Reported Concerns: {p.count} | Primary Issue: {p.topConcern}</Text>
                 </View>
                 <Button
-                  title="Filter Reports"
+                  title={t('actions.filter')}
                   compact
                   variant="secondary"
                   onPress={() => {
@@ -464,9 +475,9 @@ export default function ManufacturerTasteComplaintClassificationScreen() {
         {/* TAB 4: BATCH-WISE TRACEABILITY */}
         {activeTab === 'batches' && (
           <View style={{ gap: 12 }}>
-            <Text style={styles.secTitle}>Production Batch Traceability</Text>
+            <Text style={styles.secTitle}>{t('manufacturer.complaints.batchHotspots')}</Text>
             <Text style={styles.secSub}>
-              Directly links sensory complaints with production batches, recipe versions, and operator logs.
+              {t('manufacturer.dashboard.linkedToBatchesSub')}
             </Text>
 
             {[
@@ -507,10 +518,10 @@ export default function ManufacturerTasteComplaintClassificationScreen() {
                 <FrostedBackdrop />
                 <View style={styles.batchTop}>
                   <Text style={styles.batchCode}>{b.batchId}</Text>
-                  <StatusBadge label={`${b.complaintsCount} linked complaints`} tone={b.complaintsCount > 0 ? 'amber' : 'green'} />
+                  <StatusBadge label={`${b.complaintsCount}`} tone={b.complaintsCount > 0 ? 'amber' : 'green'} />
                 </View>
                 <Text style={styles.batchProdText}>{b.product} · {b.recipeVersion}</Text>
-                <Text style={styles.batchMetaText}>Production Date: {b.productionDate} · Primary Issue: {b.topIssue}</Text>
+                <Text style={styles.batchMetaText}>{b.productionDate} · {b.topIssue}</Text>
               </View>
             ))}
           </View>
@@ -525,7 +536,9 @@ export default function ManufacturerTasteComplaintClassificationScreen() {
             <View style={styles.modalSheet}>
               <FrostedBackdrop variant="elevated" intensity={38} />
               <View style={styles.modalHead}>
-                <Text style={styles.modalHeading}>Investigation: {selectedFeedback.id}</Text>
+                <Text style={styles.modalHeading}>
+                  {t('manufacturer.complaints.investigationModalTitle')}: {selectedFeedback.id}
+                </Text>
                 <Pressable onPress={() => setSelectedFeedback(null)}>
                   <Ionicons name="close" size={24} color={Burgundy.cream} />
                 </Pressable>
@@ -536,17 +549,24 @@ export default function ManufacturerTasteComplaintClassificationScreen() {
                 {/* CUSTOMER REPORT DETAILS */}
                 <View style={styles.modalCard}>
                   <FrostedBackdrop />
-                  <Text style={styles.modalSecTitle}>Customer Submission Details</Text>
-                  <Text style={styles.detailRow}>Customer: <Text style={styles.boldText}>{selectedFeedback.customerName}</Text></Text>
-                  <Text style={styles.detailRow}>Product: <Text style={styles.boldText}>{selectedFeedback.productName}</Text></Text>
-                  <Text style={styles.detailRow}>Order ID: <Text style={styles.boldText}>#{selectedFeedback.orderId}</Text> · Batch: <Text style={styles.boldText}>{selectedFeedback.batchRef ?? 'Batch Not Identified'}</Text></Text>
-                  <Text style={styles.detailRow}>Spice: {selectedFeedback.spiceFeedback} | Sour: {selectedFeedback.sournessFeedback} | Salt: {selectedFeedback.saltinessFeedback} | Oil: {selectedFeedback.oilFeedback} | Sweet: {selectedFeedback.sweetnessFeedback}</Text>
+                  <Text style={styles.modalSecTitle}>{t('manufacturer.complaints.customerAnswersHeading')}</Text>
+                  <Text style={styles.detailRow}>
+                    <Text style={styles.boldText}>{selectedFeedback.customerName}</Text> · <Text style={styles.boldText}>{selectedFeedback.productName}</Text>
+                  </Text>
+                  <Text style={styles.detailRow}>
+                    #{selectedFeedback.orderId} · {selectedFeedback.batchRef ?? '—'}
+                  </Text>
+                  <Text style={styles.detailRow}>
+                    {t('manufacturer.complaints.spice')}: {selectedFeedback.spiceFeedback} | {t('manufacturer.complaints.sourness')}: {selectedFeedback.sournessFeedback} | {t('manufacturer.complaints.saltiness')}: {selectedFeedback.saltinessFeedback} | {t('manufacturer.complaints.oilLevel')}: {selectedFeedback.oilFeedback} | {t('manufacturer.complaints.sweetness')}: {selectedFeedback.sweetnessFeedback}
+                  </Text>
                   
                   {selectedFeedback.additionalIssues.length > 0 && (
-                    <Text style={styles.detailRow}>Additional Issues: <Text style={styles.boldText}>{selectedFeedback.additionalIssues.join(', ')}</Text></Text>
+                    <Text style={styles.detailRow}>
+                      {t('manufacturer.complaints.issuesSelected')}: <Text style={styles.boldText}>{selectedFeedback.additionalIssues.join(', ')}</Text>
+                    </Text>
                   )}
 
-                  <Text style={styles.detailRow}>Rating: {selectedFeedback.overallRating}★ | Buy Again: {selectedFeedback.wouldBuyAgain}</Text>
+                  <Text style={styles.detailRow}>{selectedFeedback.overallRating}★ | {selectedFeedback.wouldBuyAgain}</Text>
                   
                   {selectedFeedback.writtenComment ? (
                     <Text style={styles.customerCommentBox}>"{selectedFeedback.writtenComment}"</Text>
@@ -559,7 +579,7 @@ export default function ManufacturerTasteComplaintClassificationScreen() {
                     <Image source={{ uri: selectedFeedback.photoUrl }} style={styles.photoImg} resizeMode="cover" />
                     <View style={styles.photoTag}>
                       <FrostedBackdrop variant="pill" intensity={24} />
-                      <Text style={styles.photoTagText}>Customer Photo</Text>
+                      <Text style={styles.photoTagText}>{t('chat.types.Ingredient photos')}</Text>
                     </View>
                   </View>
                 ) : null}
@@ -567,16 +587,17 @@ export default function ManufacturerTasteComplaintClassificationScreen() {
                 {/* INVESTIGATION MANAGEMENT */}
                 <View style={styles.modalCard}>
                   <FrostedBackdrop />
-                  <Text style={styles.modalSecTitle}>Investigation Management</Text>
+                  <Text style={styles.modalSecTitle}>{t('manufacturer.complaints.updateStatusLabel')}</Text>
 
-                  <Text style={styles.inputLabel}>Investigation Status</Text>
+                  <Text style={styles.inputLabel}>{t('manufacturer.complaints.updateStatusLabel')}</Text>
                   <FilterChips
                     options={STATUSES}
                     selected={newStatus}
                     onSelect={(val) => setNewStatus(val as InvestigationStatus)}
+                    getLabel={(opt) => translateStatus(opt)}
                   />
 
-                  <Text style={styles.inputLabel}>Assigned QA Owner</Text>
+                  <Text style={styles.inputLabel}>{t('manufacturer.createBatch.supervisorLabel')}</Text>
                   <TextInput
                     value={assignee}
                     onChangeText={setAssignee}
@@ -585,7 +606,7 @@ export default function ManufacturerTasteComplaintClassificationScreen() {
                     placeholderTextColor={Burgundy.creamMuted}
                   />
 
-                  <Text style={styles.inputLabel}>Link Production Batch</Text>
+                  <Text style={styles.inputLabel}>{t('manufacturer.complaints.batchIdPrefix', { id: '' })}</Text>
                   <TextInput
                     value={linkedBatch}
                     onChangeText={setLinkedBatch}
@@ -594,36 +615,36 @@ export default function ManufacturerTasteComplaintClassificationScreen() {
                     placeholderTextColor={Burgundy.creamMuted}
                   />
 
-                  <Text style={styles.inputLabel}>Root Cause / Possible Contributing Factors</Text>
+                  <Text style={styles.inputLabel}>{t('manufacturer.batchDetails.varianceReasonField')}</Text>
                   <TextInput
                     value={contributingFactors}
                     onChangeText={setContributingFactors}
                     style={styles.textInput}
-                    placeholder="e.g. Higher capsaicin in Guntur chilli batch, salt calibration variance"
+                    placeholder={t('manufacturer.complaints.notePlaceholder')}
                     placeholderTextColor={Burgundy.creamMuted}
                   />
 
-                  <Text style={styles.inputLabel}>QA Findings & Evaluation</Text>
+                  <Text style={styles.inputLabel}>{t('manufacturer.batchDetails.observationsField')}</Text>
                   <TextInput
                     value={findings}
                     onChangeText={setFindings}
                     multiline
                     style={[styles.textInput, { height: 64, textAlignVertical: 'top' }]}
-                    placeholder="Record QA retention jar test results..."
+                    placeholder={t('manufacturer.complaints.notePlaceholder')}
                     placeholderTextColor={Burgundy.creamMuted}
                   />
 
-                  <Text style={styles.inputLabel}>Corrective Actions</Text>
+                  <Text style={styles.inputLabel}>{t('manufacturer.batchDetails.correctiveTakenField')}</Text>
                   <TextInput
                     value={correctiveActions}
                     onChangeText={setCorrectiveActions}
                     style={styles.textInput}
-                    placeholder="e.g. Adjust mixing time, re-verify chilli grade before batching"
+                    placeholder={t('manufacturer.batchDetails.correctivePlaceholder')}
                     placeholderTextColor={Burgundy.creamMuted}
                   />
 
                   <Button
-                    title="Save Investigation Record"
+                    title={t('actions.save')}
                     variant="turmeric"
                     fullWidth
                     onPress={handleSaveInvestigation}
@@ -634,7 +655,7 @@ export default function ManufacturerTasteComplaintClassificationScreen() {
                 {/* PRIVATE INTERNAL AUDIT NOTES */}
                 <View style={styles.modalCard}>
                   <FrostedBackdrop />
-                  <Text style={styles.modalSecTitle}>Private Internal Notes (QA Team Only)</Text>
+                  <Text style={styles.modalSecTitle}>{t('manufacturer.complaints.addInternalNote')}</Text>
                   {(selectedFeedback.internalNotes ?? []).map((note) => (
                     <View key={note.id} style={styles.noteBox}>
                       <Text style={styles.noteHead}>{note.author} · {note.createdAt}</Text>
@@ -645,12 +666,12 @@ export default function ManufacturerTasteComplaintClassificationScreen() {
                   <TextInput
                     value={internalNoteText}
                     onChangeText={setInternalNoteText}
-                    placeholder="Write a private internal note..."
+                    placeholder={t('manufacturer.complaints.notePlaceholder')}
                     placeholderTextColor={Burgundy.creamMuted}
                     style={[styles.textInput, { marginTop: 6 }]}
                   />
                   <Button
-                    title="Add Internal Note"
+                    title={t('manufacturer.complaints.saveNoteBtn')}
                     compact
                     variant="secondary"
                     onPress={handleAddNote}

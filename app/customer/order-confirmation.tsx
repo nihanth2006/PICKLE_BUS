@@ -8,10 +8,12 @@ import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
 import { useAppStore } from '@/store/useAppStore';
 import { formatINR } from '@/utils/format';
+import { useTranslation } from '@/lib/i18n';
 
 export default function OrderConfirmationScreen() {
   const { orderId, total } = useLocalSearchParams<{ orderId?: string; total?: string }>();
   const router = useRouter();
+  const { t } = useTranslation();
   const selectedAddress = useAppStore((s) => s.selectedAddress);
   const customerOrders = useAppStore((s) => s.customerOrders);
 
@@ -26,53 +28,61 @@ export default function OrderConfirmationScreen() {
 
   return (
     <BurgundyCanvas style={styles.root}>
-      <TopBar title="Order confirmed" showBack onBack={() => router.replace('/customer/(tabs)')} />
+      <TopBar
+        title={t('customer.checkout.orderConfirmedTitle', 'Order confirmed')}
+        showBack
+        onBack={() => router.replace('/customer/(tabs)')}
+      />
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.checkCircle}>
           <Ionicons name="checkmark" size={34} color={Burgundy.cream} />
         </View>
 
-        <Text style={styles.kicker}>PAYMENT CONFIRMED · SIMULATED PROTOTYPE</Text>
-        <Text style={styles.title}>Your pickles are on their way.</Text>
+        <Text style={styles.kicker}>
+          {t('customer.checkout.confirmBanner', 'PAYMENT CONFIRMED · SIMULATED PROTOTYPE')}
+        </Text>
+        <Text style={styles.title}>
+          {t('customer.checkout.orderPlacedHeadline', 'Your pickles are on their way.')}
+        </Text>
         <Text style={styles.subtitle}>
-          Order #{idLabel} has been recorded. Fulfilment updates will appear in your order timeline.
+          {t('customer.checkout.confirmSub', 'Order #{{id}} has been recorded. Fulfilment updates will appear in your order timeline.', { id: idLabel })}
         </Text>
 
         <View style={styles.summaryCard}>
           <View style={styles.row}>
-            <Text style={styles.label}>Order reference</Text>
+            <Text style={styles.label}>{t('customer.checkout.orderRef', 'Order reference')}</Text>
             <Text style={styles.val}>#{idLabel}</Text>
           </View>
           <View style={styles.row}>
-            <Text style={styles.label}>Total paid</Text>
+            <Text style={styles.label}>{t('customer.checkout.totalPaid', 'Total paid')}</Text>
             <Text style={styles.val}>{formatINR(totalAmount)}</Text>
           </View>
           {matchedOrder?.paymentMethod && (
             <View style={styles.row}>
-              <Text style={styles.label}>Payment method</Text>
+              <Text style={styles.label}>{t('customer.checkout.paymentMethod', 'Payment method')}</Text>
               <Text style={styles.val}>{matchedOrder.paymentMethod}</Text>
             </View>
           )}
           <View style={styles.row}>
-            <Text style={styles.label}>Delivery address</Text>
+            <Text style={styles.label}>{t('customer.checkout.deliverTo', 'Delivery address')}</Text>
             <Text style={styles.val} numberOfLines={2}>
               {deliveryAddr}
             </Text>
           </View>
           <View style={styles.row}>
-            <Text style={styles.label}>Expected delivery</Text>
+            <Text style={styles.label}>{t('customer.checkout.expectedDelivery', 'Expected delivery')}</Text>
             <Text style={styles.val}>{expectedDate}</Text>
           </View>
         </View>
 
         <View style={styles.actions}>
           <Button
-            title="Track order"
+            title={t('customer.checkout.trackOrder', 'Track order')}
             fullWidth
             onPress={() => router.replace(`/customer/tracking/${idLabel}`)}
           />
           <Button
-            title="View my orders"
+            title={t('customer.checkout.viewAllOrders', 'View my orders')}
             variant="secondary"
             fullWidth
             onPress={() => router.replace('/customer/(tabs)/orders')}

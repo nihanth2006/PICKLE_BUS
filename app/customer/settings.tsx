@@ -9,12 +9,14 @@ import { TopBar } from '@/components/common/TopBar';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { useAppStore } from '@/store/useAppStore';
 import { LANGUAGES } from '@/constants/i18n';
+import { useTranslation } from '@/lib/i18n';
 
 export default function CustomerSettingsScreen() {
   const router = useRouter();
   const language = useAppStore((s) => s.language);
   const resetDemoData = useAppStore((s) => s.resetDemoData);
   const signOut = useAppStore((s) => s.signOut);
+  const { t } = useTranslation();
 
   const [orderAlerts, setOrderAlerts] = useState(true);
   const [promoAlerts, setPromoAlerts] = useState(false);
@@ -24,7 +26,7 @@ export default function CustomerSettingsScreen() {
 
   return (
     <BurgundyCanvas style={styles.root}>
-      <TopBar title="Settings" showBack />
+      <TopBar title={t('customer.settings.title', 'Settings')} showBack />
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.card}>
           <FrostedBackdrop />
@@ -33,7 +35,7 @@ export default function CustomerSettingsScreen() {
             style={styles.row}
           >
             <View style={styles.rowCopy}>
-              <Text style={styles.rowTitle}>App language</Text>
+              <Text style={styles.rowTitle}>{t('customer.settings.appLanguage', 'App language')}</Text>
               <Text style={styles.rowSub}>{currentLang}</Text>
             </View>
             <Ionicons name="chevron-forward" size={16} color={Burgundy.goldLight} />
@@ -41,8 +43,8 @@ export default function CustomerSettingsScreen() {
 
           <View style={styles.row}>
             <View style={styles.rowCopy}>
-              <Text style={styles.rowTitle}>Order & dispatch updates</Text>
-              <Text style={styles.rowSub}>Recorded fulfilment milestones</Text>
+              <Text style={styles.rowTitle}>{t('customer.settings.orderAlerts', 'Order & dispatch updates')}</Text>
+              <Text style={styles.rowSub}>{t('customer.settings.orderAlertsSub', 'Recorded fulfilment milestones')}</Text>
             </View>
             <Switch
               value={orderAlerts}
@@ -54,8 +56,8 @@ export default function CustomerSettingsScreen() {
 
           <View style={[styles.row, styles.lastRow]}>
             <View style={styles.rowCopy}>
-              <Text style={styles.rowTitle}>Seasonal harvest announcements</Text>
-              <Text style={styles.rowSub}>New Avakaya & Gongura batches</Text>
+              <Text style={styles.rowTitle}>{t('customer.settings.promoAlerts', 'Seasonal harvest announcements')}</Text>
+              <Text style={styles.rowSub}>{t('customer.settings.promoAlertsSub', 'New Avakaya & Gongura batches')}</Text>
             </View>
             <Switch
               value={promoAlerts}
@@ -70,8 +72,8 @@ export default function CustomerSettingsScreen() {
           <FrostedBackdrop />
           <Pressable onPress={() => setConfirmReset(true)} style={[styles.row, styles.lastRow]}>
             <View style={styles.rowCopy}>
-              <Text style={styles.rowTitle}>Reset prototype demo data</Text>
-              <Text style={styles.rowSub}>Restore initial orders, cart & listings</Text>
+              <Text style={styles.rowTitle}>{t('customer.settings.resetDemo', 'Reset prototype demo data')}</Text>
+              <Text style={styles.rowSub}>{t('customer.settings.resetDemoSub', 'Restore initial orders, cart & listings')}</Text>
             </View>
             <Ionicons name="refresh-outline" size={18} color={Burgundy.goldLight} />
           </Pressable>
@@ -84,14 +86,14 @@ export default function CustomerSettingsScreen() {
           }}
           style={styles.signOutBtn}
         >
-          <Text style={styles.signOutText}>Sign out</Text>
+          <Text style={styles.signOutText}>{t('customer.settings.signOut', 'Sign out')}</Text>
         </Pressable>
       </ScrollView>
 
       <ConfirmDialog
         visible={confirmReset}
-        title="Reset demo data?"
-        message="This restores all orders, cart items, inventory lots, and batches to the initial demo state."
+        title={t('customer.settings.resetConfirmTitle', 'Reset demo data?')}
+        message={t('customer.settings.resetConfirmMessage', 'This restores all orders, cart items, inventory lots, and batches to the initial demo state.')}
         confirmLabel="Reset"
         onConfirm={() => {
           resetDemoData();

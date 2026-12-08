@@ -27,6 +27,11 @@ import {
 import { ComboOffer, createComboCartItem } from '@/data/mock/comboOffers';
 import { b2bSupabaseRepository } from '@/data/repositories/b2bSupabaseRepository';
 import {
+  applyI18nLanguage,
+  persistLanguageLocally,
+  syncLanguagePreferenceToUserMetadata,
+} from '@/lib/i18n';
+import {
   CustomerAuthUser,
   customerSupabaseRepository,
 } from '@/data/repositories/customerSupabaseRepository';
@@ -600,7 +605,12 @@ export const useAppStore = create<AppState>()(
 
       setHasHydrated: (_hasHydrated) => set({ _hasHydrated }),
       setRole: (role) => set({ role }),
-      setLanguage: (language) => set({ language }),
+      setLanguage: (language) => {
+        set({ language });
+        applyI18nLanguage(language).catch(() => {});
+        persistLanguageLocally(language).catch(() => {});
+        syncLanguagePreferenceToUserMetadata(language).catch(() => {});
+      },
       completeOnboarding: () => set({ hasCompletedOnboarding: true }),
       signIn: (role) => set({ role, isAuthenticated: true }),
       signOut: () => {
