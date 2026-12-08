@@ -37,8 +37,49 @@ import {
   matchListingToOpenRequests,
 } from '@/services/fpoRankingEngine';
 import {
+  INITIAL_MANUFACTURER_INVENTORY_LOTS,
+  INITIAL_PICKLE_RECIPES,
+  INITIAL_PLANT_EMPLOYEES,
+  createInitialBatchDraft,
+} from '@/data/mock/productionSeed';
+import {
+  addDaysToIsoDate,
+  allocateFefoDeductions,
+  buildInitialDateHistory,
+  buildScaledAllocations,
+  calculateExpectedCuringCompletion,
+  calculatePackagedKgFromLines,
+  computeBatchReconciliation,
+  computeCuringMetrics,
+  createTimelineEvent,
+  deriveBatchDatesFromPackaging,
+  estimatePlannedJars,
+  evaluateBatchReleaseReadiness,
+  evaluateLotEligibility,
+  formatQtyWithUnit,
+  getRemainingJarsInLot,
+  getSellableLotsForProductSize,
+  getTodayIsoDate,
+  isAuthorizedQaApprover,
+  parseJarGrams,
+  roundQty,
+} from '@/services/productionBatchEngine';
+import { computeNotebookSummary } from '@/services/notebookExcelService';
+import { computeNotebookFingerprint } from '@/services/demandForecastingEngine';
+import {
   AppNotification,
   AuditLogEntry,
+  BatchCreationDraft,
+  BatchDateHistoryEntry,
+  BatchMaterialReturn,
+  BatchPackagingLine,
+  BatchPackagingPlan,
+  BatchProcessStage,
+  BatchQualityCheckItem,
+  BatchReconciliationRecord,
+  BatchReleaseDecision,
+  BatchReleaseDecisionRecord,
+  BatchStatusHistoryEntry,
   CartItem,
   CategoryRecord,
   ChatMessage,
@@ -46,7 +87,10 @@ import {
   Conversation,
   CustomerOrder,
   CustomerProduct,
+  CuringObservationEntry,
+  FinishedBatchInventoryLot,
   FinishedGoodSku,
+  FinishedInventoryLotStatus,
   FpoMarketplaceQuote,
   FpoProductListing,
   FpoRankingResult,
@@ -57,12 +101,20 @@ import {
   ManufacturerBankDetails,
   ManufacturerComplaint,
   ManufacturerDocument,
+  ManufacturerInventoryLot,
   ManufacturerListingMatch,
   ManufacturerProduct,
   ManufacturerProfile,
+  NotebookApprovalEvent,
+  NotebookApprovalStatus,
+  NotebookDigitizationRecord,
+  PickleRecipe,
+  PlantEmployee,
   ProcurementNotification,
   ProcurementRequirement,
   ProductionBatch,
+  QualityCheckApprovalStatus,
+  QualityCheckResultStatus,
   QualityRecord,
   QuotationRequest,
   RegisteredFpoRecord,
@@ -79,7 +131,17 @@ import {
   TasteFeedbackSubmission,
   InvestigationStatus,
   TasteComplaintCategory,
+  WholesaleShopProspect,
+  RepackagingJob,
+  WholesaleOffer,
+  WholesaleOrder,
 } from '@/types';
+import {
+  INITIAL_WHOLESALE_SHOPS,
+  INITIAL_REPACKAGING_JOBS,
+  INITIAL_WHOLESALE_OFFERS,
+  INITIAL_WHOLESALE_ORDERS,
+} from '@/data/mock/slowStockSeed';
 
 interface AppState {
   _hasHydrated: boolean;
@@ -117,7 +179,14 @@ interface AppState {
 
   // Manufacturer
   batches: ProductionBatch[];
+  pickleRecipes: PickleRecipe[];
+  inventoryLots: ManufacturerInventoryLot[];
+  plantEmployees: PlantEmployee[];
+  activePlantStaffId: string;
+  batchCreationDraft: BatchCreationDraft | null;
   finishedGoods: FinishedGoodSku[];
+  finishedInventoryLots: FinishedBatchInventoryLot[];
+  releaseLocks: Record<string, boolean>;
   supplierComparisons: SupplierComparisonItem[];
   procurementRequests: ProcurementRequirement[];
   registeredFpos: RegisteredFpoRecord[];
@@ -132,6 +201,11 @@ interface AppState {
   manufacturerDocuments: ManufacturerDocument[];
   manufacturerProducts: ManufacturerProduct[];
   manufacturerOnboardingAuditLogs: ManufacturerAuditLog[];
+  digitizedNotebooks: NotebookDigitizationRecord[];
+  wholesaleShops: WholesaleShopProspect[];
+  repackagingJobs: RepackagingJob[];
+  wholesaleOffers: WholesaleOffer[];
+  wholesaleOrders: WholesaleOrder[];
 
   // Two-Way Marketplace
   myFpoListings: FpoProductListing[];
@@ -193,7 +267,7 @@ interface AppState {
   setDefaultAddress: (id: string) => void;
   toggleWishlist: (productId: string) => void;
   saveTasteProfile: (profile: TasteProfile) => Promise<{ ok: boolean; error?: string }>;
-  placeCustomerOrder: (paymentMethod: string) => CustomerOrder;
+  placeCustomerOrder: (paymentMethod: string) => CustomerOrder | null;
   cancelCustomerOrder: (orderId: string) => void;
   advanceCustomerOrderStep: (orderId: string) => void;
   submitReturnRequest: (req: Omit<ReturnRequest, 'id' | 'status' | 'createdAt'>) => ReturnRequest;
@@ -216,8 +290,122 @@ interface AppState {
   addQualityRecord: (ingredientName: string, lotId: string, notes: string) => void;
 
   // Manufacturer actions
+  setActivePlantStaff: (staffId: string) => void;
   createProductionBatch: (productName: string, recipeVersion: string, targetKg: number, operator: string) => ProductionBatch;
+  initOrLoadBatchDraft: (forceNew?: boolean) => BatchCreationDraft;
+  updateBatchDraft: (patch: Partial<BatchCreationDraft>) => void;
+  clearBatchDraft: () => void;
+  saveBatchAsDraft: () => Promise<{ ok: boolean; batch?: ProductionBatch; error?: string }>;
+  submitProductionBatchFromDraft: () => Promise<{ ok: boolean; batch?: ProductionBatch; error?: string }>;
+  updateBatchStageExecution: (
+    batchId: string,
+    stageId: string,
+    patch: Partial<BatchProcessStage>,
+    actorName?: string
+  ) => void;
+  recordStageSupervisorVerification: (batchId: string, stageId: string, verifierName?: string) => { ok: boolean; error?: string };
+  recordActualIngredientConsumption: (
+    batchId: string,
+    allocationId: string,
+    actualQty: number,
+    actorName?: string
+  ) => void;
+  returnUnusedBatchMaterial: (
+    batchId: string,
+    allocationId: string,
+    lotRecordId: string,
+    returnedQty: number,
+    reason: string
+  ) => { ok: boolean; error?: string };
+  addCuringObservation: (batchId: string, observation: string, photoUri?: string) => void;
+  extendBatchCuring: (batchId: string, extraDays: number, reason: string, actorName?: string) => { ok: boolean; error?: string };
+  recordCuringInspection: (batchId: string, inspectionDateIso: string, note: string, actorName?: string, photoUri?: string) => void;
+  completeBatchCuring: (batchId: string, approveRelease: boolean, actorName?: string) => { ok: boolean; error?: string };
+  updateBatchQualityCheck: (
+    batchId: string,
+    checkId: string,
+    status: QualityCheckResultStatus,
+    notes?: string,
+    actorName?: string
+  ) => void;
+  evaluateBatchQualityCheck: (
+    batchId: string,
+    checkId: string,
+    payload: {
+      expectedCriteria?: string;
+      actualResult?: string;
+      status: QualityCheckResultStatus;
+      notes?: string;
+      evidenceUri?: string;
+      correctiveAction?: string;
+      reinspectionResult?: string;
+      approvalStatus?: QualityCheckApprovalStatus;
+    }
+  ) => { ok: boolean; error?: string };
+  updateBatchPackagingExecution: (
+    batchId: string,
+    patch: Partial<BatchPackagingPlan>,
+    actorName?: string
+  ) => void;
+  upsertBatchPackagingLine: (
+    batchId: string,
+    line: Omit<BatchPackagingLine, 'id' | 'jarGrams'> & { id?: string; jarGrams?: number }
+  ) => { ok: boolean; error?: string };
+  completeBatchPackagingLine: (
+    batchId: string,
+    lineId: string,
+    finalInspectionPassed: boolean
+  ) => { ok: boolean; error?: string };
+  saveBatchReconciliation: (
+    batchId: string,
+    input: {
+      preparedKg: number;
+      finishedKg: number;
+      samplesKg: number;
+      processWastageKg: number;
+      packagingLossKg: number;
+      rejectedKg: number;
+      varianceExplanation?: string;
+    }
+  ) => { ok: boolean; reconciliation?: BatchReconciliationRecord; error?: string };
+  executeFinalBatchRelease: (
+    batchId: string,
+    decision: BatchReleaseDecision,
+    reason: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  publishBatchToCustomerShop: (batchId: string) => Promise<{ ok: boolean; error?: string }>;
+  updateReleasedBatchLotStatus: (
+    batchId: string,
+    status: FinishedInventoryLotStatus,
+    reason: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   updateBatchStatus: (batchId: string, status: ProductionBatch['status'], reviewNote?: string) => void;
+  saveDigitizedNotebookRecord: (
+    input: Omit<
+      NotebookDigitizationRecord,
+      | 'id'
+      | 'createdAt'
+      | 'calculatedTotalQty'
+      | 'calculatedTotalSales'
+      | 'approvalStatus'
+      | 'approvalHistory'
+      | 'sourceFingerprint'
+    > & {
+      approveImmediately?: boolean;
+      approvalNote?: string;
+    }
+  ) => NotebookDigitizationRecord;
+  updateNotebookApprovalStatus: (
+    recordId: string,
+    status: NotebookApprovalStatus,
+    note?: string
+  ) => { ok: boolean; error?: string };
+  prefillBatchDraftFromForecast: (params: {
+    productId: string;
+    recipeId: string;
+    recommendedKg: number;
+    forecastSummaryNote: string;
+  }) => { ok: boolean; error?: string };
   createManufacturerPO: (supplierName: string, ingredientName: string, qtyKg: number, pricePerKg: number) => SupplierOrder;
   updateComplaintSeverity: (id: string, severity: ManufacturerComplaint['severity'], category?: string) => void;
   loadRegisteredFpos: () => Promise<RegisteredFpoRecord[]>;
@@ -291,6 +479,16 @@ interface AppState {
     nextStatus: 'CONFIRMED' | 'PREPARING' | 'DISPATCHED' | 'COMPLETED'
   ) => Promise<void>;
 
+  // Slow Stock & Redistribution actions
+  addWholesaleShop: (shop: Omit<WholesaleShopProspect, 'id' | 'contactHistory'>) => WholesaleShopProspect;
+  updateWholesaleShop: (id: string, patch: Partial<WholesaleShopProspect>) => void;
+  addWholesaleShopContactNote: (shopId: string, actor: string, action: string, note: string) => void;
+  executeRepackagingJob: (job: Omit<RepackagingJob, 'id' | 'createdAt'>) => RepackagingJob;
+  createWholesaleOffer: (offer: Omit<WholesaleOffer, 'id' | 'createdAt'>) => WholesaleOffer;
+  updateWholesaleOfferStatus: (offerId: string, status: WholesaleOffer['status']) => void;
+  createWholesaleOrderFromOffer: (offerId: string, agreedPrice: number, paymentTerms: string) => WholesaleOrder;
+  updateWholesaleOrderStatus: (orderId: string, status: WholesaleOrder['status']) => void;
+
   // Shared actions
   setActiveConversation: (id: string) => void;
   sendChatMessage: (conversationId: string, text: string, attachment?: Partial<ChatMessage>) => void;
@@ -357,7 +555,14 @@ export const useAppStore = create<AppState>()(
       invoices: INITIAL_INVOICES,
 
       batches: INITIAL_BATCHES,
+      pickleRecipes: INITIAL_PICKLE_RECIPES,
+      inventoryLots: INITIAL_MANUFACTURER_INVENTORY_LOTS,
+      plantEmployees: INITIAL_PLANT_EMPLOYEES,
+      activePlantStaffId: 'emp-8',
+      batchCreationDraft: null,
       finishedGoods: INITIAL_FINISHED_GOODS,
+      finishedInventoryLots: [],
+      releaseLocks: {},
       supplierComparisons: INITIAL_SUPPLIER_COMPARISON,
       procurementRequests: [],
       registeredFpos: [],
@@ -372,6 +577,11 @@ export const useAppStore = create<AppState>()(
       manufacturerDocuments: [],
       manufacturerProducts: [],
       manufacturerOnboardingAuditLogs: [],
+      digitizedNotebooks: [],
+      wholesaleShops: INITIAL_WHOLESALE_SHOPS,
+      repackagingJobs: INITIAL_REPACKAGING_JOBS,
+      wholesaleOffers: INITIAL_WHOLESALE_OFFERS,
+      wholesaleOrders: INITIAL_WHOLESALE_ORDERS,
 
       myFpoListings: [],
       marketplaceListings: [],
@@ -453,8 +663,13 @@ export const useAppStore = create<AppState>()(
           updates.customerProducts = payload.products;
         }
         if (payload.user) {
+          const nextAuthorizedRoles =
+            payload.authorizedRoles ?? payload.user.authorizedRoles ?? ['customer'];
           updates.customerUser = payload.user;
-          updates.authorizedRoles = payload.authorizedRoles ?? payload.user.authorizedRoles ?? ['customer'];
+          updates.authorizedRoles = nextAuthorizedRoles;
+          if (nextAuthorizedRoles.length > 0 && !nextAuthorizedRoles.includes(get().role)) {
+            updates.role = nextAuthorizedRoles[0];
+          }
           updates.supplierProfile = payload.supplierProfile ?? null;
           updates.isAuthenticated = true;
           updates.tasteProfile = payload.tasteProfile ?? INITIAL_TASTE_PROFILE;
@@ -543,7 +758,12 @@ export const useAppStore = create<AppState>()(
         if (payload.qualityRecords) updates.qualityRecords = payload.qualityRecords;
         if (payload.invoices) updates.invoices = payload.invoices;
         if (payload.batches) updates.batches = payload.batches;
+        if (payload.pickleRecipes) updates.pickleRecipes = payload.pickleRecipes;
+        if (payload.inventoryLots) updates.inventoryLots = payload.inventoryLots;
+        if (payload.plantEmployees) updates.plantEmployees = payload.plantEmployees;
         if (payload.finishedGoods) updates.finishedGoods = payload.finishedGoods;
+        if (payload.finishedInventoryLots) updates.finishedInventoryLots = payload.finishedInventoryLots;
+        if (payload.digitizedNotebooks) updates.digitizedNotebooks = payload.digitizedNotebooks;
         if (payload.manufacturerComplaints) updates.manufacturerComplaints = payload.manufacturerComplaints;
         if (payload.auditLogs) updates.auditLogs = payload.auditLogs;
         if (payload.conversations) updates.conversations = payload.conversations;
@@ -565,6 +785,24 @@ export const useAppStore = create<AppState>()(
         const idx = current.findIndex(
           (i) => i.productId === product.id && i.sizeLabel === chosenSize
         );
+        const existingQty = idx >= 0 ? current[idx].quantity : 0;
+
+        // Strict FEFO cap when product is batch-managed via released inventory lots
+        const allLots = get().finishedInventoryLots;
+        const hasBatchLotsForProduct = allLots.some((l) => l.productId === product.id);
+        if (hasBatchLotsForProduct) {
+          const sellable = getSellableLotsForProductSize(allLots, product.id, chosenSize);
+          const maxAvail = sellable.reduce((s, l) => s + getRemainingJarsInLot(l), 0);
+          if (maxAvail <= 0) {
+            set({ toastMessage: `${product.name} (${chosenSize}) has no published released jars available.` });
+            return;
+          }
+          if (existingQty + 1 > maxAvail) {
+            set({ toastMessage: `Only ${maxAvail} released jar(s) available for ${product.name} (${chosenSize}).` });
+            return;
+          }
+        }
+
         let syncedItem: CartItem;
         if (idx >= 0) {
           const updated = [...current];
@@ -615,6 +853,19 @@ export const useAppStore = create<AppState>()(
       },
 
       updateCartQty: (productId, sizeLabel, delta) => {
+        if (delta > 0) {
+          const allLots = get().finishedInventoryLots;
+          if (allLots.some((l) => l.productId === productId)) {
+            const currentItem = get().cart.find((i) => i.productId === productId && i.sizeLabel === sizeLabel);
+            const nextQty = (currentItem?.quantity ?? 0) + delta;
+            const sellable = getSellableLotsForProductSize(allLots, productId, sizeLabel);
+            const maxAvail = sellable.reduce((s, l) => s + getRemainingJarsInLot(l), 0);
+            if (nextQty > maxAvail) {
+              set({ toastMessage: `Cannot exceed ${maxAvail} released jar(s) in stock.` });
+              return;
+            }
+          }
+        }
         const next = get()
           .cart.map((item) =>
             item.productId === productId && item.sizeLabel === sizeLabel
@@ -737,7 +988,13 @@ export const useAppStore = create<AppState>()(
       },
 
       placeCustomerOrder: (paymentMethod) => {
-        const { cart, promoCode, selectedAddress, customerOrders } = get();
+        const { cart, promoCode, selectedAddress, customerOrders, finishedInventoryLots } = get();
+        const fefoCheck = allocateFefoDeductions(finishedInventoryLots, cart);
+        if (!fefoCheck.ok) {
+          set({ toastMessage: fefoCheck.error || 'Selected items exceed released stock.' });
+          return null;
+        }
+
         const subtotal = cart.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
         const discount = promoCode ? Math.round(subtotal * 0.1) : 0;
         const tax = Math.round((subtotal - discount) * 0.085);
@@ -745,9 +1002,9 @@ export const useAppStore = create<AppState>()(
         const orderId = `PP-C-${Math.floor(290000 + Math.random() * 90000)}`;
         const newOrder: CustomerOrder = {
           id: orderId,
-          date: '16 Jun 2026',
+          date: getTodayIsoDate(),
           status: 'CONFIRMED',
-          expectedDate: '21 June 2026',
+          expectedDate: addDaysToIsoDate(getTodayIsoDate(), 5),
           items: [...cart],
           subtotal,
           discount,
@@ -761,17 +1018,29 @@ export const useAppStore = create<AppState>()(
             { label: 'Packed', timestamp: 'Scheduled tomorrow', completed: false },
             { label: 'Dispatched', timestamp: 'Pending', completed: false },
             { label: 'Out for delivery', timestamp: 'Pending', completed: false },
-            { label: 'Delivered', timestamp: 'Expected 21 Jun', completed: false },
+            { label: 'Delivered', timestamp: 'Expected in 5 days', completed: false },
           ],
         };
         set({
           customerOrders: [newOrder, ...customerOrders],
+          finishedInventoryLots: fefoCheck.updatedLots,
           cart: [],
           promoCode: '',
           toastMessage: `Order #${orderId} confirmed`,
         });
         customerSupabaseRepository.createOrder(newOrder).catch(() => {});
         customerSupabaseRepository.clearCart().catch(() => {});
+        if (fefoCheck.deductions.length > 0) {
+          b2bSupabaseRepository
+            .consumeShopInventoryFefoRemote(
+              fefoCheck.deductions.map((d) => ({
+                productId: d.productId,
+                sizeLabel: d.jarSize,
+                quantity: d.qty,
+              }))
+            )
+            .catch(() => {});
+        }
         return newOrder;
       },
 
@@ -1274,15 +1543,1820 @@ export const useAppStore = create<AppState>()(
         return batch;
       },
 
-      updateBatchStatus: (batchId, status, reviewNote) => {
-        let updatedBatch: ProductionBatch | undefined;
+      initOrLoadBatchDraft: (forceNew = false) => {
+        const existing = get().batchCreationDraft;
+        if (existing && !forceNew) return existing;
+        const recipes = get().pickleRecipes;
+        const lots = get().inventoryLots;
+        const defaultRecipe = recipes.find((r) => r.approvalStatus === 'Approved') ?? recipes[0];
+        const fresh = createInitialBatchDraft(
+          get().batches.map((b) => b.id),
+          defaultRecipe,
+          lots
+        );
+        set({ batchCreationDraft: fresh });
+        return fresh;
+      },
+
+      updateBatchDraft: (patch) => {
+        const current = get().batchCreationDraft ?? get().initOrLoadBatchDraft();
+        set({
+          batchCreationDraft: {
+            ...current,
+            ...patch,
+          },
+        });
+      },
+
+      clearBatchDraft: () => set({ batchCreationDraft: null }),
+
+      saveBatchAsDraft: async () => {
+        const draft = get().batchCreationDraft;
+        if (!draft) return { ok: false, error: 'No active batch draft found.' };
+        const actorName = get().customerUser?.fullName ?? draft.team.supervisor ?? 'Plant Manager';
+        const nowIso = new Date().toISOString();
+
+        const lotsUsed = draft.allocations.flatMap((alloc) =>
+          alloc.selectedLots.map((lot) => ({
+            ingredient: alloc.ingredientName,
+            lotId: lot.lotId,
+            quantityLabel: formatQtyWithUnit(lot.allocatedQty, lot.unit),
+          }))
+        );
+
+        const dateHistory = buildInitialDateHistory({
+          createdAt: draft.createdAt,
+          plannedStartDate: draft.plannedStartDate,
+          expectedCompletionDate: draft.expectedCompletionDate,
+          allocations: draft.allocations,
+          curing: draft.curing,
+          packagingPlannedDate: draft.packaging.plannedDate,
+          actorName,
+        });
+
+        const statusEntry: BatchStatusHistoryEntry = {
+          id: `bsh-${Date.now()}`,
+          fromStatus: null,
+          toStatus: 'PLANNED',
+          changedBy: actorName,
+          reason: 'Saved production batch draft (stock not deducted)',
+          createdAt: nowIso,
+        };
+
+        const batch: ProductionBatch = {
+          id: draft.batchId,
+          productName: draft.productName,
+          recipeVersion: draft.recipeVersion,
+          targetKg: draft.targetKg,
+          actualKg: 0,
+          operator: draft.team.leadOperator,
+          startedAt: `Draft · Planned ${draft.plannedStartDate}`,
+          status: 'PLANNED',
+          validations: [
+            { id: 'v1', title: 'Required ingredients recorded', detail: `${draft.allocations.length} recipe items`, status: 'NOT CHECKED' },
+            { id: 'v2', title: 'Source lots documented', detail: `${lotsUsed.length} lots staged (not deducted)`, status: lotsUsed.length > 0 ? 'PASS' : 'NOT CHECKED' },
+          ],
+          lotsUsed,
+          isDraft: true,
+          batchType: draft.batchType,
+          productId: draft.productId,
+          recipeId: draft.recipeId,
+          productionLocation: draft.productionLocation,
+          productionNotes: draft.productionNotes,
+          timezone: draft.timezone,
+          team: draft.team,
+          allocations: draft.allocations,
+          stages: draft.stages,
+          curing: draft.curing,
+          qualityPlan: draft.qualityChecks,
+          packagingPlan: draft.packaging,
+          dates: {
+            createdAt: draft.createdAt,
+            plannedStartDate: draft.plannedStartDate,
+            expectedCompletionDate: draft.expectedCompletionDate,
+          },
+          dateHistory,
+          statusHistory: [statusEntry],
+        };
+
         const audit: AuditLogEntry = {
           id: `aud-${Date.now()}`,
-          actor: get().customerUser?.fullName ?? 'K. Narayana (Owner)',
+          actor: actorName,
+          action: `Saved batch draft ${batch.id} (${batch.targetKg} kg, no stock deducted)`,
+          targetId: batch.id,
+          timestamp: 'Just now',
+        };
+
+        const existingIdx = get().batches.findIndex((b) => b.id === batch.id);
+        set({
+          batches:
+            existingIdx >= 0
+              ? get().batches.map((b) => (b.id === batch.id ? batch : b))
+              : [batch, ...get().batches],
+          batchCreationDraft: { ...draft, lastSavedAt: nowIso },
+          auditLogs: [audit, ...get().auditLogs],
+          toastMessage: `Draft ${batch.id} saved (inventory unchanged)`,
+        });
+
+        await b2bSupabaseRepository.saveStructuredProductionBatch(batch, audit, dateHistory, statusEntry, []);
+        return { ok: true, batch };
+      },
+
+      submitProductionBatchFromDraft: async () => {
+        const draft = get().batchCreationDraft;
+        if (!draft) return { ok: false, error: 'No active batch draft found.' };
+
+        const existingNonDraft = get().batches.find((b) => b.id === draft.batchId && !b.isDraft);
+        if (existingNonDraft) {
+          return { ok: false, error: `Batch ${draft.batchId} has already been created.` };
+        }
+
+        const actorName = get().customerUser?.fullName ?? draft.team.supervisor ?? 'Plant Manager';
+        const nowIso = new Date().toISOString();
+
+        // Validate lot eligibility and reserve allocated lot quantities upon final confirmation
+        const currentLots = get().inventoryLots;
+        const lotReservationAdditions = new Map<string, number>();
+        for (const alloc of draft.allocations) {
+          for (const pick of alloc.selectedLots) {
+            lotReservationAdditions.set(
+              pick.lotRecordId,
+              roundQty((lotReservationAdditions.get(pick.lotRecordId) ?? 0) + pick.allocatedQty)
+            );
+          }
+        }
+
+        for (const [lotRecordId, requestedQty] of lotReservationAdditions.entries()) {
+          const lot = currentLots.find((l) => l.id === lotRecordId);
+          if (!lot) {
+            return { ok: false, error: `Selected inventory lot ${lotRecordId} no longer exists.` };
+          }
+          const check = evaluateLotEligibility(lot);
+          if (!check.eligible) {
+            return { ok: false, error: `Lot ${lot.lotId} cannot be allocated: ${check.reason}` };
+          }
+          if (requestedQty > check.effectiveAvailable + 0.001) {
+            return {
+              ok: false,
+              error: `Requested quantity (${requestedQty} ${lot.unit}) exceeds available stock (${check.effectiveAvailable} ${lot.unit}) on ${lot.lotId}.`,
+            };
+          }
+        }
+
+        const updatedLots: ManufacturerInventoryLot[] = [];
+        const nextInventoryLots = currentLots.map((lot) => {
+          const addReserved = lotReservationAdditions.get(lot.id);
+          if (!addReserved) return lot;
+          const updated = {
+            ...lot,
+            reservedQty: roundQty(Math.min(lot.availableQty, lot.reservedQty + addReserved)),
+          };
+          updatedLots.push(updated);
+          return updated;
+        });
+
+        const lotsUsed = draft.allocations.flatMap((alloc) =>
+          alloc.selectedLots.map((lot) => ({
+            ingredient: alloc.ingredientName,
+            lotId: lot.lotId,
+            quantityLabel: formatQtyWithUnit(lot.allocatedQty, lot.unit),
+          }))
+        );
+
+        const hasDeviated = draft.allocations.some((a) => a.allocationStatus === 'Deviated');
+        const hasInsufficient = draft.allocations.some((a) => a.allocationStatus === 'Insufficient');
+        const curingMetrics = computeCuringMetrics(draft.curing);
+
+        const validations = [
+          {
+            id: 'v1',
+            title: 'Required ingredients recorded',
+            detail: `${draft.allocations.length} of ${draft.allocations.length}`,
+            status: 'PASS' as const,
+          },
+          {
+            id: 'v2',
+            title: 'Source lots documented & allocated',
+            detail: `${lotsUsed.length} lot references linked`,
+            status: lotsUsed.length > 0 ? ('PASS' as const) : ('FAIL' as const),
+          },
+          {
+            id: 'v3',
+            title: 'Recipe tolerance & deviations',
+            detail: hasInsufficient
+              ? 'Insufficient stock flagged'
+              : hasDeviated
+              ? 'Approved recipe deviation recorded'
+              : 'Within approved recipe specification',
+            status: hasInsufficient ? ('FAIL' as const) : ('PASS' as const),
+          },
+          {
+            id: 'v4',
+            title: 'Curing & final QA release gate',
+            detail: draft.curing.curingRequired
+              ? `${draft.curing.expectedDurationDays}d curing (${curingMetrics.effectiveExpectedCompletion}) · Manual QA approval required`
+              : 'Curing Not Applicable · Pending final QA sign-off',
+            status: 'NOT CHECKED' as const,
+          },
+        ];
+
+        const stampedAllocations = draft.allocations.map((alloc) => ({
+          ...alloc,
+          selectedLots: alloc.selectedLots.map((l) => ({ ...l, allocatedAt: nowIso })),
+        }));
+
+        const dateHistory = buildInitialDateHistory({
+          createdAt: draft.createdAt,
+          plannedStartDate: draft.plannedStartDate,
+          expectedCompletionDate: draft.expectedCompletionDate,
+          allocations: stampedAllocations,
+          curing: draft.curing,
+          packagingPlannedDate: draft.packaging.plannedDate,
+          actorName,
+        });
+
+        const statusEntry: BatchStatusHistoryEntry = {
+          id: `bsh-${Date.now()}`,
+          fromStatus: draft.lastSavedAt ? 'PLANNED' : null,
+          toStatus: 'IN PROGRESS',
+          changedBy: actorName,
+          reason: `Confirmed batch creation & lot allocation (${draft.batchType})`,
+          createdAt: nowIso,
+        };
+
+        const batch: ProductionBatch = {
+          id: draft.batchId,
+          productName: draft.productName,
+          recipeVersion: draft.recipeVersion,
+          targetKg: draft.targetKg,
+          actualKg: 0,
+          operator: draft.team.leadOperator,
+          startedAt: `Planned ${draft.plannedStartDate}`,
+          status: hasInsufficient ? 'QUALITY REVIEW' : 'IN PROGRESS',
+          validations,
+          lotsUsed,
+          isDraft: false,
+          batchType: draft.batchType,
+          productId: draft.productId,
+          recipeId: draft.recipeId,
+          productionLocation: draft.productionLocation,
+          productionNotes: draft.productionNotes,
+          timezone: draft.timezone,
+          team: draft.team,
+          allocations: stampedAllocations,
+          stages: draft.stages,
+          curing: {
+            ...draft.curing,
+            status: draft.curing.curingRequired ? curingMetrics.derivedStatus : 'Not Applicable',
+          },
+          qualityPlan: draft.qualityChecks,
+          packagingPlan: draft.packaging,
+          dates: {
+            createdAt: draft.createdAt,
+            plannedStartDate: draft.plannedStartDate,
+            expectedCompletionDate: draft.expectedCompletionDate,
+          },
+          dateHistory,
+          statusHistory: [statusEntry],
+        };
+
+        const audit: AuditLogEntry = {
+          id: `aud-${Date.now()}`,
+          actor: actorName,
+          action: `Created & allocated batch ${batch.id} (${batch.targetKg} kg · ${lotsUsed.length} lots)`,
+          targetId: batch.id,
+          timestamp: 'Just now',
+        };
+
+        const existingIdx = get().batches.findIndex((b) => b.id === batch.id);
+        set({
+          batches:
+            existingIdx >= 0
+              ? get().batches.map((b) => (b.id === batch.id ? batch : b))
+              : [batch, ...get().batches],
+          inventoryLots: nextInventoryLots,
+          batchCreationDraft: null,
+          auditLogs: [audit, ...get().auditLogs],
+          toastMessage: `Batch ${batch.id} created & lots allocated`,
+        });
+
+        await b2bSupabaseRepository.saveStructuredProductionBatch(
+          batch,
+          audit,
+          dateHistory,
+          statusEntry,
+          updatedLots
+        );
+        return { ok: true, batch };
+      },
+
+      setActivePlantStaff: (staffId) => {
+        const found = get().plantEmployees.find((e) => e.id === staffId && e.isActive);
+        if (!found) return;
+        set({
+          activePlantStaffId: found.id,
+          toastMessage: `Active plant staff: ${found.fullName} (${found.role})`,
+        });
+      },
+
+      updateBatchStageExecution: (batchId, stageId, patch, actorName) => {
+        const activeStaff = get().plantEmployees.find((e) => e.id === get().activePlantStaffId);
+        const actor = actorName ?? activeStaff?.fullName ?? get().customerUser?.fullName ?? 'Floor Operator';
+        const actorRole = activeStaff?.role ?? 'Operator';
+        const nowIso = new Date().toISOString();
+        let updatedBatch: ProductionBatch | undefined;
+        let newDateEntries: BatchDateHistoryEntry[] = [];
+        let timelineEvent = createTimelineEvent({
+          batchId,
+          eventType: 'STAGE_EXECUTION_UPDATED',
+          actorName: actor,
+          actorRole,
+          previousValue: '',
+          newValue: patch.status ?? 'Updated',
+          reason: patch.observations || `Updated stage ${stageId}`,
+        });
+
+        set({
+          batches: get().batches.map((b) => {
+            if (b.id !== batchId || !b.stages) return b;
+            const nextStages = b.stages.map((st) => {
+              if (st.id !== stageId) return st;
+              timelineEvent.previousValue = st.status;
+              const merged = { ...st, ...patch };
+              if (patch.status === 'In Progress' && !st.actualStartAt) {
+                merged.actualStartAt = nowIso;
+                newDateEntries.push({
+                  id: `dh-stg-start-${st.stageNumber}-${Date.now()}`,
+                  domain: 'stage',
+                  eventLabel: `Stage ${st.stageNumber} (${st.title}) started`,
+                  dateKind: 'actual',
+                  recordedAt: nowIso,
+                  actorName: actor,
+                });
+              }
+              if (patch.status === 'Completed' && !st.actualCompletionAt) {
+                merged.actualCompletionAt = nowIso;
+                newDateEntries.push({
+                  id: `dh-stg-end-${st.stageNumber}-${Date.now()}`,
+                  domain: 'stage',
+                  eventLabel: `Stage ${st.stageNumber} (${st.title}) completed`,
+                  dateKind: 'actual',
+                  recordedAt: nowIso,
+                  actorName: actor,
+                });
+              }
+              return merged;
+            });
+
+            const allDone = nextStages.every((s) => s.status === 'Completed' || s.status === 'Verified');
+            const totalWastage = roundQty(nextStages.reduce((s, st) => s + Math.max(0, st.wastageQuantityKg ?? 0), 0));
+            const totalRejected = roundQty(nextStages.reduce((s, st) => s + Math.max(0, st.rejectedQuantityKg ?? 0), 0));
+            const nextDates = { ...(b.dates ?? { createdAt: nowIso, plannedStartDate: getTodayIsoDate(), expectedCompletionDate: getTodayIsoDate() }) };
+            if (!nextDates.actualStartDate && nextStages.some((s) => Boolean(s.actualStartAt))) {
+              nextDates.actualStartDate = nowIso;
+            }
+            if (allDone && !nextDates.productionCompletionDate) {
+              nextDates.productionCompletionDate = nowIso;
+            }
+
+            updatedBatch = {
+              ...b,
+              stages: nextStages,
+              wastageKg: totalWastage > 0 ? totalWastage : b.wastageKg,
+              rejectedKg: totalRejected > 0 ? totalRejected : b.rejectedKg,
+              dates: nextDates,
+              dateHistory: [...newDateEntries, ...(b.dateHistory ?? [])],
+              timelineEvents: [timelineEvent, ...(b.timelineEvents ?? [])],
+            };
+            return updatedBatch;
+          }),
+          toastMessage: 'Stage execution updated',
+        });
+
+        if (updatedBatch) {
+          const audit: AuditLogEntry = {
+            id: `aud-${Date.now()}`,
+            actor,
+            action: `Updated stage ${stageId} on ${batchId}`,
+            targetId: batchId,
+            timestamp: 'Just now',
+          };
+          b2bSupabaseRepository
+            .saveStructuredProductionBatch(updatedBatch, audit, newDateEntries, undefined, [], timelineEvent)
+            .catch(() => {});
+        }
+      },
+
+      recordStageSupervisorVerification: (batchId, stageId, verifierName) => {
+        const activeStaff = get().plantEmployees.find((e) => e.id === get().activePlantStaffId);
+        const auth = isAuthorizedQaApprover(activeStaff?.role, get().role);
+        if (!auth.authorized && !verifierName) {
+          set({ toastMessage: auth.reason || 'Supervisor or QA Inspector role required' });
+          return { ok: false, error: auth.reason };
+        }
+        const actor = verifierName ?? activeStaff?.fullName ?? 'Supervisor';
+        const nowIso = new Date().toISOString();
+        let updatedBatch: ProductionBatch | undefined;
+        let dhEntry: BatchDateHistoryEntry | undefined;
+        let timelineEvent: ReturnType<typeof createTimelineEvent> | undefined;
+
+        set({
+          batches: get().batches.map((b) => {
+            if (b.id !== batchId || !b.stages) return b;
+            const nextStages = b.stages.map((st) => {
+              if (st.id !== stageId) return st;
+              dhEntry = {
+                id: `dh-stg-ver-${st.stageNumber}-${Date.now()}`,
+                domain: 'stage',
+                eventLabel: `Stage ${st.stageNumber} (${st.title}) supervisor verified`,
+                dateKind: 'actual',
+                recordedAt: nowIso,
+                actorName: actor,
+              };
+              timelineEvent = createTimelineEvent({
+                batchId,
+                eventType: 'STAGE_VERIFIED',
+                actorName: actor,
+                actorRole: activeStaff?.role ?? 'Supervisor',
+                previousValue: st.status,
+                newValue: 'Verified',
+                reason: `Supervisor verification on stage ${st.stageNumber}`,
+              });
+              return {
+                ...st,
+                status: 'Verified' as const,
+                supervisorVerified: true,
+                verifiedBy: actor,
+                verifiedAt: nowIso,
+                actualCompletionAt: st.actualCompletionAt ?? nowIso,
+              };
+            });
+            updatedBatch = {
+              ...b,
+              stages: nextStages,
+              dateHistory: dhEntry ? [dhEntry, ...(b.dateHistory ?? [])] : b.dateHistory,
+              timelineEvents: timelineEvent ? [timelineEvent, ...(b.timelineEvents ?? [])] : b.timelineEvents,
+            };
+            return updatedBatch;
+          }),
+          toastMessage: 'Stage verified by supervisor',
+        });
+
+        if (updatedBatch) {
+          const audit: AuditLogEntry = {
+            id: `aud-${Date.now()}`,
+            actor,
+            action: `Verified stage ${stageId} on ${batchId}`,
+            targetId: batchId,
+            timestamp: 'Just now',
+          };
+          b2bSupabaseRepository
+            .saveStructuredProductionBatch(updatedBatch, audit, dhEntry ? [dhEntry] : [], undefined, [], timelineEvent)
+            .catch(() => {});
+        }
+        return { ok: true };
+      },
+
+      recordActualIngredientConsumption: (batchId, allocationId, actualQty, actorName) => {
+        const activeStaff = get().plantEmployees.find((e) => e.id === get().activePlantStaffId);
+        const actor = actorName ?? activeStaff?.fullName ?? get().customerUser?.fullName ?? 'Floor Operator';
+        const nowIso = new Date().toISOString();
+        let updatedBatch: ProductionBatch | undefined;
+        let dhEntry: BatchDateHistoryEntry | undefined;
+        let timelineEvent: ReturnType<typeof createTimelineEvent> | undefined;
+
+        set({
+          batches: get().batches.map((b) => {
+            if (b.id !== batchId || !b.allocations) return b;
+            const nextAllocs = b.allocations.map((a) => {
+              if (a.id !== allocationId) return a;
+              const safeActual = Math.max(0, roundQty(actualQty));
+              dhEntry = {
+                id: `dh-cons-${allocationId}-${Date.now()}`,
+                domain: 'raw_material',
+                eventLabel: `${a.ingredientName} actual consumption recorded (${formatQtyWithUnit(safeActual, a.unit)})`,
+                dateKind: 'actual',
+                recordedAt: nowIso,
+                actorName: actor,
+              };
+              timelineEvent = createTimelineEvent({
+                batchId,
+                eventType: 'MATERIAL_CONSUMED',
+                actorName: actor,
+                actorRole: activeStaff?.role ?? 'Operator',
+                previousValue: String(a.actualConsumedQty ?? a.allocatedQty),
+                newValue: `${safeActual} ${a.unit}`,
+                reason: `${a.ingredientName} consumed from allocated lots`,
+              });
+              return {
+                ...a,
+                actualConsumedQty: safeActual,
+                varianceQty: roundQty(safeActual - a.requiredQty),
+                allocationStatus: 'Consumed' as const,
+                selectedLots: a.selectedLots.map((l) => ({ ...l, consumedAt: nowIso })),
+              };
+            });
+            updatedBatch = {
+              ...b,
+              allocations: nextAllocs,
+              dateHistory: dhEntry ? [dhEntry, ...(b.dateHistory ?? [])] : b.dateHistory,
+              timelineEvents: timelineEvent ? [timelineEvent, ...(b.timelineEvents ?? [])] : b.timelineEvents,
+            };
+            return updatedBatch;
+          }),
+          toastMessage: 'Actual ingredient consumption recorded',
+        });
+
+        if (updatedBatch) {
+          const audit: AuditLogEntry = {
+            id: `aud-${Date.now()}`,
+            actor,
+            action: `Recorded actual ingredient consumption on ${batchId}`,
+            targetId: batchId,
+            timestamp: 'Just now',
+          };
+          b2bSupabaseRepository
+            .saveStructuredProductionBatch(updatedBatch, audit, dhEntry ? [dhEntry] : [], undefined, [], timelineEvent)
+            .catch(() => {});
+        }
+      },
+
+      returnUnusedBatchMaterial: (batchId, allocationId, lotRecordId, returnedQty, reason) => {
+        if (returnedQty <= 0) {
+          return { ok: false, error: 'Returned quantity must be greater than zero.' };
+        }
+        if (!reason || reason.trim().length < 4) {
+          return { ok: false, error: 'Enter a clear traceability reason for returning unused material.' };
+        }
+        const batch = get().batches.find((b) => b.id === batchId);
+        const alloc = batch?.allocations?.find((a) => a.id === allocationId);
+        const pickedLot = alloc?.selectedLots.find((l) => l.lotRecordId === lotRecordId) ?? alloc?.selectedLots[0];
+        if (!batch || !alloc || !pickedLot) {
+          return { ok: false, error: 'Allocation or source lot not found on this batch.' };
+        }
+        const alreadyReturned = alloc.returnedQty ?? 0;
+        const maxReturnable = Math.max(0, roundQty(alloc.allocatedQty - alreadyReturned));
+        if (returnedQty > maxReturnable + 0.001) {
+          return {
+            ok: false,
+            error: `Cannot return ${returnedQty} ${alloc.unit}; maximum returnable is ${maxReturnable} ${alloc.unit}.`,
+          };
+        }
+
+        const activeStaff = get().plantEmployees.find((e) => e.id === get().activePlantStaffId);
+        const actor = activeStaff?.fullName ?? get().customerUser?.fullName ?? 'Plant Operator';
+        const nowIso = new Date().toISOString();
+        const safeReturn = roundQty(returnedQty);
+
+        const updatedInventoryLots: ManufacturerInventoryLot[] = [];
+        const nextLots = get().inventoryLots.map((lot) => {
+          if (lot.id !== pickedLot.lotRecordId) return lot;
+          const nextLot: ManufacturerInventoryLot = {
+            ...lot,
+            availableQty: roundQty(lot.availableQty + safeReturn),
+            reservedQty: Math.max(0, roundQty(lot.reservedQty - safeReturn)),
+          };
+          updatedInventoryLots.push(nextLot);
+          return nextLot;
+        });
+
+        const returnRecord: BatchMaterialReturn = {
+          id: `ret-${Date.now()}`,
+          batchId,
+          allocationId,
+          lotRecordId: pickedLot.lotRecordId,
+          lotCode: pickedLot.lotId,
+          ingredientName: alloc.ingredientName,
+          returnedQty: safeReturn,
+          unit: alloc.unit,
+          reason: reason.trim(),
+          returnedBy: actor,
+          returnedAt: nowIso,
+        };
+
+        const dhEntry: BatchDateHistoryEntry = {
+          id: `dh-ret-${Date.now()}`,
+          domain: 'raw_material',
+          eventLabel: `Returned ${formatQtyWithUnit(safeReturn, alloc.unit)} unused ${alloc.ingredientName} to ${pickedLot.lotId}`,
+          dateKind: 'actual',
+          recordedAt: nowIso,
+          actorName: actor,
+          note: reason.trim(),
+        };
+
+        const timelineEvent = createTimelineEvent({
+          batchId,
+          eventType: 'MATERIAL_RETURNED',
+          actorName: actor,
+          actorRole: activeStaff?.role ?? 'Operator',
+          previousValue: `${alloc.allocatedQty} ${alloc.unit} allocated`,
+          newValue: `${roundQty(alreadyReturned + safeReturn)} ${alloc.unit} returned`,
+          reason: `${pickedLot.lotId}: ${reason.trim()}`,
+        });
+
+        let updatedBatch: ProductionBatch | undefined;
+        const nextBatches = get().batches.map((b) => {
+          if (b.id !== batchId) return b;
+          updatedBatch = {
+            ...b,
+            allocations: b.allocations?.map((a) =>
+              a.id === allocationId
+                ? {
+                    ...a,
+                    returnedQty: roundQty((a.returnedQty ?? 0) + safeReturn),
+                    returnReason: reason.trim(),
+                    returnedAt: nowIso,
+                    returnedBy: actor,
+                  }
+                : a
+            ),
+            materialReturns: [returnRecord, ...(b.materialReturns ?? [])],
+            dateHistory: [dhEntry, ...(b.dateHistory ?? [])],
+            timelineEvents: [timelineEvent, ...(b.timelineEvents ?? [])],
+          };
+          return updatedBatch;
+        });
+
+        const audit: AuditLogEntry = {
+          id: `aud-${Date.now()}`,
+          actor,
+          action: `Returned ${safeReturn} ${alloc.unit} unused ${alloc.ingredientName} to ${pickedLot.lotId}`,
+          targetId: batchId,
+          timestamp: 'Just now',
+        };
+
+        set({
+          batches: nextBatches,
+          inventoryLots: nextLots,
+          auditLogs: [audit, ...get().auditLogs],
+          toastMessage: `Returned ${formatQtyWithUnit(safeReturn, alloc.unit)} to ${pickedLot.lotId}`,
+        });
+
+        if (updatedBatch) {
+          b2bSupabaseRepository
+            .saveStructuredProductionBatch(
+              updatedBatch,
+              audit,
+              [dhEntry],
+              undefined,
+              updatedInventoryLots,
+              timelineEvent,
+              returnRecord
+            )
+            .catch(() => {});
+        }
+        return { ok: true };
+      },
+
+      addCuringObservation: (batchId, observation, photoUri) => {
+        const activeStaff = get().plantEmployees.find((e) => e.id === get().activePlantStaffId);
+        const actor = activeStaff?.fullName ?? get().customerUser?.fullName ?? 'QA Inspector';
+        const nowIso = new Date().toISOString();
+        const entry: CuringObservationEntry = {
+          id: `cobs-${Date.now()}`,
+          recordedAt: nowIso,
+          observerName: actor,
+          eventKind: 'Observation',
+          observation: observation.trim(),
+          photoUri,
+        };
+        const timelineEvent = createTimelineEvent({
+          batchId,
+          eventType: 'CURING_OBSERVATION',
+          actorName: actor,
+          actorRole: activeStaff?.role ?? 'Operator',
+          previousValue: '',
+          newValue: 'Observation logged',
+          reason: observation.trim(),
+        });
+        let updatedBatch: ProductionBatch | undefined;
+        set({
+          batches: get().batches.map((b) => {
+            if (b.id !== batchId || !b.curing) return b;
+            updatedBatch = {
+              ...b,
+              curing: {
+                ...b.curing,
+                observationLogs: [entry, ...(b.curing.observationLogs ?? [])],
+              },
+              timelineEvents: [timelineEvent, ...(b.timelineEvents ?? [])],
+            };
+            return updatedBatch;
+          }),
+          toastMessage: 'Curing observation recorded',
+        });
+        if (updatedBatch) {
+          const audit: AuditLogEntry = {
+            id: `aud-${Date.now()}`,
+            actor,
+            action: `Logged curing observation on ${batchId}`,
+            targetId: batchId,
+            timestamp: 'Just now',
+          };
+          b2bSupabaseRepository
+            .saveStructuredProductionBatch(updatedBatch, audit, [], undefined, [], timelineEvent)
+            .catch(() => {});
+        }
+      },
+
+      extendBatchCuring: (batchId, extraDays, reason, actorName) => {
+        const activeStaff = get().plantEmployees.find((e) => e.id === get().activePlantStaffId);
+        const auth = isAuthorizedQaApprover(activeStaff?.role, get().role);
+        if (!auth.authorized && !actorName) {
+          set({ toastMessage: auth.reason || 'QA Inspector or Supervisor role required to extend curing' });
+          return { ok: false, error: auth.reason };
+        }
+        const actor = actorName ?? activeStaff?.fullName ?? 'QA Supervisor';
+        const nowIso = new Date().toISOString();
+        let updatedBatch: ProductionBatch | undefined;
+        let dhEntry: BatchDateHistoryEntry | undefined;
+        let timelineEvent: ReturnType<typeof createTimelineEvent> | undefined;
+
+        set({
+          batches: get().batches.map((b) => {
+            if (b.id !== batchId || !b.curing || !b.curing.curingRequired) return b;
+            const currentEnd = b.curing.revisedCompletionDate || b.curing.expectedCompletionDate;
+            const revisedCompletionDate = addDaysToIsoDate(currentEnd, extraDays);
+            dhEntry = {
+              id: `dh-cure-ext-${Date.now()}`,
+              domain: 'curing',
+              eventLabel: `Curing extended by +${extraDays} day(s) to ${revisedCompletionDate}`,
+              dateKind: 'extended',
+              recordedAt: nowIso,
+              actorName: actor,
+              note: reason,
+            };
+            const obsEntry: CuringObservationEntry = {
+              id: `cobs-ext-${Date.now()}`,
+              recordedAt: nowIso,
+              observerName: actor,
+              eventKind: 'Extension',
+              observation: `Extended +${extraDays}d (revised end ${revisedCompletionDate}): ${reason}`,
+            };
+            timelineEvent = createTimelineEvent({
+              batchId,
+              eventType: 'CURING_EXTENDED',
+              actorName: actor,
+              actorRole: activeStaff?.role ?? 'Supervisor',
+              previousValue: currentEnd,
+              newValue: revisedCompletionDate,
+              reason,
+            });
+            updatedBatch = {
+              ...b,
+              curing: {
+                ...b.curing,
+                revisedCompletionDate,
+                extensionReason: reason,
+                extendedBy: actor,
+                extendedAt: nowIso,
+                status: 'Extended',
+                observationLogs: [obsEntry, ...(b.curing.observationLogs ?? [])],
+              },
+              dateHistory: [dhEntry, ...(b.dateHistory ?? [])],
+              timelineEvents: [timelineEvent, ...(b.timelineEvents ?? [])],
+            };
+            return updatedBatch;
+          }),
+          toastMessage: `Curing extended by ${extraDays} days`,
+        });
+
+        if (updatedBatch) {
+          const audit: AuditLogEntry = {
+            id: `aud-${Date.now()}`,
+            actor,
+            action: `Extended curing on ${batchId} by ${extraDays}d: ${reason}`,
+            targetId: batchId,
+            timestamp: 'Just now',
+          };
+          set({ auditLogs: [audit, ...get().auditLogs] });
+          b2bSupabaseRepository
+            .saveStructuredProductionBatch(updatedBatch, audit, dhEntry ? [dhEntry] : [], undefined, [], timelineEvent)
+            .catch(() => {});
+        }
+        return { ok: true };
+      },
+
+      recordCuringInspection: (batchId, inspectionDateIso, note, actorName, photoUri) => {
+        const activeStaff = get().plantEmployees.find((e) => e.id === get().activePlantStaffId);
+        const actor = actorName ?? activeStaff?.fullName ?? get().customerUser?.fullName ?? 'QA Inspector';
+        const nowIso = new Date().toISOString();
+        let updatedBatch: ProductionBatch | undefined;
+        let dhEntry: BatchDateHistoryEntry | undefined;
+        let timelineEvent: ReturnType<typeof createTimelineEvent> | undefined;
+
+        set({
+          batches: get().batches.map((b) => {
+            if (b.id !== batchId || !b.curing || !b.curing.curingRequired) return b;
+            const actualDates = Array.from(
+              new Set([...b.curing.actualInspectionDates, inspectionDateIso])
+            );
+            dhEntry = {
+              id: `dh-cure-insp-${Date.now()}`,
+              domain: 'curing',
+              eventLabel: `Curing inspection recorded (${inspectionDateIso})`,
+              dateKind: 'actual',
+              recordedAt: nowIso,
+              actorName: actor,
+              note,
+            };
+            const obsEntry: CuringObservationEntry = {
+              id: `cobs-insp-${Date.now()}`,
+              recordedAt: nowIso,
+              observerName: actor,
+              eventKind: 'Inspection',
+              observation: `${inspectionDateIso}: ${note}`,
+              photoUri,
+            };
+            timelineEvent = createTimelineEvent({
+              batchId,
+              eventType: 'CURING_INSPECTION',
+              actorName: actor,
+              actorRole: activeStaff?.role ?? 'QA Inspector',
+              previousValue: b.curing.status,
+              newValue: `Inspected ${inspectionDateIso}`,
+              reason: note,
+            });
+            updatedBatch = {
+              ...b,
+              curing: {
+                ...b.curing,
+                actualInspectionDates: actualDates,
+                status: 'In Progress',
+                observationLogs: [obsEntry, ...(b.curing.observationLogs ?? [])],
+              },
+              dateHistory: [dhEntry, ...(b.dateHistory ?? [])],
+              timelineEvents: [timelineEvent, ...(b.timelineEvents ?? [])],
+            };
+            return updatedBatch;
+          }),
+          toastMessage: 'Curing inspection recorded',
+        });
+
+        if (updatedBatch) {
+          const audit: AuditLogEntry = {
+            id: `aud-${Date.now()}`,
+            actor,
+            action: `Logged curing inspection on ${batchId}: ${note}`,
+            targetId: batchId,
+            timestamp: 'Just now',
+          };
+          b2bSupabaseRepository
+            .saveStructuredProductionBatch(updatedBatch, audit, dhEntry ? [dhEntry] : [], undefined, [], timelineEvent)
+            .catch(() => {});
+        }
+      },
+
+      completeBatchCuring: (batchId, approveRelease, actorName) => {
+        const activeStaff = get().plantEmployees.find((e) => e.id === get().activePlantStaffId);
+        if (approveRelease) {
+          const auth = isAuthorizedQaApprover(activeStaff?.role, get().role);
+          if (!auth.authorized && !actorName) {
+            set({ toastMessage: auth.reason || 'QA Inspector or Supervisor approval required' });
+            return { ok: false, error: auth.reason };
+          }
+        }
+        const actor = actorName ?? activeStaff?.fullName ?? 'QA Lead';
+        const nowIso = new Date().toISOString();
+        let updatedBatch: ProductionBatch | undefined;
+        const newEntries: BatchDateHistoryEntry[] = [];
+        let timelineEvent: ReturnType<typeof createTimelineEvent> | undefined;
+
+        set({
+          batches: get().batches.map((b) => {
+            if (b.id !== batchId || !b.curing || !b.curing.curingRequired) return b;
+            newEntries.push({
+              id: `dh-cure-comp-${Date.now()}`,
+              domain: 'curing',
+              eventLabel: 'Actual curing completion recorded',
+              dateKind: 'actual',
+              recordedAt: nowIso,
+              actorName: actor,
+            });
+            if (approveRelease) {
+              newEntries.push({
+                id: `dh-cure-appr-${Date.now() + 1}`,
+                domain: 'curing',
+                eventLabel: 'Final curing QA approval granted',
+                dateKind: 'actual',
+                recordedAt: nowIso,
+                actorName: actor,
+              });
+            }
+            const obsEntry: CuringObservationEntry = {
+              id: `cobs-comp-${Date.now()}`,
+              recordedAt: nowIso,
+              observerName: actor,
+              eventKind: approveRelease ? 'QA Approval' : 'Completion',
+              observation: approveRelease
+                ? 'Curing completed and formally approved by QA'
+                : 'Curing vessel emptied — submitted for final QA inspection',
+            };
+            timelineEvent = createTimelineEvent({
+              batchId,
+              eventType: approveRelease ? 'CURING_QA_APPROVED' : 'CURING_COMPLETED',
+              actorName: actor,
+              actorRole: activeStaff?.role ?? 'QA Inspector',
+              previousValue: b.curing.status,
+              newValue: approveRelease ? 'Completed' : 'Quality Review Required',
+              reason: obsEntry.observation,
+            });
+            const actualComp = b.curing.actualCompletionDate ?? nowIso;
+            updatedBatch = {
+              ...b,
+              curing: {
+                ...b.curing,
+                actualCompletionDate: actualComp,
+                finalApprovalDate: approveRelease ? nowIso : b.curing.finalApprovalDate,
+                approvedBy: approveRelease ? actor : b.curing.approvedBy,
+                status: approveRelease ? 'Completed' : 'Quality Review Required',
+                observationLogs: [obsEntry, ...(b.curing.observationLogs ?? [])],
+              },
+              dates: b.dates ? { ...b.dates, curingCompletionDate: actualComp } : b.dates,
+              dateHistory: [...newEntries, ...(b.dateHistory ?? [])],
+              timelineEvents: [timelineEvent, ...(b.timelineEvents ?? [])],
+            };
+            return updatedBatch;
+          }),
+          toastMessage: approveRelease
+            ? 'Curing completed and QA approved'
+            : 'Curing completed — awaiting QA review',
+        });
+
+        if (updatedBatch) {
+          const audit: AuditLogEntry = {
+            id: `aud-${Date.now()}`,
+            actor,
+            action: approveRelease
+              ? `Approved curing completion for ${batchId}`
+              : `Marked curing complete pending QA review for ${batchId}`,
+            targetId: batchId,
+            timestamp: 'Just now',
+          };
+          set({ auditLogs: [audit, ...get().auditLogs] });
+          b2bSupabaseRepository
+            .saveStructuredProductionBatch(updatedBatch, audit, newEntries, undefined, [], timelineEvent)
+            .catch(() => {});
+        }
+        return { ok: true };
+      },
+
+      updateBatchQualityCheck: (batchId, checkId, status, notes, actorName) => {
+        get().evaluateBatchQualityCheck(batchId, checkId, {
+          status,
+          actualResult: status === 'Pass' ? 'Within specification' : notes || status,
+          notes,
+          approvalStatus: status === 'Pass' ? 'Approved' : status === 'Fail' ? 'Rejected' : 'Pending',
+        });
+      },
+
+      evaluateBatchQualityCheck: (batchId, checkId, payload) => {
+        const activeStaff = get().plantEmployees.find((e) => e.id === get().activePlantStaffId);
+        if (payload.approvalStatus === 'Approved' || payload.approvalStatus === 'Rejected') {
+          const auth = isAuthorizedQaApprover(activeStaff?.role, get().role);
+          if (!auth.authorized) {
+            set({ toastMessage: auth.reason || 'Authorised QA Inspector or Supervisor required' });
+            return { ok: false, error: auth.reason };
+          }
+        }
+        const actor = activeStaff?.fullName ?? get().customerUser?.fullName ?? 'QA Inspector';
+        const nowIso = new Date().toISOString();
+        let updatedBatch: ProductionBatch | undefined;
+        let timelineEvent: ReturnType<typeof createTimelineEvent> | undefined;
+
+        set({
+          batches: get().batches.map((b) => {
+            if (b.id !== batchId || !b.qualityPlan) return b;
+            const nextQuality = b.qualityPlan.map((q) => {
+              if (q.id !== checkId) return q;
+              timelineEvent = createTimelineEvent({
+                batchId,
+                eventType: 'QUALITY_CHECK_EVALUATED',
+                actorName: actor,
+                actorRole: activeStaff?.role ?? 'QA Inspector',
+                previousValue: `${q.name}: ${q.status}`,
+                newValue: `${payload.status} (${payload.approvalStatus ?? q.approvalStatus ?? 'Pending'})`,
+                reason: payload.correctiveAction || payload.notes || payload.actualResult || q.name,
+              });
+              return {
+                ...q,
+                expectedCriteria: payload.expectedCriteria ?? q.expectedCriteria ?? q.acceptanceCriteria,
+                actualResult: payload.actualResult ?? q.actualResult,
+                status: payload.status,
+                notes: payload.notes ?? q.notes,
+                evidenceUri: payload.evidenceUri ?? q.evidenceUri,
+                correctiveAction: payload.correctiveAction ?? q.correctiveAction,
+                reinspectionResult: payload.reinspectionResult ?? q.reinspectionResult,
+                reinspectedAt: payload.reinspectionResult ? nowIso : q.reinspectedAt,
+                approvalStatus: payload.approvalStatus ?? q.approvalStatus ?? 'Pending',
+                checkedBy: actor,
+                checkedAt: nowIso,
+              };
+            });
+            const allApproved = nextQuality.filter((q) => q.applicable).every((q) => q.approvalStatus === 'Approved');
+            updatedBatch = {
+              ...b,
+              qualityPlan: nextQuality,
+              dates:
+                allApproved && b.dates
+                  ? { ...b.dates, finalQualityApprovalDate: nowIso }
+                  : b.dates,
+              timelineEvents: timelineEvent ? [timelineEvent, ...(b.timelineEvents ?? [])] : b.timelineEvents,
+            };
+            return updatedBatch;
+          }),
+          toastMessage: `Quality check updated (${payload.status})`,
+        });
+
+        if (updatedBatch) {
+          const audit: AuditLogEntry = {
+            id: `aud-${Date.now()}`,
+            actor,
+            action: `Evaluated quality check ${checkId} (${payload.status}) on ${batchId}`,
+            targetId: batchId,
+            timestamp: 'Just now',
+          };
+          set({ auditLogs: [audit, ...get().auditLogs] });
+          b2bSupabaseRepository
+            .saveStructuredProductionBatch(updatedBatch, audit, [], undefined, [], timelineEvent)
+            .catch(() => {});
+        }
+        return { ok: true };
+      },
+
+      updateBatchPackagingExecution: (batchId, patch, actorName) => {
+        const activeStaff = get().plantEmployees.find((e) => e.id === get().activePlantStaffId);
+        const actor = actorName ?? activeStaff?.fullName ?? get().customerUser?.fullName ?? 'Packaging Lead';
+        let updatedBatch: ProductionBatch | undefined;
+        const newEntries: BatchDateHistoryEntry[] = [];
+
+        set({
+          batches: get().batches.map((b) => {
+            if (b.id !== batchId || !b.packagingPlan) return b;
+            if (patch.startDate && !b.packagingPlan.startDate) {
+              newEntries.push({
+                id: `dh-pkg-start-${Date.now()}`,
+                domain: 'packaging',
+                eventLabel: 'Packaging started',
+                dateKind: 'actual',
+                recordedAt: patch.startDate,
+                actorName: actor,
+              });
+            }
+            if (patch.fillingDate && !b.packagingPlan.fillingDate) {
+              newEntries.push({
+                id: `dh-pkg-fill-${Date.now()}`,
+                domain: 'packaging',
+                eventLabel: 'Jar filling recorded',
+                dateKind: 'actual',
+                recordedAt: patch.fillingDate,
+                actorName: actor,
+              });
+            }
+            if (patch.completionDate && !b.packagingPlan.completionDate) {
+              newEntries.push({
+                id: `dh-pkg-comp-${Date.now()}`,
+                domain: 'packaging',
+                eventLabel: 'Packaging completed',
+                dateKind: 'actual',
+                recordedAt: patch.completionDate,
+                actorName: actor,
+              });
+            }
+            if (patch.finalInspectionDate && !b.packagingPlan.finalInspectionDate) {
+              newEntries.push({
+                id: `dh-pkg-insp-${Date.now() + 1}`,
+                domain: 'packaging',
+                eventLabel: 'Final packaging inspection recorded',
+                dateKind: 'actual',
+                recordedAt: patch.finalInspectionDate,
+                actorName: actor,
+              });
+            }
+            const nextBatch: ProductionBatch = {
+              ...b,
+              packagingPlan: { ...b.packagingPlan, ...patch },
+              dateHistory: [...newEntries, ...(b.dateHistory ?? [])],
+            };
+            const recipe = get().pickleRecipes.find(
+              (r) => r.id === b.recipeId || r.productId === b.productId
+            );
+            const derived = deriveBatchDatesFromPackaging(nextBatch, recipe);
+            updatedBatch = {
+              ...nextBatch,
+              manufacturingDate: derived.manufacturingDate ?? nextBatch.manufacturingDate,
+              expiryDate: derived.expiryDate ?? nextBatch.expiryDate,
+              dates: nextBatch.dates
+                ? {
+                    ...nextBatch.dates,
+                    packagingDate: derived.packagingDate ?? nextBatch.dates.packagingDate,
+                    manufacturingDate: derived.manufacturingDate ?? nextBatch.dates.manufacturingDate,
+                    expiryDate: derived.expiryDate ?? nextBatch.dates.expiryDate,
+                  }
+                : undefined,
+            };
+            return updatedBatch;
+          }),
+          toastMessage: 'Packaging execution dates updated',
+        });
+
+        if (updatedBatch) {
+          const audit: AuditLogEntry = {
+            id: `aud-${Date.now()}`,
+            actor,
+            action: `Updated packaging execution on ${batchId}`,
+            targetId: batchId,
+            timestamp: 'Just now',
+          };
+          b2bSupabaseRepository
+            .saveStructuredProductionBatch(updatedBatch, audit, newEntries)
+            .catch(() => {});
+        }
+      },
+
+      upsertBatchPackagingLine: (batchId, lineInput) => {
+        if (lineInput.jarsFilled < 0 || lineInput.acceptedJars < 0 || lineInput.rejectedJars < 0 || lineInput.packagingWastageKg < 0) {
+          return { ok: false, error: 'Negative jar counts or wastage values are not allowed.' };
+        }
+        if (lineInput.acceptedJars + lineInput.rejectedJars > lineInput.jarsFilled) {
+          return { ok: false, error: 'Accepted + rejected jars cannot exceed total filled jars.' };
+        }
+        const activeStaff = get().plantEmployees.find((e) => e.id === get().activePlantStaffId);
+        const actor = activeStaff?.fullName ?? 'Packaging Lead';
+        const lineId = lineInput.id || `pkg-${Date.now()}`;
+        const jarGrams = lineInput.jarGrams || parseJarGrams(lineInput.jarSize);
+        const newLine: BatchPackagingLine = {
+          ...lineInput,
+          id: lineId,
+          jarGrams,
+        };
+
+        let updatedBatch: ProductionBatch | undefined;
+        let timelineEvent: ReturnType<typeof createTimelineEvent> | undefined;
+
+        set({
+          batches: get().batches.map((b) => {
+            if (b.id !== batchId) return b;
+            const prevLines = b.packagingLines ?? [];
+            const exists = prevLines.some((l) => l.id === lineId);
+            const nextLines = exists
+              ? prevLines.map((l) => (l.id === lineId ? newLine : l))
+              : [...prevLines, newLine];
+
+            const packagedKg = calculatePackagedKgFromLines(nextLines);
+            const recipe = get().pickleRecipes.find((r) => r.id === b.recipeId || r.productId === b.productId);
+            const tempBatch: ProductionBatch = { ...b, packagingLines: nextLines, packagedKg };
+            const derived = deriveBatchDatesFromPackaging(tempBatch, recipe);
+
+            const baseFinished = b.reconciliation?.finishedKg ?? (b.actualKg > 0 ? b.actualKg : b.targetKg);
+            const nextRecon = computeBatchReconciliation({
+              targetKg: b.targetKg,
+              preparedKg: b.reconciliation?.preparedKg ?? b.preparedKg ?? b.targetKg,
+              finishedKg: baseFinished,
+              samplesKg: b.reconciliation?.samplesKg ?? b.samplesKg ?? 0,
+              processWastageKg: b.reconciliation?.processWastageKg ?? b.wastageKg ?? 0,
+              packagingLossKg: b.reconciliation?.packagingLossKg ?? 0,
+              rejectedKg: b.reconciliation?.rejectedKg ?? b.rejectedKg ?? 0,
+              packagingLines: nextLines,
+              varianceExplanation: b.reconciliation?.varianceExplanation,
+            });
+
+            timelineEvent = createTimelineEvent({
+              batchId,
+              eventType: 'PACKAGING_LINE_SAVED',
+              actorName: actor,
+              actorRole: activeStaff?.role ?? 'Lead Operator',
+              previousValue: '',
+              newValue: `${newLine.jarSize}: ${newLine.acceptedJars} accepted jars (${packagedKg} kg)`,
+              reason: `Batch code ${newLine.batchCode} · Lot ${newLine.materialLot}`,
+            });
+
+            updatedBatch = {
+              ...tempBatch,
+              reconciliation: nextRecon,
+              manufacturingDate: derived.manufacturingDate ?? b.manufacturingDate,
+              expiryDate: derived.expiryDate ?? b.expiryDate,
+              dates: b.dates
+                ? {
+                    ...b.dates,
+                    packagingDate: derived.packagingDate ?? b.dates.packagingDate,
+                    manufacturingDate: derived.manufacturingDate ?? b.dates.manufacturingDate,
+                    expiryDate: derived.expiryDate ?? b.dates.expiryDate,
+                  }
+                : undefined,
+              timelineEvents: [timelineEvent, ...(b.timelineEvents ?? [])],
+            };
+            return updatedBatch;
+          }),
+          toastMessage: `Saved packaging line (${lineInput.jarSize})`,
+        });
+
+        if (updatedBatch) {
+          const audit: AuditLogEntry = {
+            id: `aud-${Date.now()}`,
+            actor,
+            action: `Saved ${lineInput.jarSize} packaging line on ${batchId}`,
+            targetId: batchId,
+            timestamp: 'Just now',
+          };
+          b2bSupabaseRepository
+            .saveStructuredProductionBatch(updatedBatch, audit, [], undefined, [], timelineEvent)
+            .catch(() => {});
+        }
+        return { ok: true };
+      },
+
+      completeBatchPackagingLine: (batchId, lineId, finalInspectionPassed) => {
+        const activeStaff = get().plantEmployees.find((e) => e.id === get().activePlantStaffId);
+        const auth = isAuthorizedQaApprover(activeStaff?.role, get().role);
+        if (finalInspectionPassed && !auth.authorized) {
+          set({ toastMessage: auth.reason || 'QA Inspector or Supervisor role required for packaging sign-off' });
+          return { ok: false, error: auth.reason };
+        }
+        const actor = activeStaff?.fullName ?? 'QA Inspector';
+        const nowIso = new Date().toISOString();
+        const todayIso = getTodayIsoDate();
+        let updatedBatch: ProductionBatch | undefined;
+        let timelineEvent: ReturnType<typeof createTimelineEvent> | undefined;
+
+        set({
+          batches: get().batches.map((b) => {
+            if (b.id !== batchId) return b;
+            const nextLines = (b.packagingLines ?? []).map((l) =>
+              l.id === lineId
+                ? {
+                    ...l,
+                    packagingCompletionDate: l.packagingCompletionDate || todayIso,
+                    fillingDate: l.fillingDate || todayIso,
+                    finalInspectionPassed,
+                    finalInspectionDate: nowIso,
+                    approvedDate: finalInspectionPassed ? nowIso : undefined,
+                    inspectorName: actor,
+                  }
+                : l
+            );
+            const recipe = get().pickleRecipes.find((r) => r.id === b.recipeId || r.productId === b.productId);
+            const tempBatch: ProductionBatch = { ...b, packagingLines: nextLines };
+            const derived = deriveBatchDatesFromPackaging(tempBatch, recipe);
+            timelineEvent = createTimelineEvent({
+              batchId,
+              eventType: finalInspectionPassed ? 'PACKAGING_INSPECTION_PASSED' : 'PACKAGING_INSPECTION_FAILED',
+              actorName: actor,
+              actorRole: activeStaff?.role ?? 'QA Inspector',
+              previousValue: 'Pending inspection',
+              newValue: finalInspectionPassed ? `Approved (Mfg ${derived.manufacturingDate} / Exp ${derived.expiryDate})` : 'Failed inspection',
+              reason: `Line ${lineId} inspected`,
+            });
+            updatedBatch = {
+              ...tempBatch,
+              manufacturingDate: derived.manufacturingDate ?? b.manufacturingDate,
+              expiryDate: derived.expiryDate ?? b.expiryDate,
+              dates: b.dates
+                ? {
+                    ...b.dates,
+                    packagingDate: derived.packagingDate ?? b.dates.packagingDate,
+                    manufacturingDate: derived.manufacturingDate ?? b.dates.manufacturingDate,
+                    expiryDate: derived.expiryDate ?? b.dates.expiryDate,
+                  }
+                : undefined,
+              timelineEvents: [timelineEvent, ...(b.timelineEvents ?? [])],
+            };
+            return updatedBatch;
+          }),
+          toastMessage: finalInspectionPassed
+            ? 'Packaging inspection passed · Mfg & Expiry dates derived'
+            : 'Packaging inspection failed',
+        });
+
+        if (updatedBatch) {
+          const audit: AuditLogEntry = {
+            id: `aud-${Date.now()}`,
+            actor,
+            action: `Final packaging inspection ${finalInspectionPassed ? 'PASSED' : 'FAILED'} on ${batchId}`,
+            targetId: batchId,
+            timestamp: 'Just now',
+          };
+          b2bSupabaseRepository
+            .saveStructuredProductionBatch(updatedBatch, audit, [], undefined, [], timelineEvent)
+            .catch(() => {});
+        }
+        return { ok: true };
+      },
+
+      saveBatchReconciliation: (batchId, input) => {
+        if (
+          input.preparedKg < 0 ||
+          input.finishedKg < 0 ||
+          input.samplesKg < 0 ||
+          input.processWastageKg < 0 ||
+          input.packagingLossKg < 0 ||
+          input.rejectedKg < 0
+        ) {
+          return { ok: false, error: 'Negative quantities are not permitted in reconciliation.' };
+        }
+        const batch = get().batches.find((b) => b.id === batchId);
+        if (!batch) return { ok: false, error: 'Batch not found.' };
+
+        const recon = computeBatchReconciliation({
+          targetKg: batch.targetKg,
+          preparedKg: input.preparedKg,
+          finishedKg: input.finishedKg,
+          samplesKg: input.samplesKg,
+          processWastageKg: input.processWastageKg,
+          packagingLossKg: input.packagingLossKg,
+          rejectedKg: input.rejectedKg,
+          packagingLines: batch.packagingLines ?? [],
+          varianceExplanation: input.varianceExplanation,
+        });
+
+        if (recon.packagedKg > recon.acceptedKg + 0.05) {
+          return {
+            ok: false,
+            error: `Packaged weight (${recon.packagedKg} kg) cannot exceed accepted yield (${recon.acceptedKg} kg). Prevented negative inventory.`,
+          };
+        }
+        if (recon.requiresExplanation && recon.varianceExplanation.length < 5) {
+          return {
+            ok: false,
+            error: `Variance (${recon.varianceKg > 0 ? '+' : ''}${recon.varianceKg} kg / ${recon.variancePct}%) exceeds 5% tolerance and requires a written explanation.`,
+          };
+        }
+
+        const activeStaff = get().plantEmployees.find((e) => e.id === get().activePlantStaffId);
+        const actor = activeStaff?.fullName ?? 'Plant Supervisor';
+        const timelineEvent = createTimelineEvent({
+          batchId,
+          eventType: 'RECONCILIATION_SAVED',
+          actorName: actor,
+          actorRole: activeStaff?.role ?? 'Supervisor',
+          previousValue: `${batch.actualKg} kg`,
+          newValue: `${recon.finishedKg} kg finished · ${recon.packagedKg} kg packaged`,
+          reason: recon.varianceExplanation || 'Mass balance reconciled',
+        });
+
+        let updatedBatch: ProductionBatch | undefined;
+        set({
+          batches: get().batches.map((b) => {
+            if (b.id !== batchId) return b;
+            updatedBatch = {
+              ...b,
+              actualKg: recon.finishedKg,
+              preparedKg: recon.preparedKg,
+              samplesKg: recon.samplesKg,
+              wastageKg: recon.processWastageKg,
+              rejectedKg: recon.rejectedKg,
+              packagedKg: recon.packagedKg,
+              reconciliation: recon,
+              timelineEvents: [timelineEvent, ...(b.timelineEvents ?? [])],
+            };
+            return updatedBatch;
+          }),
+          toastMessage: 'Finished product reconciliation saved',
+        });
+
+        if (updatedBatch) {
+          const audit: AuditLogEntry = {
+            id: `aud-${Date.now()}`,
+            actor,
+            action: `Saved reconciliation (${recon.acceptedKg} kg accepted, ${recon.packagedKg} kg packaged) on ${batchId}`,
+            targetId: batchId,
+            timestamp: 'Just now',
+          };
+          b2bSupabaseRepository
+            .saveStructuredProductionBatch(updatedBatch, audit, [], undefined, [], timelineEvent)
+            .catch(() => {});
+        }
+        return { ok: true, reconciliation: recon };
+      },
+
+      executeFinalBatchRelease: async (batchId, decision, reason) => {
+        if (get().releaseLocks[batchId]) {
+          return { ok: false, error: 'Release is already being processed for this batch.' };
+        }
+        const batch = get().batches.find((b) => b.id === batchId);
+        if (!batch) return { ok: false, error: 'Production batch not found.' };
+        if (batch.releasedAt || batch.status === 'COMPLETED') {
+          return { ok: false, error: 'Batch has already been released. Duplicate release prevented.' };
+        }
+
+        const activeStaff = get().plantEmployees.find((e) => e.id === get().activePlantStaffId);
+        const auth = isAuthorizedQaApprover(activeStaff?.role, get().role);
+        if (!auth.authorized || !activeStaff) {
+          const msg = auth.reason || 'Only an active QA Inspector or Supervisor may perform final batch release.';
+          set({ toastMessage: msg });
+          return { ok: false, error: msg };
+        }
+        if (!reason || reason.trim().length < 5) {
+          return { ok: false, error: 'Enter a formal approval, hold, or rejection reason (min 5 characters).' };
+        }
+
+        const approverRole = activeStaff.role as 'Supervisor' | 'QA Inspector';
+        const nowIso = new Date().toISOString();
+        set({ releaseLocks: { ...get().releaseLocks, [batchId]: true } });
+
+        try {
+          if (decision !== 'Approve & Release') {
+            const nextStatus = decision === 'Reject Batch' ? 'REJECTED' : 'BLOCKED';
+            const timelineEvent = createTimelineEvent({
+              batchId,
+              eventType: decision === 'Reject Batch' ? 'BATCH_REJECTED' : 'BATCH_PLACED_ON_HOLD',
+              actorName: activeStaff.fullName,
+              actorRole: approverRole,
+              previousValue: batch.status,
+              newValue: nextStatus,
+              reason: reason.trim(),
+            });
+            const statusEntry: BatchStatusHistoryEntry = {
+              id: `bsh-rel-${Date.now()}`,
+              fromStatus: batch.status,
+              toStatus: nextStatus,
+              changedBy: activeStaff.fullName,
+              reason: reason.trim(),
+              createdAt: nowIso,
+            };
+            const releaseRecord: BatchReleaseDecisionRecord = {
+              decision,
+              approverName: activeStaff.fullName,
+              approverRole,
+              approvedAt: nowIso,
+              reason: reason.trim(),
+              releasedKg: 0,
+              releasedJars: 0,
+            };
+            let updatedBatch: ProductionBatch | undefined;
+            set({
+              batches: get().batches.map((b) => {
+                if (b.id !== batchId) return b;
+                updatedBatch = {
+                  ...b,
+                  status: nextStatus,
+                  releaseRecord,
+                  statusHistory: [statusEntry, ...(b.statusHistory ?? [])],
+                  timelineEvents: [timelineEvent, ...(b.timelineEvents ?? [])],
+                };
+                return updatedBatch;
+              }),
+              toastMessage: `Batch ${batchId}: ${decision}`,
+            });
+            if (updatedBatch) {
+              const audit: AuditLogEntry = {
+                id: `aud-${Date.now()}`,
+                actor: activeStaff.fullName,
+                action: `${decision} on ${batchId}: ${reason.trim()}`,
+                targetId: batchId,
+                timestamp: 'Just now',
+              };
+              await b2bSupabaseRepository.saveStructuredProductionBatch(
+                updatedBatch,
+                audit,
+                [],
+                statusEntry,
+                [],
+                timelineEvent
+              );
+            }
+            return { ok: true };
+          }
+
+          const recipe = get().pickleRecipes.find((r) => r.id === batch.recipeId || r.productId === batch.productId);
+          const readiness = evaluateBatchReleaseReadiness(batch, recipe, activeStaff.role);
+          if (!readiness.canRelease) {
+            const blockerMsg = readiness.blockers[0]?.detail || 'Batch has unresolved release blockers.';
+            set({ toastMessage: blockerMsg });
+            return { ok: false, error: blockerMsg };
+          }
+
+          const derived = deriveBatchDatesFromPackaging(batch, recipe);
+          if (!derived.manufacturingDate || !derived.expiryDate) {
+            return {
+              ok: false,
+              error: 'Recipe shelf life or completed packaging date is missing; cannot derive Mfg & Expiry dates.',
+            };
+          }
+
+          const existingLotsForBatch = get().finishedInventoryLots.filter((l) => l.batchId === batchId);
+          if (existingLotsForBatch.length > 0) {
+            return { ok: false, error: 'Finished inventory lots already exist for this batch. Duplicate stock prevented.' };
+          }
+
+          const lines = (batch.packagingLines ?? []).filter(
+            (l) => l.acceptedJars > 0 && l.finalInspectionPassed && Boolean(l.packagingCompletionDate)
+          );
+          const productCatalogMatch = get().customerProducts.find(
+            (p) => p.id === (batch.productId || recipe?.productId)
+          );
+          const resolvedProductId = batch.productId || recipe?.productId || 'prod-avakaya';
+          const storageInstructions =
+            batch.packagingPlan?.storageInstructions ||
+            recipe?.defaultPackaging.storageInstructions ||
+            productCatalogMatch?.storage ||
+            'Store in a cool dry place.';
+
+          const createdLots: FinishedBatchInventoryLot[] = lines.map((line) => {
+            const matchedSizePrice =
+              productCatalogMatch?.sizes.find((s) => s.label.toLowerCase() === line.jarSize.toLowerCase())?.price ??
+              productCatalogMatch?.price ??
+              249;
+            return {
+              id: `${batchId}-${line.jarSize.replace(/\s+/g, '')}`,
+              batchId,
+              productId: resolvedProductId,
+              productName: batch.productName,
+              jarSize: line.jarSize,
+              jarGrams: line.jarGrams,
+              acceptedJars: line.acceptedJars,
+              reservedJars: 0,
+              soldJars: 0,
+              sellingPrice: matchedSizePrice,
+              manufacturingDate: derived.manufacturingDate!,
+              expiryDate: derived.expiryDate!,
+              batchCode: line.batchCode || batchId,
+              labelVersion: line.labelVersion || batch.packagingPlan?.labelVersion || 'R1',
+              storageInstructions,
+              shelfLifeLabel: derived.shelfLifeLabel || recipe?.shelfLifeLabel || 'Per recipe specification',
+              releasedAt: nowIso,
+              releasedBy: activeStaff.fullName,
+              publishedToShop: false,
+              status: 'Released',
+              statusReason: reason.trim(),
+            };
+          });
+
+          const totalReleasedJars = createdLots.reduce((s, l) => s + l.acceptedJars, 0);
+          const totalReleasedKg = calculatePackagedKgFromLines(lines);
+
+          const releaseRecord: BatchReleaseDecisionRecord = {
+            decision: 'Approve & Release',
+            approverName: activeStaff.fullName,
+            approverRole,
+            approvedAt: nowIso,
+            reason: reason.trim(),
+            releasedKg: totalReleasedKg,
+            releasedJars: totalReleasedJars,
+            manufacturingDate: derived.manufacturingDate,
+            expiryDate: derived.expiryDate,
+          };
+
+          const timelineEvent = createTimelineEvent({
+            batchId,
+            eventType: 'BATCH_RELEASED',
+            actorName: activeStaff.fullName,
+            actorRole: approverRole,
+            previousValue: batch.status,
+            newValue: `COMPLETED (${totalReleasedJars} jars / ${totalReleasedKg} kg)`,
+            reason: `${reason.trim()} · Mfg ${derived.manufacturingDate} · Exp ${derived.expiryDate}`,
+          });
+
+          const statusEntry: BatchStatusHistoryEntry = {
+            id: `bsh-rel-${Date.now()}`,
+            fromStatus: batch.status,
+            toStatus: 'COMPLETED',
+            changedBy: activeStaff.fullName,
+            reason: reason.trim(),
+            createdAt: nowIso,
+          };
+
+          const dateEntry: BatchDateHistoryEntry = {
+            id: `dh-rel-${Date.now()}`,
+            domain: 'batch',
+            eventLabel: `Batch approved & released (Mfg ${derived.manufacturingDate} · Exp ${derived.expiryDate})`,
+            dateKind: 'actual',
+            recordedAt: nowIso,
+            actorName: activeStaff.fullName,
+            note: `${totalReleasedJars} accepted jars released to finished inventory`,
+          };
+
+          const newFinishedGoods = [...get().finishedGoods];
+          for (const lot of createdLots) {
+            const skuCode = `${batchId}-${lot.jarSize.replace(/\s+/g, '').toUpperCase()}`;
+            if (!newFinishedGoods.some((fg) => fg.sku === skuCode)) {
+              newFinishedGoods.unshift({
+                id: `fg-${lot.id}`,
+                name: `${batch.productName} (${lot.jarSize})`,
+                sku: skuCode,
+                jarSize: lot.jarSize,
+                inStockJars: lot.acceptedJars,
+                reservedJars: 0,
+                sellingPrice: lot.sellingPrice,
+                batchRef: batchId,
+                status: lot.acceptedJars < 30 ? 'Low stock' : 'Available',
+              });
+            }
+          }
+
+          let updatedBatch: ProductionBatch | undefined;
+          set({
+            batches: get().batches.map((b) => {
+              if (b.id !== batchId) return b;
+              updatedBatch = {
+                ...b,
+                status: 'COMPLETED',
+                actualKg: totalReleasedKg,
+                packagedKg: totalReleasedKg,
+                manufacturingDate: derived.manufacturingDate,
+                expiryDate: derived.expiryDate,
+                releasedAt: nowIso,
+                releasedBy: activeStaff.fullName,
+                publishedToShop: false,
+                releaseRecord,
+                validations: b.validations.map((v) => ({ ...v, status: 'PASS' as const })),
+                dates: b.dates
+                  ? {
+                      ...b.dates,
+                      actualCompletionDate: nowIso,
+                      batchReleaseDate: nowIso,
+                      manufacturingDate: derived.manufacturingDate,
+                      expiryDate: derived.expiryDate,
+                    }
+                  : undefined,
+                dateHistory: [dateEntry, ...(b.dateHistory ?? [])],
+                statusHistory: [statusEntry, ...(b.statusHistory ?? [])],
+                timelineEvents: [timelineEvent, ...(b.timelineEvents ?? [])],
+              };
+              return updatedBatch;
+            }),
+            finishedInventoryLots: [...createdLots, ...get().finishedInventoryLots],
+            finishedGoods: newFinishedGoods,
+            toastMessage: `Batch ${batchId} released (${totalReleasedJars} jars)`,
+          });
+
+          const audit: AuditLogEntry = {
+            id: `aud-${Date.now()}`,
+            actor: activeStaff.fullName,
+            action: `Approved & released ${batchId} (${totalReleasedJars} jars, Exp ${derived.expiryDate})`,
+            targetId: batchId,
+            timestamp: 'Just now',
+          };
+          set({ auditLogs: [audit, ...get().auditLogs] });
+
+          if (updatedBatch) {
+            await b2bSupabaseRepository.saveStructuredProductionBatch(
+              updatedBatch,
+              audit,
+              [dateEntry],
+              statusEntry,
+              [],
+              timelineEvent
+            );
+            await b2bSupabaseRepository.releaseProductionBatchRemote({
+              batchId,
+              approverName: activeStaff.fullName,
+              approverRole,
+              reason: reason.trim(),
+              manufacturingDate: derived.manufacturingDate,
+              expiryDate: derived.expiryDate,
+              lots: createdLots,
+            });
+          }
+          return { ok: true };
+        } finally {
+          const nextLocks = { ...get().releaseLocks };
+          delete nextLocks[batchId];
+          set({ releaseLocks: nextLocks });
+        }
+      },
+
+      publishBatchToCustomerShop: async (batchId) => {
+        const batch = get().batches.find((b) => b.id === batchId);
+        if (!batch || batch.status !== 'COMPLETED' || !batch.releasedAt) {
+          return { ok: false, error: 'Batch must be QA-approved and released before publishing to Customer Shop.' };
+        }
+        const activeStaff = get().plantEmployees.find((e) => e.id === get().activePlantStaffId);
+        const auth = isAuthorizedQaApprover(activeStaff?.role, get().role);
+        if (!auth.authorized || !activeStaff) {
+          return { ok: false, error: auth.reason || 'QA Inspector or Supervisor role required.' };
+        }
+        const todayIso = getTodayIsoDate();
+        if (batch.expiryDate && batch.expiryDate <= todayIso) {
+          return { ok: false, error: 'Expired batch cannot be published to Customer Shop.' };
+        }
+
+        const matchingLots = get().finishedInventoryLots.filter((l) => l.batchId === batchId);
+        if (matchingLots.length === 0) {
+          return { ok: false, error: 'No finished inventory lots found for this batch.' };
+        }
+
+        const nowIso = new Date().toISOString();
+        const timelineEvent = createTimelineEvent({
+          batchId,
+          eventType: 'SHOP_PUBLISHED',
+          actorName: activeStaff.fullName,
+          actorRole: activeStaff.role,
+          previousValue: 'Released (Internal)',
+          newValue: 'Published in Customer Shop',
+          reason: `Linked ${matchingLots.length} finished lot(s) to existing catalog product without duplication`,
+        });
+
+        let updatedBatch: ProductionBatch | undefined;
+        set({
+          finishedInventoryLots: get().finishedInventoryLots.map((l) =>
+            l.batchId === batchId && (l.status === 'Released' || l.status === 'Published')
+              ? { ...l, status: 'Published', publishedToShop: true, publishedAt: l.publishedAt || nowIso }
+              : l
+          ),
+          batches: get().batches.map((b) => {
+            if (b.id !== batchId) return b;
+            updatedBatch = {
+              ...b,
+              publishedToShop: true,
+              timelineEvents: [timelineEvent, ...(b.timelineEvents ?? [])],
+            };
+            return updatedBatch;
+          }),
+          toastMessage: `${batch.productName} (${batchId}) is now live in Customer Shop`,
+        });
+
+        const audit: AuditLogEntry = {
+          id: `aud-${Date.now()}`,
+          actor: activeStaff.fullName,
+          action: `Published released batch ${batchId} to Customer Shop`,
+          targetId: batchId,
+          timestamp: 'Just now',
+        };
+        set({ auditLogs: [audit, ...get().auditLogs] });
+
+        if (updatedBatch) {
+          await b2bSupabaseRepository.saveStructuredProductionBatch(updatedBatch, audit, [], undefined, [], timelineEvent);
+          await b2bSupabaseRepository.publishBatchToShopRemote({
+            batchId,
+            actorName: activeStaff.fullName,
+            actorRole: activeStaff.role as 'QA Inspector' | 'Supervisor',
+          });
+        }
+        return { ok: true };
+      },
+
+      updateReleasedBatchLotStatus: async (batchId, status, reason) => {
+        const activeStaff = get().plantEmployees.find((e) => e.id === get().activePlantStaffId);
+        const auth = isAuthorizedQaApprover(activeStaff?.role, get().role);
+        if (!auth.authorized || !activeStaff) {
+          return { ok: false, error: auth.reason || 'QA Inspector or Supervisor role required.' };
+        }
+        if (!reason || reason.trim().length < 4) {
+          return { ok: false, error: 'Enter a formal reason for this lot status transition.' };
+        }
+
+        const timelineEvent = createTimelineEvent({
+          batchId,
+          eventType: `LOT_STATUS_${status.toUpperCase().replace(/\s+/g, '_')}`,
+          actorName: activeStaff.fullName,
+          actorRole: activeStaff.role,
+          previousValue: 'Released / Published',
+          newValue: status,
+          reason: reason.trim(),
+        });
+
+        const isShopLive = status === 'Published';
+        let updatedBatch: ProductionBatch | undefined;
+        set({
+          finishedInventoryLots: get().finishedInventoryLots.map((l) =>
+            l.batchId === batchId
+              ? { ...l, status, publishedToShop: isShopLive, statusReason: reason.trim() }
+              : l
+          ),
+          batches: get().batches.map((b) => {
+            if (b.id !== batchId) return b;
+            updatedBatch = {
+              ...b,
+              publishedToShop: isShopLive,
+              status: status === 'Blocked' || status === 'On Hold' || status === 'Recalled' ? 'BLOCKED' : b.status,
+              timelineEvents: [timelineEvent, ...(b.timelineEvents ?? [])],
+            };
+            return updatedBatch;
+          }),
+          toastMessage: `Batch ${batchId} inventory marked ${status}`,
+        });
+
+        const audit: AuditLogEntry = {
+          id: `aud-${Date.now()}`,
+          actor: activeStaff.fullName,
+          action: `Updated released batch ${batchId} inventory status to ${status}: ${reason.trim()}`,
+          targetId: batchId,
+          timestamp: 'Just now',
+        };
+        set({ auditLogs: [audit, ...get().auditLogs] });
+
+        if (updatedBatch) {
+          await b2bSupabaseRepository.saveStructuredProductionBatch(updatedBatch, audit, [], undefined, [], timelineEvent);
+          await b2bSupabaseRepository.updateFinishedLotStatusRemote(batchId, status, reason.trim());
+        }
+        return { ok: true };
+      },
+
+      updateBatchStatus: (batchId, status, reviewNote) => {
+        let updatedBatch: ProductionBatch | undefined;
+        const actor = get().customerUser?.fullName ?? 'K. Narayana (Owner)';
+        const nowIso = new Date().toISOString();
+        const audit: AuditLogEntry = {
+          id: `aud-${Date.now()}`,
+          actor,
           action: reviewNote || `Updated batch status to ${status}`,
           targetId: batchId,
           timestamp: 'Just now',
         };
+        let newStatusEntry: BatchStatusHistoryEntry | undefined;
+        let newDateEntry: BatchDateHistoryEntry | undefined;
+
         set({
           batches: get().batches.map((b) => {
             if (b.id !== batchId) return b;
@@ -1290,11 +3364,38 @@ export const useAppStore = create<AppState>()(
               status === 'COMPLETED'
                 ? b.validations.map((v) => ({ ...v, status: 'PASS' as const }))
                 : b.validations;
+            newStatusEntry = {
+              id: `bsh-${Date.now()}`,
+              fromStatus: b.status,
+              toStatus: status,
+              changedBy: actor,
+              reason: reviewNote || `Status updated to ${status}`,
+              createdAt: nowIso,
+            };
+            if (status === 'COMPLETED') {
+              newDateEntry = {
+                id: `dh-batch-comp-${Date.now()}`,
+                domain: 'batch',
+                eventLabel: 'Actual batch completion & QA release',
+                dateKind: 'actual',
+                recordedAt: nowIso,
+                actorName: actor,
+              };
+            }
             updatedBatch = {
               ...b,
               status,
               actualKg: status === 'COMPLETED' ? b.targetKg : b.actualKg,
               validations: nextValidations,
+              dates: b.dates
+                ? {
+                    ...b.dates,
+                    actualCompletionDate:
+                      status === 'COMPLETED' ? nowIso : b.dates.actualCompletionDate,
+                  }
+                : undefined,
+              dateHistory: newDateEntry ? [newDateEntry, ...(b.dateHistory ?? [])] : b.dateHistory,
+              statusHistory: [newStatusEntry, ...(b.statusHistory ?? [])],
             };
             return updatedBatch;
           }),
@@ -1302,8 +3403,179 @@ export const useAppStore = create<AppState>()(
           toastMessage: `Batch ${batchId} updated to ${status}`,
         });
         if (updatedBatch) {
-          b2bSupabaseRepository.upsertProductionBatch(updatedBatch, audit).catch(() => {});
+          b2bSupabaseRepository
+            .saveStructuredProductionBatch(
+              updatedBatch,
+              audit,
+              newDateEntry ? [newDateEntry] : [],
+              newStatusEntry
+            )
+            .catch(() => {});
         }
+      },
+
+      saveDigitizedNotebookRecord: (input) => {
+        const { approveImmediately, approvalNote, ...baseInput } = input;
+        const summary = computeNotebookSummary(baseInput.entries);
+        const nowIso = new Date().toISOString();
+        const actor =
+          baseInput.confirmedBy ||
+          get().customerUser?.fullName ||
+          get().manufacturerProfile?.contactPersonName ||
+          'Manufacturer';
+        const approvalStatus: NotebookApprovalStatus = approveImmediately
+          ? 'Approved'
+          : 'Pending Approval';
+        const initialEvent: NotebookApprovalEvent = {
+          id: `nba-${Date.now()}`,
+          status: approvalStatus,
+          actorName: actor,
+          note:
+            approvalNote?.trim() ||
+            (approveImmediately
+              ? 'Confirmed & approved by manufacturer for Demand Forecasting'
+              : 'Saved OCR extraction pending manufacturer approval'),
+          recordedAt: nowIso,
+        };
+        const sourceFingerprint = computeNotebookFingerprint(
+          baseInput.entries,
+          nowIso.slice(0, 10)
+        );
+        const saved: NotebookDigitizationRecord = {
+          ...baseInput,
+          id: `nb-${Date.now()}`,
+          calculatedTotalQty: summary.totalQty,
+          calculatedTotalSales: summary.totalSales,
+          createdAt: nowIso,
+          approvalStatus,
+          approvedBy: approveImmediately ? actor : undefined,
+          approvedAt: approveImmediately ? nowIso : undefined,
+          approvalNote: initialEvent.note,
+          approvalHistory: [initialEvent],
+          sourceFingerprint,
+        };
+        const audit: AuditLogEntry = {
+          id: `aud-${Date.now()}`,
+          actor,
+          action: `${approveImmediately ? 'Approved' : 'Saved pending'} digitized notebook "${saved.title}" (${saved.entries.length} rows, ₹${summary.totalSales.toLocaleString('en-IN')})`,
+          targetId: saved.id,
+          timestamp: 'Just now',
+        };
+        set({
+          digitizedNotebooks: [saved, ...get().digitizedNotebooks],
+          auditLogs: [audit, ...get().auditLogs],
+          toastMessage: approveImmediately
+            ? `Approved "${saved.title}" (${saved.entries.length} rows) for Demand Forecasting.`
+            : `Saved "${saved.title}" as Pending Approval (excluded from forecast until approved).`,
+        });
+        b2bSupabaseRepository.upsertNotebookDigitization(saved).catch(() => {});
+        return saved;
+      },
+
+      updateNotebookApprovalStatus: (recordId, status, note) => {
+        const existing = get().digitizedNotebooks.find((n) => n.id === recordId);
+        if (!existing) {
+          return { ok: false, error: 'Digitized notebook record not found.' };
+        }
+        const nowIso = new Date().toISOString();
+        const actor =
+          get().customerUser?.fullName ||
+          get().manufacturerProfile?.contactPersonName ||
+          get().manufacturerProfile?.companyName ||
+          'Manufacturer Owner';
+        const cleanNote =
+          note?.trim() ||
+          (status === 'Approved'
+            ? 'Manufacturer verified & approved for Demand Forecasting'
+            : status === 'Rejected'
+            ? 'Rejected and excluded from Demand Forecasting'
+            : 'Reverted to Pending Approval');
+        const nextEvent: NotebookApprovalEvent = {
+          id: `nba-${Date.now()}`,
+          status,
+          actorName: actor,
+          note: cleanNote,
+          recordedAt: nowIso,
+        };
+        const updated: NotebookDigitizationRecord = {
+          ...existing,
+          approvalStatus: status,
+          approvedBy: status === 'Approved' ? actor : existing.approvedBy,
+          approvedAt: status === 'Approved' ? nowIso : existing.approvedAt,
+          approvalNote: cleanNote,
+          approvalHistory: [nextEvent, ...(existing.approvalHistory ?? [])],
+        };
+        const audit: AuditLogEntry = {
+          id: `aud-${Date.now()}`,
+          actor,
+          action: `Set notebook "${existing.title}" approval status to ${status}`,
+          targetId: recordId,
+          timestamp: 'Just now',
+        };
+        set({
+          digitizedNotebooks: get().digitizedNotebooks.map((n) =>
+            n.id === recordId ? updated : n
+          ),
+          auditLogs: [audit, ...get().auditLogs],
+          toastMessage:
+            status === 'Approved'
+              ? `"${existing.title}" approved for Demand Forecasting.`
+              : `"${existing.title}" marked ${status}.`,
+        });
+        b2bSupabaseRepository.upsertNotebookDigitization(updated).catch(() => {});
+        return { ok: true };
+      },
+
+      prefillBatchDraftFromForecast: ({
+        productId,
+        recipeId,
+        recommendedKg,
+        forecastSummaryNote,
+      }) => {
+        const recipes = get().pickleRecipes;
+        const recipe =
+          recipes.find((r) => r.id === recipeId && r.approvalStatus === 'Approved') ??
+          recipes.find((r) => r.productId === productId && r.approvalStatus === 'Approved');
+        if (!recipe) {
+          return {
+            ok: false,
+            error: 'No Approved recipe found for this product. Approve a recipe before creating a batch.',
+          };
+        }
+        const safeTargetKg = Math.max(1, roundQty(recommendedKg));
+        const lots = get().inventoryLots;
+        const fresh = createInitialBatchDraft(
+          get().batches.map((b) => b.id),
+          recipe,
+          lots
+        );
+        const scaledAllocations = buildScaledAllocations(
+          recipe,
+          safeTargetKg,
+          fresh.lotPicksByIngredient,
+          [],
+          lots
+        );
+        const plannedJars = estimatePlannedJars(
+          safeTargetKg,
+          fresh.packaging.jarSize
+        );
+        const prefilled: BatchCreationDraft = {
+          ...fresh,
+          currentStep: 1,
+          targetKg: safeTargetKg,
+          allocations: scaledAllocations,
+          productionNotes: forecastSummaryNote,
+          packaging: {
+            ...fresh.packaging,
+            plannedJars,
+          },
+        };
+        set({
+          batchCreationDraft: prefilled,
+          toastMessage: `Prefilled 6-step batch wizard for ${recipe.productName} (${safeTargetKg} kg). Review and submit when ready.`,
+        });
+        return { ok: true };
       },
 
       createManufacturerPO: (supplierName, ingredientName, qtyKg, pricePerKg) => {
@@ -1894,6 +4166,128 @@ export const useAppStore = create<AppState>()(
         }
       },
 
+      addWholesaleShop: (input) => {
+        const newShop: WholesaleShopProspect = {
+          ...input,
+          id: `shop-${Date.now()}`,
+          contactHistory: [],
+        };
+        set({
+          wholesaleShops: [newShop, ...get().wholesaleShops],
+          toastMessage: `Saved shop prospect: ${newShop.shopName}`,
+        });
+        b2bSupabaseRepository.upsertWholesaleShop(newShop).catch(() => {});
+        return newShop;
+      },
+      updateWholesaleShop: (id, patch) => {
+        const updatedShops = get().wholesaleShops.map((s) => (s.id === id ? { ...s, ...patch } : s));
+        set({
+          wholesaleShops: updatedShops,
+          toastMessage: 'Updated shop details',
+        });
+        const target = updatedShops.find((s) => s.id === id);
+        if (target) b2bSupabaseRepository.upsertWholesaleShop(target).catch(() => {});
+      },
+      addWholesaleShopContactNote: (shopId, actor, action, note) => {
+        const log = { id: `log-${Date.now()}`, date: getTodayIsoDate(), actor, action, note };
+        const updatedShops = get().wholesaleShops.map((s) =>
+          s.id === shopId ? { ...s, lastContactDate: getTodayIsoDate(), contactHistory: [log, ...s.contactHistory] } : s
+        );
+        set({
+          wholesaleShops: updatedShops,
+          toastMessage: 'Added contact log note',
+        });
+        const target = updatedShops.find((s) => s.id === shopId);
+        if (target) b2bSupabaseRepository.upsertWholesaleShop(target).catch(() => {});
+      },
+      executeRepackagingJob: (input) => {
+        const job: RepackagingJob = {
+          ...input,
+          id: `repack-${Date.now()}`,
+          createdAt: new Date().toISOString(),
+          status: 'Completed',
+        };
+        set({
+          repackagingJobs: [job, ...get().repackagingJobs],
+          toastMessage: `Repackaging completed: ${job.actualPackets} packets of ${job.packetSizeGrams}g`,
+        });
+        b2bSupabaseRepository.upsertRepackagingJob(job).catch(() => {});
+        return job;
+      },
+      createWholesaleOffer: (input) => {
+        const offer: WholesaleOffer = {
+          ...input,
+          id: `offer-${Date.now()}`,
+          createdAt: new Date().toISOString(),
+          status: 'Offer Sent',
+        };
+        set({
+          wholesaleOffers: [offer, ...get().wholesaleOffers],
+          toastMessage: `Wholesale offer sent to ${offer.shopName}`,
+        });
+        b2bSupabaseRepository.upsertWholesaleOffer(offer).catch(() => {});
+        return offer;
+      },
+      updateWholesaleOfferStatus: (offerId, status) => {
+        const updatedOffers = get().wholesaleOffers.map((o) => (o.id === offerId ? { ...o, status } : o));
+        set({
+          wholesaleOffers: updatedOffers,
+          toastMessage: `Updated offer status to ${status}`,
+        });
+        const target = updatedOffers.find((o) => o.id === offerId);
+        if (target) b2bSupabaseRepository.upsertWholesaleOffer(target).catch(() => {});
+      },
+      createWholesaleOrderFromOffer: (offerId, agreedPrice, paymentTerms) => {
+        const offer = get().wholesaleOffers.find((o) => o.id === offerId);
+        const shopName = offer ? offer.shopName : 'Wholesale Retailer';
+        const order: WholesaleOrder = {
+          id: `WSO-${Date.now().toString().slice(-6)}`,
+          offerId,
+          shopId: offer?.shopId || 'shop-1',
+          shopName,
+          productId: offer?.productId || 'prod-avakaya',
+          productName: offer?.productName || 'Pickle Product',
+          batchId: offer?.batchId || 'BATCH-2026-001',
+          packetSize: offer?.packetSize || '50 g',
+          packetCount: offer?.packetCount || 50,
+          totalQuantityKg: offer?.totalQuantityKg || 5,
+          agreedPricePerPacket: agreedPrice,
+          totalValueInr: roundQty(agreedPrice * (offer?.packetCount || 50)),
+          expectedDeliveryDate: addDaysToIsoDate(getTodayIsoDate(), 3),
+          status: 'Order Confirmed',
+          paymentTerms,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          timeline: [
+            { label: 'Order Confirmed', timestamp: 'Just now', completed: true, current: true },
+            { label: 'Repackaged & Packed', timestamp: 'Pending', completed: false },
+            { label: 'Ready for Dispatch', timestamp: 'Pending', completed: false },
+            { label: 'Dispatched', timestamp: 'Pending', completed: false },
+            { label: 'Delivered', timestamp: 'Pending', completed: false },
+          ],
+        };
+        set({
+          wholesaleOrders: [order, ...get().wholesaleOrders],
+          wholesaleOffers: get().wholesaleOffers.map((o) => (o.id === offerId ? { ...o, status: 'Accepted' } : o)),
+          toastMessage: `Created confirmed wholesale order ${order.id}`,
+        });
+        b2bSupabaseRepository.upsertWholesaleOrder(order).catch(() => {});
+        const acceptedOffer = get().wholesaleOffers.find((o) => o.id === offerId);
+        if (acceptedOffer) b2bSupabaseRepository.upsertWholesaleOffer(acceptedOffer).catch(() => {});
+        return order;
+      },
+      updateWholesaleOrderStatus: (orderId, status) => {
+        const updatedOrders = get().wholesaleOrders.map((o) =>
+          o.id === orderId ? { ...o, status, updatedAt: new Date().toISOString() } : o
+        );
+        set({
+          wholesaleOrders: updatedOrders,
+          toastMessage: `Updated wholesale order status to ${status}`,
+        });
+        const target = updatedOrders.find((o) => o.id === orderId);
+        if (target) b2bSupabaseRepository.upsertWholesaleOrder(target).catch(() => {});
+      },
+
       resetDemoData: () => {
         set({
           customerProducts: INITIAL_CUSTOMER_PRODUCTS,
@@ -1909,6 +4303,8 @@ export const useAppStore = create<AppState>()(
           invoices: INITIAL_INVOICES,
           batches: INITIAL_BATCHES,
           finishedGoods: INITIAL_FINISHED_GOODS,
+          finishedInventoryLots: [],
+          activePlantStaffId: 'emp-8',
           manufacturerComplaints: INITIAL_MANUFACTURER_COMPLAINTS,
           auditLogs: INITIAL_AUDIT_LOGS,
           notifications: INITIAL_NOTIFICATIONS,
@@ -1954,7 +4350,14 @@ export const useAppStore = create<AppState>()(
         qualityRecords: state.qualityRecords,
         invoices: state.invoices,
         batches: state.batches,
+        pickleRecipes: state.pickleRecipes,
+        inventoryLots: state.inventoryLots,
+        plantEmployees: state.plantEmployees,
+        activePlantStaffId: state.activePlantStaffId,
+        batchCreationDraft: state.batchCreationDraft,
         finishedGoods: state.finishedGoods,
+        finishedInventoryLots: state.finishedInventoryLots,
+        digitizedNotebooks: state.digitizedNotebooks,
         manufacturerComplaints: state.manufacturerComplaints,
         auditLogs: state.auditLogs,
         notifications: state.notifications,

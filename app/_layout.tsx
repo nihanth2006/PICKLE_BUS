@@ -114,7 +114,7 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
-        <StatusBar style="dark" />
+        <StatusBar style="light" />
         <View style={styles.frame}>
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: Colors.cream } }}>
             <Stack.Screen name="index" />
@@ -143,18 +143,21 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: '#E7E7E2',
+    backgroundColor: '#1B0404',
   },
   loadingBg: {
     flex: 1,
-    backgroundColor: Colors.darkGreen,
+    backgroundColor: '#300B0A',
   },
   frame: {
     flex: 1,
     width: '100%',
     maxWidth: 460,
     alignSelf: 'center',
-    backgroundColor: Colors.cream,
+    backgroundColor: '#300B0A',
     overflow: 'hidden',
+    borderLeftWidth: Platform.OS === 'web' ? 1 : 0,
+    borderRightWidth: Platform.OS === 'web' ? 1 : 0,
+    borderColor: 'rgba(255, 224, 190, 0.14)',
   },
 });

@@ -3,7 +3,9 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
@@ -23,16 +25,18 @@ export default function SupplierOrderDetailScreen() {
 
   if (!po) {
     return (
-      <View style={styles.root}>
-        <TopBar title="Purchase Order" showBack avatarText="GS" />
-        <EmptyState
-          icon="clipboard-outline"
-          title="Order not found"
-          description="This purchase order could not be found."
-          actionLabel="Back to orders"
-          onAction={() => router.back()}
-        />
-      </View>
+      <BurgundyCanvas>
+        <View style={styles.root}>
+          <TopBar title="Purchase Order" showBack avatarText="GS" />
+          <EmptyState
+            icon="clipboard-outline"
+            title="Order not found"
+            description="This purchase order could not be found."
+            actionLabel="Back to orders"
+            onAction={() => router.back()}
+          />
+        </View>
+      </BurgundyCanvas>
     );
   }
 
@@ -50,10 +54,12 @@ export default function SupplierOrderDetailScreen() {
   };
 
   return (
-    <View style={styles.root}>
-      <TopBar title={po.id} showBack avatarText="GS" />
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+    <BurgundyCanvas>
+      <View style={styles.root}>
+        <TopBar title={po.id} showBack avatarText="GS" />
+        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.heroCard}>
+          <FrostedBackdrop variant="elevated" intensity={28} />
           <View style={styles.heroTop}>
             <Text style={styles.poId}>{po.id}</Text>
             <StatusBadge label={po.status} tone={tone} />
@@ -66,6 +72,7 @@ export default function SupplierOrderDetailScreen() {
         </View>
 
         <View style={styles.card}>
+          <FrostedBackdrop intensity={22} />
           <View style={styles.itemRow}>
             <Image source={{ uri: po.image }} style={styles.img} contentFit="cover" />
             <View style={{ flex: 1, gap: 2 }}>
@@ -96,6 +103,7 @@ export default function SupplierOrderDetailScreen() {
         </View>
 
         <View style={styles.card}>
+          <FrostedBackdrop intensity={22} />
           <Text style={styles.cardHeading}>Payment terms</Text>
           <Text style={styles.termsText}>{po.paymentTerms}</Text>
         </View>
@@ -105,7 +113,7 @@ export default function SupplierOrderDetailScreen() {
             <Button
               title="Accept order & reserve stock"
               fullWidth
-              leftIcon={<Ionicons name="checkmark-circle-outline" size={18} color={Colors.white} />}
+              leftIcon={<Ionicons name="checkmark-circle-outline" size={18} color={Burgundy.creamBtnText} />}
               onPress={() => acceptSupplierOrder(po.id)}
             />
           )}
@@ -114,7 +122,7 @@ export default function SupplierOrderDetailScreen() {
             <Button
               title="Prepare & record dispatch"
               fullWidth
-              leftIcon={<Ionicons name="car-outline" size={18} color={Colors.white} />}
+              leftIcon={<Ionicons name="car-outline" size={18} color={Burgundy.creamBtnText} />}
               onPress={() => router.push(`/supplier/dispatch/${po.id}` as any)}
             />
           )}
@@ -123,7 +131,7 @@ export default function SupplierOrderDetailScreen() {
             title="Generate GST invoice"
             variant="secondary"
             fullWidth
-            leftIcon={<Ionicons name="receipt-outline" size={17} color={Colors.primaryGreen} />}
+            leftIcon={<Ionicons name="receipt-outline" size={17} color={Burgundy.cream} />}
             onPress={handleCreateInvoice}
           />
 
@@ -131,52 +139,67 @@ export default function SupplierOrderDetailScreen() {
             title="Discuss order in business chat"
             variant="ghost"
             fullWidth
-            leftIcon={<Ionicons name="chatbubble-outline" size={17} color={Colors.primaryGreen} />}
+            leftIcon={<Ionicons name="chatbubble-outline" size={17} color={Burgundy.goldLight} />}
             onPress={handleChat}
           />
         </View>
-      </ScrollView>
-    </View>
+        </ScrollView>
+      </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 32 },
+  root: { flex: 1 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 32,
+  },
   heroCard: {
     marginTop: 14,
-    backgroundColor: Colors.darkGreen,
+    backgroundColor: Burgundy.glassElevated,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.xl,
     padding: 18,
     gap: 4,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.elevated(24),
   },
   heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  poId: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.goldLight },
-  buyer: { fontFamily: Fonts.serif, fontSize: 23, color: Colors.white, marginTop: 4 },
-  address: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.mintText },
-  dates: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Colors.goldLight, marginTop: 6 },
+  poId: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.goldLight },
+  buyer: { fontFamily: Fonts.serif, fontSize: 23, color: Burgundy.cream, marginTop: 4 },
+  address: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft },
+  dates: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Burgundy.goldLight, marginTop: 6 },
   card: {
     marginTop: 14,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 15,
     gap: 8,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(18),
   },
   itemRow: { flexDirection: 'row', gap: 12, alignItems: 'center' },
-  img: { width: 58, height: 58, borderRadius: Radii.md, backgroundColor: Colors.creamDark },
-  itemName: { fontFamily: Fonts.sansBold, fontSize: 15, color: Colors.ink },
-  itemGrade: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Colors.primaryGreen },
-  itemLot: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
-  lineBreak: { height: 1, backgroundColor: Colors.line, marginVertical: 4 },
+  img: { width: 58, height: 58, borderRadius: Radii.md, backgroundColor: Burgundy.glassDark },
+  itemName: { fontFamily: Fonts.sansBold, fontSize: 15, color: Burgundy.cream },
+  itemGrade: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Burgundy.goldLight },
+  itemLot: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
+  lineBreak: { height: 1, backgroundColor: Burgundy.glassBorder, marginVertical: 4 },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  lbl: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted },
-  val: { fontFamily: Fonts.sansSemiBold, fontSize: 13, color: Colors.ink },
-  totalRow: { borderTopWidth: 1, borderTopColor: Colors.line, paddingTop: 10, marginTop: 4 },
-  totalLbl: { fontFamily: Fonts.sansBold, fontSize: 14, color: Colors.ink },
-  totalVal: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.darkGreen },
-  cardHeading: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink },
-  termsText: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted, lineHeight: 18 },
+  lbl: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted },
+  val: { fontFamily: Fonts.sansSemiBold, fontSize: 13, color: Burgundy.cream },
+  totalRow: { borderTopWidth: 1, borderTopColor: Burgundy.glassBorder, paddingTop: 10, marginTop: 4 },
+  totalLbl: { fontFamily: Fonts.sansBold, fontSize: 14, color: Burgundy.cream },
+  totalVal: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.goldLight },
+  cardHeading: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
+  termsText: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft, lineHeight: 18 },
   actions: { gap: 10, marginTop: 18 },
 });

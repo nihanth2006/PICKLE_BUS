@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
 import { StatusBadge } from '@/components/common/StatusBadge';
@@ -31,16 +33,18 @@ export default function SupplierStockUpdateScreen() {
 
   if (!item) {
     return (
-      <View style={styles.root}>
-        <TopBar title="Stock Update" showBack avatarText="GS" />
-        <EmptyState
-          icon="cube-outline"
-          title="Ingredient not found"
-          description="Unable to locate this raw ingredient lot."
-          actionLabel="Go back"
-          onAction={() => router.back()}
-        />
-      </View>
+      <BurgundyCanvas>
+        <View style={styles.root}>
+          <TopBar title="Stock Update" showBack avatarText="GS" />
+          <EmptyState
+            icon="cube-outline"
+            title="Ingredient not found"
+            description="Unable to locate this raw ingredient lot."
+            actionLabel="Go back"
+            onAction={() => router.back()}
+          />
+        </View>
+      </BurgundyCanvas>
     );
   }
 
@@ -61,13 +65,15 @@ export default function SupplierStockUpdateScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.root}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <TopBar title="Update Stock" showBack avatarText="GS" />
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+    <BurgundyCanvas>
+      <KeyboardAvoidingView
+        style={styles.root}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <TopBar title="Update Stock" showBack avatarText="GS" />
+        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.summaryCard}>
+          <FrostedBackdrop variant="elevated" intensity={26} />
           <Text style={styles.itemTitle}>{item.name}</Text>
           <Text style={styles.itemMeta}>
             {item.lotId} · Current available: {formatWeight(item.availableKg, item.unit)}
@@ -84,6 +90,7 @@ export default function SupplierStockUpdateScreen() {
                 onPress={() => setType(opt.key)}
                 style={[styles.typeCard, active && styles.typeCardActive]}
               >
+                <FrostedBackdrop variant={active ? 'elevated' : 'default'} intensity={active ? 26 : 20} />
                 <View style={[styles.radio, active && styles.radioActive]}>
                   {active && <View style={styles.radioDot} />}
                 </View>
@@ -102,7 +109,7 @@ export default function SupplierStockUpdateScreen() {
           onChangeText={setQtyText}
           keyboardType="numeric"
           placeholder={`Enter quantity in ${item.unit}`}
-          placeholderTextColor={Colors.muted}
+          placeholderTextColor={Burgundy.creamMuted}
           style={styles.input}
         />
 
@@ -111,12 +118,13 @@ export default function SupplierStockUpdateScreen() {
           value={note}
           onChangeText={setNote}
           placeholder="e.g. Chittoor morning harvest batch #4"
-          placeholderTextColor={Colors.muted}
+          placeholderTextColor={Burgundy.creamMuted}
           style={[styles.input, { minHeight: 68, textAlignVertical: 'top', paddingTop: 12 }]}
           multiline
         />
 
         <View style={styles.previewCard}>
+          <FrostedBackdrop intensity={24} />
           <View style={styles.previewRow}>
             <Text style={styles.previewLabel}>New available balance</Text>
             <StatusBadge
@@ -137,27 +145,39 @@ export default function SupplierStockUpdateScreen() {
         </View>
 
         <Button title="Confirm stock update" fullWidth onPress={handleConfirm} />
-      </ScrollView>
-    </KeyboardAvoidingView>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 32 },
+  root: { flex: 1 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 32,
+  },
   summaryCard: {
     marginTop: 14,
-    backgroundColor: Colors.darkGreen,
+    backgroundColor: Burgundy.glassElevated,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.lg,
     padding: 15,
     gap: 4,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.elevated(24),
   },
-  itemTitle: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.white },
-  itemMeta: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.mintText },
+  itemTitle: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.cream },
+  itemMeta: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft },
   sectionLabel: {
     fontFamily: Fonts.sansBold,
     fontSize: 12,
-    color: Colors.ink,
+    color: Burgundy.cream,
     marginTop: 18,
     marginBottom: 8,
   },
@@ -166,49 +186,56 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
     padding: 12,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(18),
   },
-  typeCardActive: { borderColor: Colors.primaryGreen, backgroundColor: Colors.paleGreen },
+  typeCardActive: { borderColor: Burgundy.gold, backgroundColor: Burgundy.glassElevated },
   radio: {
     width: 18,
     height: 18,
     borderRadius: 9,
     borderWidth: 2,
-    borderColor: Colors.muted,
+    borderColor: Burgundy.creamMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  radioActive: { borderColor: Colors.primaryGreen },
-  radioDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: Colors.primaryGreen },
-  typeTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink },
-  typeDesc: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted, marginTop: 1 },
+  radioActive: { borderColor: Burgundy.gold },
+  radioDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: Burgundy.gold },
+  typeTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
+  typeDesc: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted, marginTop: 1 },
   input: {
     minHeight: 46,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glassInput,
     paddingHorizontal: 13,
     fontFamily: Fonts.sansMedium,
     fontSize: 14,
-    color: Colors.ink,
+    color: Burgundy.cream,
+    ...WebGlassStyle.input(14),
   },
   previewCard: {
     marginTop: 18,
     marginBottom: 18,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.softGreenBorder,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.lg,
     padding: 15,
     gap: 4,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(20),
   },
   previewRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  previewLabel: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.muted },
-  previewValue: { fontFamily: Fonts.serif, fontSize: 28, color: Colors.darkGreen },
-  previewSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  previewLabel: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.creamSoft },
+  previewValue: { fontFamily: Fonts.serif, fontSize: 28, color: Burgundy.goldLight },
+  previewSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
 });

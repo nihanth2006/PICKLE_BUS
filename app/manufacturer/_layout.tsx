@@ -28,7 +28,7 @@ export default function ManufacturerLayout() {
   }, [isLoggedInSupabaseMfg, isApproved, pathname, router]);
 
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: Colors.cream } }}>
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#300B0A' } }}>
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="onboarding-status" />
       <Stack.Screen name="products" />
@@ -37,6 +37,9 @@ export default function ManufacturerLayout() {
       <Stack.Screen name="taste-approvals" />
       <Stack.Screen name="create-batch" />
       <Stack.Screen name="batch/[id]" />
+      <Stack.Screen name="production/batches/[batchId]/index" />
+      <Stack.Screen name="production/batches/[batchId]/reconciliation" />
+      <Stack.Screen name="production/batches/[batchId]/release" />
       <Stack.Screen name="procurement" />
       <Stack.Screen name="supplier-marketplace" />
       <Stack.Screen name="quotation-comparison" />
@@ -48,6 +51,9 @@ export default function ManufacturerLayout() {
       <Stack.Screen name="tools/invoice-ocr" />
       <Stack.Screen name="tools/cost-simulator" />
       <Stack.Screen name="tools/notebook-digitization" />
+      <Stack.Screen name="demand-forecasting" />
+      <Stack.Screen name="slow-moving-stock" />
+      <Stack.Screen name="taste-complaint-classification" />
     </Stack>
   );
 }

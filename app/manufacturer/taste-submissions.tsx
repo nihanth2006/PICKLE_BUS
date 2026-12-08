@@ -13,7 +13,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { Button } from '@/components/common/Button';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { TopBar } from '@/components/common/TopBar';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
 import { manufacturerSupabaseRepository } from '@/data/repositories/manufacturerSupabaseRepository';
 import { useAppStore } from '@/store/useAppStore';
 import {
@@ -132,26 +134,26 @@ export default function ManufacturerTasteSubmissionsScreen() {
 
   if (!isApproved) {
     return (
-      <View style={styles.root}>
+      <BurgundyCanvas>
         <TopBar title="Taste submissions" showBack />
         <View style={styles.center}>
-          <Ionicons name="lock-closed-outline" size={32} color={Colors.chiliRedDark} />
+          <Ionicons name="lock-closed-outline" size={32} color={Burgundy.redText} />
           <Text style={styles.title}>Approved Manufacturer Access Required</Text>
           <Text style={styles.body}>
             Taste characteristic proposals can be submitted only by approved manufacturers.
           </Text>
           <Button title="Return" onPress={() => router.back()} />
         </View>
-      </View>
+      </BurgundyCanvas>
     );
   }
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas>
       <TopBar title="Taste submissions" showBack />
       {loading ? (
         <View style={styles.center}>
-          <ActivityIndicator size="large" color={Colors.primaryGreen} />
+          <ActivityIndicator size="large" color={Burgundy.gold} />
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
@@ -172,11 +174,12 @@ export default function ManufacturerTasteSubmissionsScreen() {
                 setSelectedProductId('');
               }}
               placeholder="Search pickle varieties"
-              placeholderTextColor={Colors.muted}
+              placeholderTextColor={Burgundy.creamMuted}
               style={styles.input}
             />
             {!selectedProduct && search.length > 0 && (
               <View style={styles.productOptions}>
+                <FrostedBackdrop variant="elevated" intensity={32} />
                 {filteredProducts.map((product) => (
                   <Pressable
                     key={product.id}
@@ -184,7 +187,7 @@ export default function ManufacturerTasteSubmissionsScreen() {
                     style={styles.productOption}
                   >
                     <Text style={styles.optionText}>{product.name}</Text>
-                    <Ionicons name="chevron-forward" size={15} color={Colors.muted} />
+                    <Ionicons name="chevron-forward" size={15} color={Burgundy.creamMuted} />
                   </Pressable>
                 ))}
                 {filteredProducts.length === 0 && (
@@ -196,7 +199,7 @@ export default function ManufacturerTasteSubmissionsScreen() {
 
           {selectedProduct && (
             <View style={styles.selectedProduct}>
-              <Ionicons name="checkmark-circle" size={17} color={Colors.primaryGreen} />
+              <Ionicons name="checkmark-circle" size={17} color={Burgundy.mintText} />
               <Text style={styles.selectedText}>{selectedProduct.name}</Text>
               <Pressable
                 accessibilityRole="button"
@@ -255,7 +258,7 @@ export default function ManufacturerTasteSubmissionsScreen() {
               value={heroIngredients}
               onChangeText={setHeroIngredients}
               placeholder="e.g. mango, garlic"
-              placeholderTextColor={Colors.muted}
+              placeholderTextColor={Burgundy.creamMuted}
               style={styles.input}
             />
           </View>
@@ -287,6 +290,7 @@ export default function ManufacturerTasteSubmissionsScreen() {
           ) : (
             submissions.map((submission) => (
               <View key={submission.id} style={styles.submissionCard}>
+                <FrostedBackdrop />
                 <View style={styles.submissionHead}>
                   <Text style={styles.submissionName}>{submission.productName}</Text>
                   <StatusBadge
@@ -312,7 +316,7 @@ export default function ManufacturerTasteSubmissionsScreen() {
           )}
         </ScrollView>
       )}
-    </View>
+    </BurgundyCanvas>
   );
 }
 
@@ -328,57 +332,77 @@ function ChoiceChip(props: { label: string; selected: boolean; onPress: () => vo
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { padding: 18, paddingBottom: 36 },
-  center: { flex: 1, padding: 28, alignItems: 'center', justifyContent: 'center', gap: 12 },
-  title: { fontFamily: Fonts.serif, fontSize: 25, lineHeight: 30, color: Colors.ink },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    padding: 18,
+    paddingBottom: 36,
+  },
+  center: {
+    flex: 1,
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    padding: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+  },
+  title: { fontFamily: Fonts.serif, fontSize: 25, lineHeight: 30, color: Burgundy.cream },
   body: {
     marginTop: 6,
     marginBottom: 16,
     fontFamily: Fonts.sans,
     fontSize: 12,
     lineHeight: 18,
-    color: Colors.muted,
+    color: Burgundy.creamMuted,
   },
   error: {
     marginBottom: 12,
     padding: 10,
     borderRadius: Radii.md,
-    backgroundColor: '#FCE8E5',
+    backgroundColor: Burgundy.redBg,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 180, 172, 0.35)',
     fontFamily: Fonts.sans,
     fontSize: 12,
-    color: Colors.chiliRedDark,
+    color: Burgundy.redText,
   },
   field: { marginBottom: 15 },
-  label: { marginBottom: 7, fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink },
+  label: { marginBottom: 7, fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream },
   input: {
     minHeight: 44,
     paddingHorizontal: 12,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glassInput,
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Colors.ink,
+    color: Burgundy.cream,
+    ...WebGlassStyle.input(14),
   },
   productOptions: {
     marginTop: 4,
+    position: 'relative',
+    overflow: 'hidden',
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorderBright,
     borderRadius: Radii.md,
-    backgroundColor: Colors.white,
+    backgroundColor: 'rgba(66, 14, 13, 0.78)',
+    ...WebGlassStyle.elevated(24),
   },
   productOption: {
     minHeight: 42,
     paddingHorizontal: 11,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.line,
+    borderBottomColor: Burgundy.glassBorder,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  optionText: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.ink },
+  optionText: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.cream },
   selectedProduct: {
     marginTop: -7,
     marginBottom: 15,
@@ -386,37 +410,41 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 7,
   },
-  selectedText: { flex: 1, fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink },
-  changeText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.primaryGreen },
+  selectedText: { flex: 1, fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream },
+  changeText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   chip: {
     minHeight: 34,
     paddingHorizontal: 11,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.pill,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     alignItems: 'center',
     justifyContent: 'center',
+    ...WebGlassStyle.input(12),
   },
-  chipSelected: { borderColor: Colors.primaryGreen, backgroundColor: Colors.paleGreen },
-  chipText: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.ink },
-  chipTextSelected: { fontFamily: Fonts.sansBold, color: Colors.primaryGreen },
+  chipSelected: { borderColor: Burgundy.gold, backgroundColor: Burgundy.chilliRed },
+  chipText: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
+  chipTextSelected: { fontFamily: Fonts.sansBold, color: Burgundy.cream },
   sectionTitle: {
     marginTop: 25,
     marginBottom: 10,
     fontFamily: Fonts.serif,
     fontSize: 20,
-    color: Colors.ink,
+    color: Burgundy.cream,
   },
-  emptyText: { padding: 10, fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted },
+  emptyText: { padding: 10, fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted },
   submissionCard: {
     marginBottom: 9,
+    position: 'relative',
+    overflow: 'hidden',
     padding: 12,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
+    ...WebGlassStyle.card(18),
   },
   submissionHead: {
     flexDirection: 'row',
@@ -424,19 +452,19 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
   },
-  submissionName: { flex: 1, fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink },
+  submissionName: { flex: 1, fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream },
   submissionDetail: {
     marginTop: 6,
     fontFamily: Fonts.sans,
     fontSize: 11,
     lineHeight: 16,
-    color: Colors.muted,
+    color: Burgundy.creamMuted,
   },
   submissionNote: {
     marginTop: 5,
     fontFamily: Fonts.sans,
     fontSize: 10,
     lineHeight: 15,
-    color: Colors.chiliRedDark,
+    color: Burgundy.redText,
   },
 });

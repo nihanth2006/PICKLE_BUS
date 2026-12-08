@@ -3,7 +3,7 @@ import { Colors } from '@/constants/theme';
 
 export default function SupplierLayout() {
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: Colors.cream } }}>
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#300B0A' } }}>
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="publish-raw-material" />
       <Stack.Screen name="incoming-requests" />

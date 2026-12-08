@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts } from '@/constants/theme';
+import { Burgundy, Fonts } from '@/constants/theme';
 
 interface SectionTitleProps {
   title: string;
@@ -19,7 +19,7 @@ export function SectionTitle({ title, actionLabel, onActionPress }: SectionTitle
           style={({ pressed }) => [styles.action, pressed && styles.pressed]}
         >
           <Text style={styles.actionText}>{actionLabel}</Text>
-          <Ionicons name="chevron-forward" size={14} color={Colors.primaryGreen} />
+          <Ionicons name="arrow-forward" size={14} color={Burgundy.cream} />
         </Pressable>
       )}
     </View>
@@ -36,18 +36,18 @@ const styles = StyleSheet.create({
   },
   title: {
     fontFamily: Fonts.serif,
-    fontSize: 20,
-    color: Colors.ink,
+    fontSize: 21,
+    color: Burgundy.cream,
   },
   action: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
+    gap: 4,
   },
   actionText: {
-    fontFamily: Fonts.sansBold,
-    fontSize: 11,
-    color: Colors.primaryGreen,
+    fontFamily: Fonts.sansMedium,
+    fontSize: 12,
+    color: Burgundy.creamSoft,
   },
   pressed: {
     opacity: 0.7,

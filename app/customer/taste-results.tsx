@@ -10,9 +10,11 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { Button } from '@/components/common/Button';
 import { TopBar } from '@/components/common/TopBar';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
 import { getProductImageSource } from '@/data/mock/images';
 import { customerSupabaseRepository } from '@/data/repositories/customerSupabaseRepository';
 import { rankTasteProducts, TasteRecommendationResults } from '@/services/tasteMatcher';
@@ -53,16 +55,16 @@ export default function CustomerTasteResultsScreen() {
   }, [tasteProfile]);
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas style={styles.root}>
       <TopBar title="Your taste matches" showBack />
       {loading ? (
         <View style={styles.center}>
-          <ActivityIndicator size="large" color={Colors.primaryGreen} />
+          <ActivityIndicator size="large" color={Burgundy.goldLight} />
           <Text style={styles.loadingText}>Finding your best pickle matches...</Text>
         </View>
       ) : loadError ? (
         <View style={styles.center}>
-          <Ionicons name="alert-circle-outline" size={34} color={Colors.chiliRedDark} />
+          <Ionicons name="alert-circle-outline" size={34} color={Burgundy.redText} />
           <Text style={styles.errorTitle}>Recommendations unavailable</Text>
           <Text style={styles.errorText}>{loadError}</Text>
           <Button title="Edit my preferences" onPress={() => router.back()} />
@@ -77,7 +79,8 @@ export default function CustomerTasteResultsScreen() {
 
           {!results?.hasPerfectTasteMatch && (
             <View style={styles.notice}>
-              <Ionicons name="sparkles-outline" size={18} color={Colors.primaryGreen} />
+              <FrostedBackdrop />
+              <Ionicons name="sparkles-outline" size={18} color={Burgundy.goldLight} />
               <Text style={styles.noticeText}>
                 No perfect taste-profile match yet. These are your closest alternatives.
               </Text>
@@ -85,7 +88,8 @@ export default function CustomerTasteResultsScreen() {
           )}
           {results && !results.preferredSizeAvailable && (
             <View style={styles.notice}>
-              <Ionicons name="cube-outline" size={18} color={Colors.primaryGreen} />
+              <FrostedBackdrop />
+              <Ionicons name="cube-outline" size={18} color={Burgundy.goldLight} />
               <Text style={styles.noticeText}>
                 Your preferred jar size is unavailable. Showing the closest available pack sizes.
               </Text>
@@ -103,6 +107,7 @@ export default function CustomerTasteResultsScreen() {
 
           {results?.recommendations.map((recommendation) => (
             <View key={recommendation.product.id} style={styles.card}>
+              <FrostedBackdrop />
               <View style={styles.cardTop}>
                 <View style={styles.imageFrame}>
                   <Image
@@ -115,7 +120,7 @@ export default function CustomerTasteResultsScreen() {
                   <Text style={styles.productName}>{recommendation.product.name}</Text>
                   <Text style={styles.category}>{recommendation.product.category}</Text>
                   <View style={styles.matchBadge}>
-                    <Ionicons name="sparkles" size={12} color={Colors.primaryGreen} />
+                    <Ionicons name="sparkles" size={12} color={Burgundy.goldLight} />
                     <Text style={styles.matchText}>{recommendation.matchPercentage}% match</Text>
                   </View>
                   <Text style={styles.price}>
@@ -157,19 +162,19 @@ export default function CustomerTasteResultsScreen() {
                   }
                 >
                   <Text style={styles.detailsText}>View Details</Text>
-                  <Ionicons name="arrow-forward" size={14} color={Colors.primaryGreen} />
+                  <Ionicons name="arrow-forward" size={14} color={Burgundy.goldLight} />
                 </Pressable>
               </View>
             </View>
           ))}
         </ScrollView>
       )}
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
+  root: { flex: 1 },
   scroll: { padding: 18, paddingBottom: 36 },
   center: {
     flex: 1,
@@ -178,62 +183,70 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 12,
   },
-  loadingText: { fontFamily: Fonts.sans, fontSize: 13, color: Colors.muted },
-  errorTitle: { fontFamily: Fonts.serif, fontSize: 23, color: Colors.ink, textAlign: 'center' },
+  loadingText: { fontFamily: Fonts.sans, fontSize: 13, color: Burgundy.creamSoft },
+  errorTitle: { fontFamily: Fonts.serif, fontSize: 23, color: Burgundy.cream, textAlign: 'center' },
   errorText: {
     fontFamily: Fonts.sans,
     fontSize: 13,
     lineHeight: 19,
-    color: Colors.muted,
+    color: Burgundy.creamSoft,
     textAlign: 'center',
     marginBottom: 8,
   },
-  heading: { fontFamily: Fonts.serif, fontSize: 28, color: Colors.ink },
+  heading: { fontFamily: Fonts.serif, fontSize: 28, color: Burgundy.cream },
   intro: {
     marginTop: 6,
     marginBottom: 14,
     fontFamily: Fonts.sans,
     fontSize: 12,
     lineHeight: 18,
-    color: Colors.muted,
+    color: Burgundy.creamSoft,
   },
   notice: {
+    position: 'relative',
+    overflow: 'hidden',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 9,
     borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
     padding: 12,
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.goldSoft,
     marginBottom: 10,
+    ...WebGlassStyle.card(Radii.md),
   },
-  noticeText: { flex: 1, fontFamily: Fonts.sans, fontSize: 12, lineHeight: 17, color: Colors.ink },
+  noticeText: { flex: 1, fontFamily: Fonts.sans, fontSize: 12, lineHeight: 17, color: Burgundy.cream },
   disclaimer: {
     marginBottom: 12,
     fontFamily: Fonts.sans,
     fontSize: 10,
     lineHeight: 15,
-    color: Colors.muted,
+    color: Burgundy.creamMuted,
   },
   card: {
-    backgroundColor: Colors.white,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
-    borderRadius: Radii.lg,
+    borderColor: Burgundy.glassBorder,
+    borderRadius: Radii.xl,
     padding: 13,
     marginBottom: 12,
+    ...WebGlassStyle.card(Radii.xl),
   },
   cardTop: { flexDirection: 'row', gap: 13 },
   imageFrame: {
     width: 92,
     height: 118,
     borderRadius: Radii.md,
-    backgroundColor: Colors.cream,
+    backgroundColor: Burgundy.wineDeep,
     overflow: 'hidden',
   },
   image: { width: '100%', height: '100%' },
   productCopy: { flex: 1, paddingTop: 3 },
-  productName: { fontFamily: Fonts.serif, fontSize: 18, lineHeight: 22, color: Colors.ink },
-  category: { marginTop: 3, fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  productName: { fontFamily: Fonts.serif, fontSize: 18, lineHeight: 22, color: Burgundy.cream },
+  category: { marginTop: 3, fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
   matchBadge: {
     alignSelf: 'flex-start',
     flexDirection: 'row',
@@ -242,14 +255,17 @@ const styles = StyleSheet.create({
     marginTop: 8,
     paddingHorizontal: 8,
     paddingVertical: 5,
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.goldSoft,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.pill,
+    ...WebGlassStyle.capsule(Radii.pill),
   },
-  matchText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.primaryGreen },
-  price: { marginTop: 8, fontFamily: Fonts.sansBold, fontSize: 14, color: Colors.ink },
-  reasonTitle: { marginTop: 12, fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.ink },
-  reasons: { marginTop: 4, fontFamily: Fonts.sans, fontSize: 11, lineHeight: 16, color: Colors.muted },
-  sizeSubstitute: { marginTop: 5, fontFamily: Fonts.sansBold, fontSize: 10, color: Colors.chiliRedDark },
+  matchText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight },
+  price: { marginTop: 8, fontFamily: Fonts.sansBold, fontSize: 14, color: Burgundy.goldLight },
+  reasonTitle: { marginTop: 12, fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.cream },
+  reasons: { marginTop: 4, fontFamily: Fonts.sans, fontSize: 11, lineHeight: 16, color: Burgundy.creamSoft },
+  sizeSubstitute: { marginTop: 5, fontFamily: Fonts.sansBold, fontSize: 10, color: Burgundy.redText },
   actions: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -265,5 +281,5 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 8,
   },
-  detailsText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.primaryGreen },
+  detailsText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight },
 });

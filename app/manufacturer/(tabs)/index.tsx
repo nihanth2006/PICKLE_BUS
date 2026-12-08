@@ -2,7 +2,9 @@ import React, { useEffect } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { SectionTitle } from '@/components/common/SectionTitle';
@@ -49,7 +51,7 @@ export default function ManufacturerDashboardScreen() {
   const latestOffer = activeMarketplaceOffers[0];
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas style={styles.root}>
       <TopBar avatarText={avatarInitials} />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.orgHeader}>
@@ -68,24 +70,26 @@ export default function ManufacturerDashboardScreen() {
         {isAdmin && (
           <Pressable
             onPress={() => router.push('/manufacturer/admin-approvals')}
-            style={({ pressed }) => [styles.adminBanner, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.adminBanner, WebGlassStyle.elevated(24), pressed && styles.pressed]}
           >
-            <Ionicons name="shield-checkmark" size={20} color={Colors.primaryGreen} />
+            <FrostedBackdrop intensity={28} variant="elevated" highlightOpacity={0.24} />
+            <Ionicons name="shield-checkmark" size={20} color={Burgundy.goldLight} />
             <View style={{ flex: 1 }}>
               <Text style={styles.adminBannerTitle}>Admin Manufacturer Approvals</Text>
               <Text style={styles.adminBannerSub}>
                 Review pending applications, FSSAI certificates & KYC documents
               </Text>
             </View>
-            <Ionicons name="chevron-forward" size={18} color={Colors.primaryGreen} />
+            <Ionicons name="chevron-forward" size={18} color={Burgundy.goldLight} />
           </Pressable>
         )}
 
         {/* Production Hero */}
         <Pressable
           onPress={() => router.push('/manufacturer/(tabs)/production')}
-          style={({ pressed }) => [styles.heroCard, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.heroCard, WebGlassStyle.elevated(24), pressed && styles.pressed]}
         >
+          <FrostedBackdrop intensity={30} variant="elevated" highlightOpacity={0.26} />
           <View style={styles.heroTop}>
             <Text style={styles.heroKicker}>TODAY’S PRODUCTION FLOOR</Text>
             <View style={styles.livePill}>
@@ -102,10 +106,11 @@ export default function ManufacturerDashboardScreen() {
         {flaggedBatch && (
           <Pressable
             onPress={() => router.push(`/manufacturer/batch/${flaggedBatch.id}` as any)}
-            style={({ pressed }) => [styles.alertCard, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.alertCard, WebGlassStyle.card(22), pressed && styles.pressed]}
           >
+            <FrostedBackdrop intensity={24} variant="default" highlightOpacity={0.2} />
             <View style={styles.alertHead}>
-              <Ionicons name="warning" size={18} color={Colors.chiliRed} />
+              <Ionicons name="warning" size={18} color={Burgundy.redText} />
               <Text style={styles.alertTitle}>Quality review required · {flaggedBatch.id}</Text>
             </View>
             <Text style={styles.alertBody}>
@@ -123,11 +128,12 @@ export default function ManufacturerDashboardScreen() {
         />
         <Pressable
           onPress={() => router.push('/manufacturer/supplier-marketplace')}
-          style={({ pressed }) => [styles.mktCard, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.mktCard, WebGlassStyle.elevated(24), pressed && styles.pressed]}
         >
+          <FrostedBackdrop intensity={26} variant="elevated" highlightOpacity={0.24} />
           <View style={styles.mktTop}>
             <View style={styles.mktIconBox}>
-              <Ionicons name="storefront-outline" size={20} color={Colors.primaryGreen} />
+              <Ionicons name="storefront-outline" size={20} color={Burgundy.goldLight} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.mktTitle}>Available Raw Materials</Text>
@@ -177,22 +183,38 @@ export default function ManufacturerDashboardScreen() {
         {/* 4 Ops Tiles */}
         <SectionTitle title="Operations snapshot" />
         <View style={styles.grid}>
-          <Pressable onPress={() => router.push('/manufacturer/(tabs)/production')} style={styles.kpiCard}>
+          <Pressable
+            onPress={() => router.push('/manufacturer/(tabs)/production')}
+            style={({ pressed }) => [styles.kpiCard, WebGlassStyle.card(20), pressed && styles.pressed]}
+          >
+            <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
             <Text style={styles.kpiKicker}>ACTIVE BATCHES</Text>
             <Text style={styles.kpiVal}>{activeBatches.length}</Text>
             <Text style={styles.kpiSub}>1 awaiting QA release</Text>
           </Pressable>
-          <Pressable onPress={() => router.push('/manufacturer/(tabs)/inventory')} style={styles.kpiCard}>
+          <Pressable
+            onPress={() => router.push('/manufacturer/(tabs)/inventory')}
+            style={({ pressed }) => [styles.kpiCard, WebGlassStyle.card(20), pressed && styles.pressed]}
+          >
+            <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
             <Text style={styles.kpiKicker}>RAW STOCK ALERTS</Text>
-            <Text style={[styles.kpiVal, { color: Colors.chiliRed }]}>{lowRawCount}</Text>
+            <Text style={[styles.kpiVal, { color: Burgundy.redText }]}>{lowRawCount}</Text>
             <Text style={styles.kpiSub}>Chilli & Gongura low</Text>
           </Pressable>
-          <Pressable onPress={() => router.push('/manufacturer/complaints')} style={styles.kpiCard}>
+          <Pressable
+            onPress={() => router.push('/manufacturer/complaints')}
+            style={({ pressed }) => [styles.kpiCard, WebGlassStyle.card(20), pressed && styles.pressed]}
+          >
+            <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
             <Text style={styles.kpiKicker}>CUSTOMER ISSUES</Text>
             <Text style={styles.kpiVal}>{openComplaints}</Text>
             <Text style={styles.kpiSub}>Linked to batch IDs</Text>
           </Pressable>
-          <Pressable onPress={() => router.push('/manufacturer/quotation-comparison')} style={styles.kpiCard}>
+          <Pressable
+            onPress={() => router.push('/manufacturer/quotation-comparison')}
+            style={({ pressed }) => [styles.kpiCard, WebGlassStyle.card(20), pressed && styles.pressed]}
+          >
+            <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
             <Text style={styles.kpiKicker}>FPO SOURCING</Text>
             <Text style={styles.kpiVal}>
               {registeredFpos.length > 0 ? `${registeredFpos.length} FPOs` : `${procurementRequests.length} Reqs`}
@@ -239,10 +261,11 @@ export default function ManufacturerDashboardScreen() {
             <Pressable
               key={act.title}
               onPress={() => router.push(act.route as any)}
-              style={({ pressed }) => [styles.actionCard, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.actionCard, WebGlassStyle.card(20), pressed && styles.pressed]}
             >
+              <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
               <View style={styles.actionIcon}>
-                <Ionicons name={act.icon} size={20} color={Colors.primaryGreen} />
+                <Ionicons name={act.icon} size={20} color={Burgundy.goldLight} />
               </View>
               <Text style={styles.actionTitle}>{act.title}</Text>
               <Text style={styles.actionSub}>{act.sub}</Text>
@@ -270,8 +293,9 @@ export default function ManufacturerDashboardScreen() {
             <Pressable
               key={b.id}
               onPress={() => router.push(`/manufacturer/batch/${b.id}` as any)}
-              style={({ pressed }) => [styles.batchCard, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.batchCard, WebGlassStyle.card(20), pressed && styles.pressed]}
             >
+              <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
               <View style={styles.batchTop}>
                 <Text style={styles.batchId}>{b.id}</Text>
                 <StatusBadge label={b.status} tone={tone} />
@@ -287,144 +311,165 @@ export default function ManufacturerDashboardScreen() {
           );
         })}
       </ScrollView>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 30 },
+  root: { flex: 1 },
+  scroll: { paddingHorizontal: 18, paddingTop: 10, paddingBottom: 116 },
   orgHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 14,
+    marginTop: 8,
     marginBottom: 14,
   },
   orgCopy: { flex: 1, gap: 2 },
-  orgTitle: { fontFamily: Fonts.serif, fontSize: 24, color: Colors.ink },
-  orgSub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted },
+  orgTitle: { fontFamily: Fonts.serif, fontSize: 24, color: Burgundy.cream },
+  orgSub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted },
   adminBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.glassElevated,
     borderWidth: 1,
-    borderColor: Colors.softGreenBorder,
-    borderRadius: Radii.lg,
-    padding: 13,
+    borderColor: Burgundy.glassBorderStrong,
+    borderRadius: 18,
+    padding: 14,
     marginBottom: 14,
+    overflow: 'hidden',
+    position: 'relative',
+    ...Shadows.card,
   },
-  adminBannerTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.darkGreen },
-  adminBannerSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.primaryGreen },
+  adminBannerTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
+  adminBannerSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
   heroCard: {
-    backgroundColor: Colors.darkGreen,
-    borderRadius: Radii.xl,
-    padding: 18,
-    gap: 6,
+    backgroundColor: Burgundy.glassElevated,
+    borderRadius: 22,
+    padding: 20,
+    gap: 8,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
+    overflow: 'hidden',
+    position: 'relative',
+    ...Shadows.card,
   },
   pressed: { opacity: 0.9 },
   heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  heroKicker: { fontFamily: Fonts.sansBold, fontSize: 9, letterSpacing: 1, color: Colors.goldLight },
+  heroKicker: { fontFamily: Fonts.sansBold, fontSize: 10, letterSpacing: 1.2, color: Burgundy.goldLight },
   livePill: {
-    backgroundColor: 'rgba(230, 173, 53, 0.22)',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    backgroundColor: Burgundy.goldSoft,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
   },
-  liveText: { fontFamily: Fonts.sansBold, fontSize: 9, color: Colors.goldLight },
-  heroValue: { fontFamily: Fonts.serif, fontSize: 32, color: Colors.white },
-  heroSub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.mintText },
+  liveText: { fontFamily: Fonts.sansBold, fontSize: 9, color: Burgundy.goldLight },
+  heroValue: { fontFamily: Fonts.serif, fontSize: 32, color: Burgundy.cream },
+  heroSub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.mintText },
   alertCard: {
     marginTop: 14,
-    backgroundColor: Colors.chiliRedSoft,
+    backgroundColor: Burgundy.redBg,
     borderWidth: 1,
-    borderColor: '#F2C1BA',
-    borderRadius: Radii.lg,
-    padding: 14,
-    gap: 5,
+    borderColor: Burgundy.redBorder,
+    borderRadius: 18,
+    padding: 15,
+    gap: 6,
+    overflow: 'hidden',
+    position: 'relative',
   },
   alertHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  alertTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.chiliRedDark },
-  alertBody: { fontFamily: Fonts.sans, fontSize: 12, lineHeight: 17, color: Colors.ink },
-  alertLink: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.chiliRedDark, marginTop: 2 },
+  alertTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.redText },
+  alertBody: { fontFamily: Fonts.sans, fontSize: 12, lineHeight: 17, color: Burgundy.cream },
+  alertLink: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight, marginTop: 2 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   kpiCard: {
     width: '48.4%',
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
-    borderRadius: Radii.lg,
-    padding: 13,
+    borderColor: Burgundy.glassBorderBright,
+    borderRadius: 18,
+    padding: 14,
     gap: 3,
+    overflow: 'hidden',
+    position: 'relative',
   },
-  kpiKicker: { fontFamily: Fonts.sansBold, fontSize: 9, color: Colors.muted, letterSpacing: 0.6 },
-  kpiVal: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.darkGreen },
-  kpiSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  kpiKicker: { fontFamily: Fonts.sansBold, fontSize: 9, color: Burgundy.creamMuted, letterSpacing: 0.6 },
+  kpiVal: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.cream },
+  kpiSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
   actionCard: {
     width: '48.4%',
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
-    borderRadius: Radii.lg,
-    padding: 13,
+    borderColor: Burgundy.glassBorderBright,
+    borderRadius: 18,
+    padding: 14,
     gap: 4,
+    overflow: 'hidden',
+    position: 'relative',
   },
   actionIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: Colors.paleGreen,
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: Burgundy.goldSoft,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 4,
   },
-  actionTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink },
-  actionSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  actionTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
+  actionSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
   batchCard: {
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
-    borderRadius: Radii.lg,
-    padding: 14,
+    borderColor: Burgundy.glassBorderBright,
+    borderRadius: 18,
+    padding: 15,
     marginBottom: 10,
-    gap: 5,
+    gap: 6,
+    overflow: 'hidden',
+    position: 'relative',
   },
   batchTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  batchId: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.primaryGreen },
-  batchName: { fontFamily: Fonts.sansBold, fontSize: 15, color: Colors.ink },
-  batchMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
-  track: { height: 6, borderRadius: 3, backgroundColor: Colors.creamDark, marginTop: 4, overflow: 'hidden' },
-  fill: { height: '100%', backgroundColor: Colors.primaryGreen, borderRadius: 3 },
+  batchId: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight },
+  batchName: { fontFamily: Fonts.sansBold, fontSize: 15, color: Burgundy.cream },
+  batchMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
+  track: { height: 6, borderRadius: 3, backgroundColor: Burgundy.creamSubtle, marginTop: 4, overflow: 'hidden' },
+  fill: { height: '100%', backgroundColor: Burgundy.gold, borderRadius: 3 },
   mktCard: {
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
-    borderRadius: Radii.lg,
-    padding: 14,
-    gap: 10,
+    borderColor: Burgundy.glassBorderStrong,
+    borderRadius: 20,
+    padding: 16,
+    gap: 12,
     marginBottom: 4,
+    overflow: 'hidden',
+    position: 'relative',
+    ...Shadows.card,
   },
   mktTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   mktIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 11,
-    backgroundColor: Colors.paleGreen,
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: Burgundy.goldSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  mktTitle: { fontFamily: Fonts.sansBold, fontSize: 14, color: Colors.ink },
-  mktSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted, lineHeight: 16, marginTop: 2 },
+  mktTitle: { fontFamily: Fonts.sansBold, fontSize: 14, color: Burgundy.cream },
+  mktSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft, lineHeight: 16, marginTop: 2 },
   latestOfferBox: {
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassDark,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
-    padding: 10,
-    gap: 2,
+    padding: 12,
+    gap: 3,
   },
-  latestOfferName: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.darkGreen },
-  latestOfferMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  latestOfferName: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.goldLight },
+  latestOfferMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
   mktBtns: { flexDirection: 'row', gap: 8 },
 });

@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { TabBar } from '@/components/common/TabBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
@@ -24,8 +26,8 @@ export default function CustomerOrdersScreen() {
   });
 
   return (
-    <View style={styles.root}>
-      <TopBar title="My orders" showCart />
+    <BurgundyCanvas style={styles.root}>
+      <TopBar title="My orders" showBack showCart />
       <ScrollView contentContainerStyle={styles.scroll}>
         <TabBar
           activeKey={tab}
@@ -56,6 +58,7 @@ export default function CustomerOrdersScreen() {
                 onPress={() => router.push(`/customer/order/${order.id}`)}
                 style={styles.card}
               >
+                <FrostedBackdrop />
                 <View style={styles.cardTop}>
                   <Text style={styles.orderId}>ORDER #{order.id}</Text>
                   <StatusBadge
@@ -152,29 +155,32 @@ export default function CustomerOrdersScreen() {
           })
         )}
       </ScrollView>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
+  root: { flex: 1 },
   scroll: { paddingHorizontal: 18, paddingBottom: 28 },
   card: {
-    backgroundColor: Colors.white,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
-    borderRadius: Radii.lg,
+    borderColor: Burgundy.glassBorder,
+    borderRadius: Radii.xl,
     padding: 14,
     marginBottom: 12,
+    ...WebGlassStyle.card(Radii.xl),
   },
   cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  orderId: { fontFamily: Fonts.sansBold, fontSize: 10, color: Colors.muted },
-  headline: { fontFamily: Fonts.serif, fontSize: 19, color: Colors.ink, marginTop: 8 },
+  orderId: { fontFamily: Fonts.sansBold, fontSize: 10, color: Burgundy.goldLight, letterSpacing: 0.7 },
+  headline: { fontFamily: Fonts.serif, fontSize: 19, color: Burgundy.cream, marginTop: 8 },
   itemRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 12 },
-  thumb: { width: 56, height: 56, borderRadius: 10 },
+  thumb: { width: 56, height: 56, borderRadius: 10, backgroundColor: Burgundy.wineDeep },
   itemCopy: { flex: 1, gap: 3 },
-  itemName: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink },
-  itemSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  itemName: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
+  itemSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
   btnRow: { flexDirection: 'row', gap: 8 },
   halfBtn: { flex: 1 },
 });

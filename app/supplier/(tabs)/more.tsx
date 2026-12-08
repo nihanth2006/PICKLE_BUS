@@ -2,7 +2,9 @@ import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { useAppStore } from '@/store/useAppStore';
@@ -102,13 +104,14 @@ export default function SupplierMoreScreen() {
   ];
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas>
       <TopBar title="Supplier Hub" avatarText={initials} />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <Pressable
           onPress={() => router.push('/supplier/profile')}
           style={({ pressed }) => [styles.orgCard, pressed && styles.pressed]}
         >
+          <FrostedBackdrop variant="elevated" intensity={28} />
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>{initials}</Text>
           </View>
@@ -123,6 +126,7 @@ export default function SupplierMoreScreen() {
         </Pressable>
 
         <View style={styles.menu}>
+          <FrostedBackdrop />
           {items.map((item, idx) => (
             <Pressable
               key={item.title}
@@ -134,56 +138,68 @@ export default function SupplierMoreScreen() {
               ]}
             >
               <View style={styles.iconBox}>
-                <Ionicons name={item.icon} size={18} color={Colors.primaryGreen} />
+                <Ionicons name={item.icon} size={18} color={Burgundy.goldLight} />
               </View>
               <View style={styles.copy}>
                 <Text style={styles.rowTitle}>{item.title}</Text>
                 <Text style={styles.rowSub}>{item.sub}</Text>
               </View>
-              <Ionicons name="chevron-forward" size={16} color={Colors.muted} />
+              <Ionicons name="chevron-forward" size={16} color={Burgundy.creamMuted} />
             </Pressable>
           ))}
         </View>
 
       </ScrollView>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 32 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 116,
+  },
   orgCard: {
+    position: 'relative',
+    overflow: 'hidden',
     marginTop: 14,
     marginBottom: 14,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glassElevated,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.lg,
     padding: 14,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    ...WebGlassStyle.elevated(Radii.lg),
   },
   pressed: { opacity: 0.9 },
   avatar: {
     width: 48,
     height: 48,
     borderRadius: 14,
-    backgroundColor: Colors.primaryGreen,
+    backgroundColor: Burgundy.chilliRed,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  avatarText: { fontFamily: Fonts.serif, fontSize: 18, color: Colors.white },
-  orgCopy: { flex: 1, gap: 2 },
-  orgName: { fontFamily: Fonts.serif, fontSize: 19, color: Colors.ink },
-  orgMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
-  menu: {
-    backgroundColor: Colors.white,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.gold,
+  },
+  avatarText: { fontFamily: Fonts.serif, fontSize: 18, color: Burgundy.cream },
+  orgCopy: { flex: 1, gap: 2 },
+  orgName: { fontFamily: Fonts.serif, fontSize: 19, color: Burgundy.cream },
+  orgMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
+  menu: {
+    position: 'relative',
+    backgroundColor: Burgundy.glass,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     overflow: 'hidden',
+    ...WebGlassStyle.card(Radii.lg),
   },
   row: {
     flexDirection: 'row',
@@ -192,19 +208,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 13,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.line,
+    borderBottomColor: Burgundy.glassBorder,
   },
   rowLast: { borderBottomWidth: 0 },
-  pressedRow: { backgroundColor: Colors.creamWarm },
+  pressedRow: { backgroundColor: Burgundy.glassDark },
   iconBox: {
     width: 36,
     height: 36,
     borderRadius: 10,
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.goldSoft,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   copy: { flex: 1, gap: 2 },
-  rowTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink },
-  rowSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  rowTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
+  rowSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
 });

@@ -2,7 +2,9 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { TabBar } from '@/components/common/TabBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
@@ -33,7 +35,7 @@ export default function SupplierOrdersScreen() {
   }, [orders, tab]);
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas>
       <TopBar title="Purchase Orders" avatarText="GS" />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <Text style={styles.heading}>Incoming manufacturer orders</Text>
@@ -68,6 +70,7 @@ export default function SupplierOrdersScreen() {
                 onPress={() => router.push(`/supplier/order/${po.id}` as any)}
                 style={({ pressed }) => [styles.card, pressed && styles.pressed]}
               >
+                <FrostedBackdrop />
                 <View style={styles.topRow}>
                   <Text style={styles.poId}>{po.id}</Text>
                   <StatusBadge label={po.status} tone={tone} />
@@ -93,40 +96,48 @@ export default function SupplierOrdersScreen() {
           })
         )}
       </ScrollView>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 30 },
-  heading: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.ink, marginTop: 14, marginBottom: 8 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 116,
+  },
+  heading: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.cream, marginTop: 14, marginBottom: 8 },
   card: {
-    backgroundColor: Colors.white,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 14,
     marginBottom: 12,
     gap: 10,
+    ...WebGlassStyle.card(Radii.lg),
   },
   pressed: { opacity: 0.9 },
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  poId: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.primaryGreen },
+  poId: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.goldLight },
   bodyRow: { flexDirection: 'row', gap: 12, alignItems: 'center' },
-  img: { width: 52, height: 52, borderRadius: Radii.md, backgroundColor: Colors.creamDark },
+  img: { width: 52, height: 52, borderRadius: Radii.md, backgroundColor: Burgundy.glassDark },
   info: { flex: 1, gap: 2 },
-  buyer: { fontFamily: Fonts.sansBold, fontSize: 15, color: Colors.ink },
-  item: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Colors.darkGreen },
-  meta: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  buyer: { fontFamily: Fonts.sansBold, fontSize: 15, color: Burgundy.cream },
+  item: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Burgundy.creamSoft },
+  meta: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
   footerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Colors.line,
+    borderTopColor: Burgundy.glassBorder,
     paddingTop: 10,
   },
-  valueLabel: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
-  valueText: { fontFamily: Fonts.sansBold, fontSize: 15, color: Colors.ink },
+  valueLabel: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
+  valueText: { fontFamily: Fonts.sansBold, fontSize: 15, color: Burgundy.goldLight },
 });

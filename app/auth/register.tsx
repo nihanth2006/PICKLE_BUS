@@ -14,7 +14,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
+import { Burgundy, Colors, Fonts, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
 import { BrandMark } from '@/components/common/BrandMark';
@@ -43,8 +45,8 @@ const PUBLIC_REGISTRATION_OPTIONS: {
     subtitle: 'Shop authentic Andhra pickles, save preferences & track deliveries',
     badge: 'INSTANT ACCESS',
     icon: 'cart-outline',
-    iconBg: '#FFF0D5',
-    iconColor: '#916116',
+    iconBg: Burgundy.goldSoft,
+    iconColor: Burgundy.goldLight,
   },
   {
     role: 'supplier',
@@ -52,8 +54,8 @@ const PUBLIC_REGISTRATION_OPTIONS: {
     subtitle: 'Supply mangoes, chillies & cold-pressed oils with bank & Aadhaar KYC',
     badge: 'B2B PARTNER',
     icon: 'cube-outline',
-    iconBg: Colors.paleGreen,
-    iconColor: Colors.primaryGreen,
+    iconBg: Burgundy.mintBg,
+    iconColor: Burgundy.mintText,
   },
   {
     role: 'manufacturer',
@@ -61,8 +63,8 @@ const PUBLIC_REGISTRATION_OPTIONS: {
     subtitle: 'Register your pickle facility with GST, PAN, FSSAI & verification docs',
     badge: 'APPROVAL REQUIRED',
     icon: 'flask-outline',
-    iconBg: '#FDE9E5',
-    iconColor: Colors.chiliRed,
+    iconBg: Burgundy.redBg,
+    iconColor: Burgundy.redText,
   },
 ];
 
@@ -258,6 +260,7 @@ export default function RegisterScreen() {
         }
 
         setSupplierProfile(supRes.supplierProfile);
+        setAuthorizedRoles(['supplier']);
         await hydrateCustomerFromSupabase();
         signIn('supplier');
         showToast('FPO / Supplier account created');
@@ -325,6 +328,7 @@ export default function RegisterScreen() {
       }
 
       setSupplierProfile(supRes.supplierProfile);
+      setAuthorizedRoles(['supplier']);
       await hydrateCustomerFromSupabase();
       signIn('supplier');
       showToast('FPO / Supplier workspace activated');
@@ -337,7 +341,7 @@ export default function RegisterScreen() {
   // Role Selection Landing (3 Public Roles Only)
   if (!selectedRole) {
     return (
-      <View style={styles.root}>
+      <BurgundyCanvas style={styles.root}>
         <TopBar
           title="Create New Account"
           showBack
@@ -357,7 +361,7 @@ export default function RegisterScreen() {
           <Text style={styles.kicker}>ROLE-BASED REGISTRATION</Text>
           <Text style={styles.title}>Choose your account type</Text>
           <Text style={styles.subtitle}>
-            Select how you participate in the PicklePro ecosystem. Each registration collects only the verification details required for your role.
+            Select how you participate in the MA INTI PACHALLU ecosystem. Each registration collects only the verification details required for your role.
           </Text>
 
           <View style={styles.roleCards}>
@@ -372,6 +376,7 @@ export default function RegisterScreen() {
                 }}
                 style={({ pressed }) => [styles.roleCard, pressed && styles.pressed]}
               >
+                <FrostedBackdrop intensity={24} />
                 <View style={[styles.roleIconBox, { backgroundColor: option.iconBg }]}>
                   <Ionicons name={option.icon} size={23} color={option.iconColor} />
                 </View>
@@ -384,13 +389,14 @@ export default function RegisterScreen() {
                   </View>
                   <Text style={styles.roleSub}>{option.subtitle}</Text>
                 </View>
-                <Ionicons name="chevron-forward" size={18} color={Colors.muted} />
+                <Ionicons name="chevron-forward" size={18} color={Burgundy.creamMuted} />
               </Pressable>
             ))}
           </View>
 
           <View style={styles.adminInviteNotice}>
-            <Ionicons name="lock-closed-outline" size={16} color={Colors.darkGreen} />
+            <FrostedBackdrop variant="elevated" intensity={24} />
+            <Ionicons name="lock-closed-outline" size={16} color={Burgundy.goldLight} />
             <Text style={styles.adminInviteText}>
               Verification Administrator accounts are invitation-only and assigned exclusively by an authorized Super Admin.
             </Text>
@@ -403,241 +409,251 @@ export default function RegisterScreen() {
             </Pressable>
           </View>
         </ScrollView>
-      </View>
+      </BurgundyCanvas>
     );
   }
 
   // Manufacturer Role Form (Full Onboarding Wizard)
   if (selectedRole === 'manufacturer') {
     return (
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <TopBar
-          title="Manufacturer Registration"
-          showBack
-          onBack={() => setSelectedRole(null)}
-        />
-        <ManufacturerOnboardingWizard />
-      </KeyboardAvoidingView>
+      <BurgundyCanvas style={styles.flex}>
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <TopBar
+            title="Manufacturer Registration"
+            showBack
+            onBack={() => setSelectedRole(null)}
+          />
+          <ManufacturerOnboardingWizard />
+        </KeyboardAvoidingView>
+      </BurgundyCanvas>
     );
   }
 
   // Customer Role Form
   if (selectedRole === 'customer') {
     return (
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <TopBar
-          title="Customer Registration"
-          showBack
-          onBack={() => setSelectedRole(null)}
-        />
-        <ScrollView
-          style={styles.root}
-          contentContainerStyle={[
-            styles.scroll,
-            { paddingBottom: Math.max(insets.bottom, 24) + 92 },
-          ]}
-          keyboardShouldPersistTaps="handled"
+      <BurgundyCanvas style={styles.flex}>
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          <Text style={styles.kicker}>CUSTOMER ACCOUNT</Text>
-          <Text style={styles.title}>Create your pantry account</Text>
-          <Text style={styles.subtitle}>
-            Save your taste preferences, delivery addresses, and track artisanal pickle orders.
-          </Text>
+          <TopBar
+            title="Customer Registration"
+            showBack
+            onBack={() => setSelectedRole(null)}
+          />
+          <ScrollView
+            style={styles.root}
+            contentContainerStyle={[
+              styles.scroll,
+              { paddingBottom: Math.max(insets.bottom, 24) + 92 },
+            ]}
+            keyboardShouldPersistTaps="handled"
+          >
+            <Text style={styles.kicker}>CUSTOMER ACCOUNT</Text>
+            <Text style={styles.title}>Create your pantry account</Text>
+            <Text style={styles.subtitle}>
+              Save your taste preferences, delivery addresses, and track artisanal pickle orders.
+            </Text>
 
-          {submitError && (
-            <View style={styles.errBanner}>
-              <Ionicons name="alert-circle" size={17} color={Colors.chiliRedDark} />
-              <Text style={styles.errBannerText}>{submitError}</Text>
-            </View>
-          )}
+            {submitError && (
+              <View style={styles.errBanner}>
+                <Ionicons name="alert-circle" size={17} color={Burgundy.redText} />
+                <Text style={styles.errBannerText}>{submitError}</Text>
+              </View>
+            )}
 
-          <View style={styles.formCard}>
-            <View style={styles.field}>
-              <Text style={styles.label}>Full name *</Text>
-              <Controller
-                control={customerForm.control}
-                name="fullName"
-                render={({ field: { onChange, value } }) => (
-                  <TextInput
-                    value={value}
-                    onChangeText={onChange}
-                    placeholder="e.g. Ananya Reddy"
-                    placeholderTextColor={Colors.muted}
-                    style={[
-                      styles.input,
-                      customerForm.formState.errors.fullName && styles.inputErr,
-                    ]}
-                  />
-                )}
-              />
-              {customerForm.formState.errors.fullName && (
-                <Text style={styles.err}>
-                  {customerForm.formState.errors.fullName.message}
-                </Text>
-              )}
-            </View>
-
-            <View style={styles.field}>
-              <Text style={styles.label}>Email address *</Text>
-              <Controller
-                control={customerForm.control}
-                name="email"
-                render={({ field: { onChange, value } }) => (
-                  <TextInput
-                    value={value}
-                    onChangeText={onChange}
-                    placeholder="ananya@example.in"
-                    placeholderTextColor={Colors.muted}
-                    autoCapitalize="none"
-                    keyboardType="email-address"
-                    style={[
-                      styles.input,
-                      customerForm.formState.errors.email && styles.inputErr,
-                    ]}
-                  />
-                )}
-              />
-              {customerForm.formState.errors.email && (
-                <Text style={styles.err}>{customerForm.formState.errors.email.message}</Text>
-              )}
-            </View>
-
-            <View style={styles.field}>
-              <Text style={styles.label}>Mobile number *</Text>
-              <Controller
-                control={customerForm.control}
-                name="mobile"
-                render={({ field: { onChange, value } }) => (
-                  <TextInput
-                    value={value}
-                    onChangeText={onChange}
-                    placeholder="+91 98765 43210"
-                    placeholderTextColor={Colors.muted}
-                    keyboardType="phone-pad"
-                    style={[
-                      styles.input,
-                      customerForm.formState.errors.mobile && styles.inputErr,
-                    ]}
-                  />
-                )}
-              />
-              {customerForm.formState.errors.mobile && (
-                <Text style={styles.err}>{customerForm.formState.errors.mobile.message}</Text>
-              )}
-            </View>
-
-            <View style={styles.field}>
-              <Text style={styles.label}>Password *</Text>
-              <View
-                style={[
-                  styles.passwordBox,
-                  customerForm.formState.errors.password && styles.inputErr,
-                ]}
-              >
+            <View style={styles.formCard}>
+              <FrostedBackdrop variant="elevated" intensity={28} />
+              <View style={styles.field}>
+                <Text style={styles.label}>Full name *</Text>
                 <Controller
                   control={customerForm.control}
-                  name="password"
+                  name="fullName"
                   render={({ field: { onChange, value } }) => (
                     <TextInput
                       value={value}
                       onChangeText={onChange}
-                      placeholder="Minimum 6 characters"
-                      placeholderTextColor={Colors.muted}
-                      secureTextEntry={!showCustomerPassword}
-                      style={styles.passwordInput}
+                      placeholder="e.g. Ananya Reddy"
+                      placeholderTextColor={Burgundy.creamMuted}
+                      style={[
+                        styles.input,
+                        customerForm.formState.errors.fullName && styles.inputErr,
+                      ]}
                     />
                   )}
                 />
-                <Pressable onPress={() => setShowCustomerPassword((v) => !v)} hitSlop={8}>
-                  <Text style={styles.showText}>
-                    {showCustomerPassword ? 'Hide' : 'Show'}
+                {customerForm.formState.errors.fullName && (
+                  <Text style={styles.err}>
+                    {customerForm.formState.errors.fullName.message}
                   </Text>
-                </Pressable>
+                )}
               </View>
-              {customerForm.formState.errors.password && (
-                <Text style={styles.err}>
-                  {customerForm.formState.errors.password.message}
-                </Text>
-              )}
+
+              <View style={styles.field}>
+                <Text style={styles.label}>Email address *</Text>
+                <Controller
+                  control={customerForm.control}
+                  name="email"
+                  render={({ field: { onChange, value } }) => (
+                    <TextInput
+                      value={value}
+                      onChangeText={onChange}
+                      placeholder="ananya@example.in"
+                      placeholderTextColor={Burgundy.creamMuted}
+                      autoCapitalize="none"
+                      keyboardType="email-address"
+                      style={[
+                        styles.input,
+                        customerForm.formState.errors.email && styles.inputErr,
+                      ]}
+                    />
+                  )}
+                />
+                {customerForm.formState.errors.email && (
+                  <Text style={styles.err}>{customerForm.formState.errors.email.message}</Text>
+                )}
+              </View>
+
+              <View style={styles.field}>
+                <Text style={styles.label}>Mobile number *</Text>
+                <Controller
+                  control={customerForm.control}
+                  name="mobile"
+                  render={({ field: { onChange, value } }) => (
+                    <TextInput
+                      value={value}
+                      onChangeText={onChange}
+                      placeholder="+91 98765 43210"
+                      placeholderTextColor={Burgundy.creamMuted}
+                      keyboardType="phone-pad"
+                      style={[
+                        styles.input,
+                        customerForm.formState.errors.mobile && styles.inputErr,
+                      ]}
+                    />
+                  )}
+                />
+                {customerForm.formState.errors.mobile && (
+                  <Text style={styles.err}>{customerForm.formState.errors.mobile.message}</Text>
+                )}
+              </View>
+
+              <View style={styles.field}>
+                <Text style={styles.label}>Password *</Text>
+                <View
+                  style={[
+                    styles.passwordBox,
+                    customerForm.formState.errors.password && styles.inputErr,
+                  ]}
+                >
+                  <Controller
+                    control={customerForm.control}
+                    name="password"
+                    render={({ field: { onChange, value } }) => (
+                      <TextInput
+                        value={value}
+                        onChangeText={onChange}
+                        placeholder="Minimum 6 characters"
+                        placeholderTextColor={Burgundy.creamMuted}
+                        secureTextEntry={!showCustomerPassword}
+                        style={styles.passwordInput}
+                      />
+                    )}
+                  />
+                  <Pressable onPress={() => setShowCustomerPassword((v) => !v)} hitSlop={8}>
+                    <Text style={styles.showText}>
+                      {showCustomerPassword ? 'Hide' : 'Show'}
+                    </Text>
+                  </Pressable>
+                </View>
+                {customerForm.formState.errors.password && (
+                  <Text style={styles.err}>
+                    {customerForm.formState.errors.password.message}
+                  </Text>
+                )}
+              </View>
+            </View>
+          </ScrollView>
+
+          <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+            <FrostedBackdrop variant="capsule" intensity={36} />
+            <View style={styles.footerInner}>
+              <Button
+                title="Create Customer Account"
+                fullWidth
+                loading={submitting}
+                onPress={customerForm.handleSubmit(completeCustomer)}
+              />
             </View>
           </View>
-        </ScrollView>
-
-        <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
-          <Button
-            title="Create Customer Account"
-            fullWidth
-            loading={submitting}
-            onPress={customerForm.handleSubmit(completeCustomer)}
-          />
-        </View>
-      </KeyboardAvoidingView>
+        </KeyboardAvoidingView>
+      </BurgundyCanvas>
     );
   }
 
   // FPO / Supplier Role Form (Organization, Contact, Aadhaar Verification, Bank Details, Password)
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <TopBar
-        title="FPO / Supplier Registration"
-        showBack
-        onBack={() => {
-          if (supplierStep === 2 && !pendingEmailConfirm) setSupplierStep(1);
-          else setSelectedRole(null);
-        }}
-      />
-      <ScrollView
-        style={styles.root}
-        contentContainerStyle={[
-          styles.scroll,
-          { paddingBottom: Math.max(insets.bottom, 24) + 96 },
-        ]}
-        keyboardShouldPersistTaps="handled"
+    <BurgundyCanvas style={styles.flex}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={styles.progressWrap}>
-          <Text style={styles.progressLabel}>
-            STEP {supplierStep} OF 2 ·{' '}
-            {supplierStep === 1 ? 'ORGANIZATION & CONTACT' : 'AADHAAR & BANK SETTLEMENT'}
-          </Text>
-          <View style={styles.progressTrack}>
-            <View style={[styles.progressSeg, styles.progressOn]} />
-            <View style={[styles.progressSeg, supplierStep === 2 && styles.progressOn]} />
-          </View>
-        </View>
-
-        {submitError && (
-          <View style={styles.errBanner}>
-            <Ionicons name="alert-circle" size={17} color={Colors.chiliRedDark} />
-            <Text style={styles.errBannerText}>{submitError}</Text>
-          </View>
-        )}
-
-        {pendingEmailConfirm ? (
-          <View style={styles.formCard}>
-            <View style={styles.confirmBox}>
-              <Ionicons name="mail-outline" size={26} color={Colors.primaryGreen} />
-              <Text style={styles.confirmTitle}>Confirm your email address</Text>
-              <Text style={styles.confirmBody}>
-                We sent a verification link to {supplierForm.getValues('email')}. Open the link in your inbox, then tap below to finish saving your Aadhaar & bank details.
-              </Text>
+        <TopBar
+          title="FPO / Supplier Registration"
+          showBack
+          onBack={() => {
+            if (supplierStep === 2 && !pendingEmailConfirm) setSupplierStep(1);
+            else setSelectedRole(null);
+          }}
+        />
+        <ScrollView
+          style={styles.root}
+          contentContainerStyle={[
+            styles.scroll,
+            { paddingBottom: Math.max(insets.bottom, 24) + 96 },
+          ]}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.progressWrap}>
+            <Text style={styles.progressLabel}>
+              STEP {supplierStep} OF 2 ·{' '}
+              {supplierStep === 1 ? 'ORGANIZATION & CONTACT' : 'AADHAAR & BANK SETTLEMENT'}
+            </Text>
+            <View style={styles.progressTrack}>
+              <View style={[styles.progressSeg, styles.progressOn]} />
+              <View style={[styles.progressSeg, supplierStep === 2 && styles.progressOn]} />
             </View>
-            <Button
-              title="I've verified my email · Complete registration"
-              fullWidth
-              loading={submitting}
-              onPress={handleCompleteConfirmedSupplier}
-            />
           </View>
-        ) : supplierStep === 1 ? (
+
+          {submitError && (
+            <View style={styles.errBanner}>
+              <Ionicons name="alert-circle" size={17} color={Burgundy.redText} />
+              <Text style={styles.errBannerText}>{submitError}</Text>
+            </View>
+          )}
+
+          {pendingEmailConfirm ? (
+            <View style={styles.formCard}>
+              <FrostedBackdrop variant="elevated" intensity={28} />
+              <View style={styles.confirmBox}>
+                <Ionicons name="mail-outline" size={26} color={Burgundy.goldLight} />
+                <Text style={styles.confirmTitle}>Confirm your email address</Text>
+                <Text style={styles.confirmBody}>
+                  We sent a verification link to {supplierForm.getValues('email')}. Open the link in your inbox, then tap below to finish saving your Aadhaar & bank details.
+                </Text>
+              </View>
+              <Button
+                title="I've verified my email · Complete registration"
+                fullWidth
+                loading={submitting}
+                onPress={handleCompleteConfirmedSupplier}
+              />
+            </View>
+          ) : supplierStep === 1 ? (
           <>
             <Text style={styles.title}>Tell us about your organization</Text>
             <Text style={styles.subtitle}>
@@ -645,6 +661,7 @@ export default function RegisterScreen() {
             </Text>
 
             <View style={styles.formCard}>
+              <FrostedBackdrop variant="elevated" intensity={28} />
               <View style={styles.field}>
                 <Text style={styles.label}>Supplier type *</Text>
                 <Controller
@@ -680,7 +697,7 @@ export default function RegisterScreen() {
                       value={value}
                       onChangeText={onChange}
                       placeholder="e.g. GreenHarvest FPO"
-                      placeholderTextColor={Colors.muted}
+                      placeholderTextColor={Burgundy.creamMuted}
                       style={[
                         styles.input,
                         supplierForm.formState.errors.orgName && styles.inputErr,
@@ -705,7 +722,7 @@ export default function RegisterScreen() {
                       value={value}
                       onChangeText={onChange}
                       placeholder="e.g. Suresh Naidu"
-                      placeholderTextColor={Colors.muted}
+                      placeholderTextColor={Burgundy.creamMuted}
                       style={[
                         styles.input,
                         supplierForm.formState.errors.contactPerson && styles.inputErr,
@@ -730,7 +747,7 @@ export default function RegisterScreen() {
                       value={value}
                       onChangeText={onChange}
                       placeholder="contact@fpo.in"
-                      placeholderTextColor={Colors.muted}
+                      placeholderTextColor={Burgundy.creamMuted}
                       autoCapitalize="none"
                       keyboardType="email-address"
                       style={[
@@ -757,7 +774,7 @@ export default function RegisterScreen() {
                       value={value}
                       onChangeText={onChange}
                       placeholder="+91 98765 44321"
-                      placeholderTextColor={Colors.muted}
+                      placeholderTextColor={Burgundy.creamMuted}
                       keyboardType="phone-pad"
                       style={[
                         styles.input,
@@ -790,7 +807,7 @@ export default function RegisterScreen() {
                         onChangeText={onChange}
                         onBlur={onBlur}
                         placeholder="Minimum 6 characters"
-                        placeholderTextColor={Colors.muted}
+                        placeholderTextColor={Burgundy.creamMuted}
                         secureTextEntry={!showSupplierPassword}
                         style={styles.passwordInput}
                       />
@@ -818,6 +835,7 @@ export default function RegisterScreen() {
             </Text>
 
             <View style={styles.formCard}>
+              <FrostedBackdrop variant="elevated" intensity={28} />
               <Text style={styles.sectionHeader}>Aadhaar Verification</Text>
               <View style={styles.field}>
                 <Text style={styles.label}>12-digit Aadhaar number *</Text>
@@ -829,7 +847,7 @@ export default function RegisterScreen() {
                       value={value}
                       onChangeText={(txt) => onChange(txt.replace(/\D/g, '').slice(0, 12))}
                       placeholder="Enter 12-digit Aadhaar number"
-                      placeholderTextColor={Colors.muted}
+                      placeholderTextColor={Burgundy.creamMuted}
                       keyboardType="number-pad"
                       maxLength={12}
                       style={[
@@ -860,7 +878,7 @@ export default function RegisterScreen() {
                     style={styles.checkRow}
                   >
                     <View style={[styles.checkbox, value && styles.checkboxOn]}>
-                      {value && <Ionicons name="checkmark" size={14} color={Colors.white} />}
+                      {value && <Ionicons name="checkmark" size={14} color={Burgundy.cream} />}
                     </View>
                     <Text style={styles.checkLabel}>
                       I authorize Aadhaar identity verification (only the masked last 4 digits are stored).
@@ -887,7 +905,7 @@ export default function RegisterScreen() {
                       value={value}
                       onChangeText={onChange}
                       placeholder="As per bank passbook"
-                      placeholderTextColor={Colors.muted}
+                      placeholderTextColor={Burgundy.creamMuted}
                       style={[
                         styles.input,
                         supplierForm.formState.errors.accountHolderName && styles.inputErr,
@@ -912,7 +930,7 @@ export default function RegisterScreen() {
                       value={value}
                       onChangeText={onChange}
                       placeholder="e.g. State Bank of India"
-                      placeholderTextColor={Colors.muted}
+                      placeholderTextColor={Burgundy.creamMuted}
                       style={[
                         styles.input,
                         supplierForm.formState.errors.bankName && styles.inputErr,
@@ -937,7 +955,7 @@ export default function RegisterScreen() {
                       value={value}
                       onChangeText={(txt) => onChange(txt.replace(/\D/g, '').slice(0, 18))}
                       placeholder="9 to 18 digits"
-                      placeholderTextColor={Colors.muted}
+                      placeholderTextColor={Burgundy.creamMuted}
                       keyboardType="number-pad"
                       style={[
                         styles.input,
@@ -963,7 +981,7 @@ export default function RegisterScreen() {
                       value={value}
                       onChangeText={(txt) => onChange(txt.replace(/\D/g, '').slice(0, 18))}
                       placeholder="Re-enter account number"
-                      placeholderTextColor={Colors.muted}
+                      placeholderTextColor={Burgundy.creamMuted}
                       keyboardType="number-pad"
                       style={[
                         styles.input,
@@ -990,7 +1008,7 @@ export default function RegisterScreen() {
                         value={value}
                         onChangeText={(txt) => onChange(txt.toUpperCase().slice(0, 11))}
                         placeholder="SBIN0001234"
-                        placeholderTextColor={Colors.muted}
+                        placeholderTextColor={Burgundy.creamMuted}
                         autoCapitalize="characters"
                         maxLength={11}
                         style={[
@@ -1017,7 +1035,7 @@ export default function RegisterScreen() {
                         value={value}
                         onChangeText={onChange}
                         placeholder="e.g. Chittoor Main"
-                        placeholderTextColor={Colors.muted}
+                        placeholderTextColor={Burgundy.creamMuted}
                         style={[
                           styles.input,
                           supplierForm.formState.errors.branchName && styles.inputErr,
@@ -1039,33 +1057,37 @@ export default function RegisterScreen() {
 
       {!pendingEmailConfirm && (
         <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
-          {supplierStep === 1 ? (
-            <Button
-              title="Continue to Aadhaar & Bank Details"
-              fullWidth
-              onPress={handleSupplierNext}
-            />
-          ) : (
-            <View style={styles.footerRow}>
-              <View style={styles.halfLeft}>
-                <Button
-                  title="Back"
-                  variant="secondary"
-                  onPress={() => setSupplierStep(1)}
-                />
+          <FrostedBackdrop variant="capsule" intensity={36} />
+          <View style={styles.footerInner}>
+            {supplierStep === 1 ? (
+              <Button
+                title="Continue to Aadhaar & Bank Details"
+                fullWidth
+                onPress={handleSupplierNext}
+              />
+            ) : (
+              <View style={styles.footerRow}>
+                <View style={styles.halfLeft}>
+                  <Button
+                    title="Back"
+                    variant="secondary"
+                    onPress={() => setSupplierStep(1)}
+                  />
+                </View>
+                <View style={styles.halfRight}>
+                  <Button
+                    title="Submit Supplier Registration"
+                    loading={submitting}
+                    onPress={supplierForm.handleSubmit(completeSupplier)}
+                  />
+                </View>
               </View>
-              <View style={styles.halfRight}>
-                <Button
-                  title="Submit Supplier Registration"
-                  loading={submitting}
-                  onPress={supplierForm.handleSubmit(completeSupplier)}
-                />
-              </View>
-            </View>
-          )}
+            )}
+          </View>
         </View>
       )}
-    </KeyboardAvoidingView>
+      </KeyboardAvoidingView>
+    </BurgundyCanvas>
   );
 }
 
@@ -1073,15 +1095,21 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   root: {
     flex: 1,
-    backgroundColor: Colors.cream,
+    backgroundColor: 'transparent',
   },
   pickerScroll: {
     paddingHorizontal: 20,
     paddingTop: 14,
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
   },
   scroll: {
     paddingHorizontal: 20,
     paddingTop: 14,
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
   },
   brandMini: {
     marginBottom: 14,
@@ -1090,13 +1118,13 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sansBold,
     fontSize: 10,
     letterSpacing: 1.2,
-    color: Colors.turmericText,
+    color: Burgundy.goldLight,
   },
   title: {
     fontFamily: Fonts.serif,
     fontSize: 27,
     lineHeight: 31,
-    color: Colors.darkGreen,
+    color: Burgundy.cream,
     marginTop: 6,
     marginBottom: 6,
   },
@@ -1104,22 +1132,25 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sans,
     fontSize: 12,
     lineHeight: 18,
-    color: Colors.muted,
+    color: Burgundy.creamSoft,
     marginBottom: 18,
   },
   roleCards: {
     gap: 11,
   },
   roleCard: {
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorderBright,
     borderRadius: Radii.lg,
     padding: 14,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    overflow: 'hidden',
+    position: 'relative',
     ...Shadows.card,
+    ...WebGlassStyle.card(22),
   },
   pressed: {
     opacity: 0.85,
@@ -1144,42 +1175,47 @@ const styles = StyleSheet.create({
   roleTitle: {
     fontFamily: Fonts.sansBold,
     fontSize: 14,
-    color: Colors.ink,
+    color: Burgundy.cream,
   },
   roleTag: {
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: Radii.pill,
-    backgroundColor: Colors.creamDark,
+    backgroundColor: Burgundy.glassDark,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
   },
   roleTagText: {
     fontFamily: Fonts.sansBold,
     fontSize: 9,
-    color: Colors.primaryGreen,
+    color: Burgundy.goldLight,
   },
   roleSub: {
     fontFamily: Fonts.sans,
     fontSize: 11,
     lineHeight: 16,
-    color: Colors.muted,
+    color: Burgundy.creamSoft,
   },
   adminInviteNotice: {
     marginTop: 16,
     padding: 13,
     borderRadius: Radii.md,
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.glassElevated,
     borderWidth: 1,
-    borderColor: '#C9DFD0',
+    borderColor: Burgundy.glassBorderStrong,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    overflow: 'hidden',
+    position: 'relative',
+    ...WebGlassStyle.card(20),
   },
   adminInviteText: {
     flex: 1,
     fontFamily: Fonts.sans,
     fontSize: 11,
     lineHeight: 16,
-    color: Colors.darkGreen,
+    color: Burgundy.creamSoft,
   },
   loginBackRow: {
     marginTop: 22,
@@ -1190,12 +1226,12 @@ const styles = StyleSheet.create({
   loginBackLabel: {
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Colors.muted,
+    color: Burgundy.creamSoft,
   },
   loginBackLink: {
     fontFamily: Fonts.sansBold,
     fontSize: 13,
-    color: Colors.primaryGreen,
+    color: Burgundy.goldLight,
   },
   progressWrap: {
     paddingBottom: 10,
@@ -1204,7 +1240,7 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sansBold,
     fontSize: 10,
     letterSpacing: 0.9,
-    color: Colors.muted,
+    color: Burgundy.goldLight,
     marginBottom: 8,
   },
   progressTrack: {
@@ -1215,10 +1251,10 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 4,
     borderRadius: 2,
-    backgroundColor: Colors.line,
+    backgroundColor: 'rgba(255, 243, 223, 0.2)',
   },
   progressOn: {
-    backgroundColor: Colors.primaryGreen,
+    backgroundColor: Burgundy.gold,
   },
   errBanner: {
     flexDirection: 'row',
@@ -1226,34 +1262,37 @@ const styles = StyleSheet.create({
     gap: 8,
     padding: 12,
     borderRadius: Radii.md,
-    backgroundColor: '#FDECEC',
+    backgroundColor: Burgundy.redBg,
     borderWidth: 1,
-    borderColor: '#F3B8B2',
+    borderColor: 'rgba(255, 180, 172, 0.35)',
     marginBottom: 12,
   },
   errBannerText: {
     flex: 1,
     fontFamily: Fonts.sansMedium,
     fontSize: 12,
-    color: Colors.chiliRedDark,
+    color: Burgundy.redText,
   },
   formCard: {
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorderBright,
     borderRadius: Radii.xl,
     padding: 16,
+    overflow: 'hidden',
+    position: 'relative',
     ...Shadows.card,
+    ...WebGlassStyle.card(22),
   },
   sectionHeader: {
     fontFamily: Fonts.serif,
     fontSize: 18,
-    color: Colors.darkGreen,
+    color: Burgundy.cream,
     marginBottom: 10,
   },
   divider: {
     height: 1,
-    backgroundColor: Colors.line,
+    backgroundColor: Burgundy.glassBorder,
     marginVertical: 14,
   },
   field: {
@@ -1262,19 +1301,19 @@ const styles = StyleSheet.create({
   label: {
     fontFamily: Fonts.sansBold,
     fontSize: 12,
-    color: Colors.ink,
+    color: Burgundy.cream,
     marginBottom: 6,
   },
   input: {
     height: 47,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
-    backgroundColor: Colors.cream,
+    backgroundColor: Burgundy.glassInput,
     paddingHorizontal: 13,
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Colors.ink,
+    color: Burgundy.cream,
   },
   inputErr: {
     borderColor: Colors.chiliRed,
@@ -1282,9 +1321,9 @@ const styles = StyleSheet.create({
   passwordBox: {
     height: 47,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
-    backgroundColor: Colors.cream,
+    backgroundColor: Burgundy.glassInput,
     paddingHorizontal: 13,
     flexDirection: 'row',
     alignItems: 'center',
@@ -1293,24 +1332,24 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Colors.ink,
+    color: Burgundy.cream,
   },
   showText: {
     fontFamily: Fonts.sansBold,
     fontSize: 12,
-    color: Colors.primaryGreen,
+    color: Burgundy.goldLight,
     paddingLeft: 10,
   },
   err: {
     fontFamily: Fonts.sans,
     fontSize: 11,
-    color: Colors.chiliRed,
+    color: Burgundy.redText,
     marginTop: 4,
   },
   helperGreen: {
     fontFamily: Fonts.sansBold,
     fontSize: 11,
-    color: Colors.primaryGreen,
+    color: Burgundy.mintText,
     marginTop: 5,
   },
   pillRow: {
@@ -1323,20 +1362,20 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: Radii.pill,
     borderWidth: 1,
-    borderColor: Colors.line,
-    backgroundColor: Colors.cream,
+    borderColor: Burgundy.glassBorder,
+    backgroundColor: Burgundy.glassDark,
   },
   typeChipOn: {
-    backgroundColor: Colors.primaryGreen,
-    borderColor: Colors.primaryGreen,
+    backgroundColor: Burgundy.chilliRed,
+    borderColor: Burgundy.gold,
   },
   typeText: {
     fontFamily: Fonts.sansMedium,
     fontSize: 11,
-    color: Colors.muted,
+    color: Burgundy.creamSoft,
   },
   typeTextOn: {
-    color: Colors.white,
+    color: Burgundy.cream,
     fontFamily: Fonts.sansBold,
   },
   checkRow: {
@@ -1350,22 +1389,22 @@ const styles = StyleSheet.create({
     height: 20,
     borderRadius: 6,
     borderWidth: 1.5,
-    borderColor: Colors.line,
-    backgroundColor: Colors.white,
+    borderColor: Burgundy.glassBorder,
+    backgroundColor: Burgundy.glassInput,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 1,
   },
   checkboxOn: {
-    backgroundColor: Colors.primaryGreen,
-    borderColor: Colors.primaryGreen,
+    backgroundColor: Burgundy.chilliRed,
+    borderColor: Burgundy.gold,
   },
   checkLabel: {
     flex: 1,
     fontFamily: Fonts.sans,
     fontSize: 12,
     lineHeight: 17,
-    color: Colors.ink,
+    color: Burgundy.creamSoft,
   },
   rowTwo: {
     flexDirection: 'row',
@@ -1383,13 +1422,13 @@ const styles = StyleSheet.create({
   confirmTitle: {
     fontFamily: Fonts.serif,
     fontSize: 21,
-    color: Colors.darkGreen,
+    color: Burgundy.cream,
   },
   confirmBody: {
     fontFamily: Fonts.sans,
     fontSize: 12,
     lineHeight: 18,
-    color: Colors.muted,
+    color: Burgundy.creamSoft,
     textAlign: 'center',
   },
   footer: {
@@ -1397,11 +1436,18 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(255,255,255,0.96)',
+    backgroundColor: Burgundy.glassCapsule,
     borderTopWidth: 1,
-    borderTopColor: Colors.line,
+    borderTopColor: Burgundy.glassBorderBright,
     paddingHorizontal: 18,
     paddingTop: 12,
+    alignItems: 'center',
+    overflow: 'hidden',
+    ...WebGlassStyle.capsule(28),
+  },
+  footerInner: {
+    width: '100%',
+    maxWidth: 460,
   },
   footerRow: {
     flexDirection: 'row',

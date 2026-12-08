@@ -3,8 +3,10 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
 import { IMAGES } from '@/data/mock/pickleData';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
 import { pickLocalFile, PickedLocalFile, uploadCustomerMedia } from '@/lib/supabaseStorage';
@@ -116,11 +118,12 @@ export default function ChatAttachmentScreen() {
   };
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas style={styles.root}>
       <TopBar title="Share attachment" showBack />
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.notice}>
-          <Ionicons name="shield-checkmark-outline" size={18} color={Colors.primaryGreen} />
+          <FrostedBackdrop variant="dark" intensity={20} />
+          <Ionicons name="shield-checkmark-outline" size={18} color={Burgundy.goldLight} />
           <View style={styles.noticeCopy}>
             <Text style={styles.noticeTitle}>Permitted business attachments only</Text>
             <Text style={styles.noticeSub}>
@@ -143,10 +146,11 @@ export default function ChatAttachmentScreen() {
                 }}
                 style={[styles.typeCard, active && styles.typeCardActive]}
               >
+                <FrostedBackdrop variant={active ? 'elevated' : 'default'} intensity={22} />
                 <Ionicons
                   name={t.icon}
                   size={22}
-                  color={active ? Colors.primaryGreen : Colors.muted}
+                  color={active ? Burgundy.goldLight : Burgundy.creamSoft}
                 />
                 <Text style={[styles.typeText, active && styles.typeTextActive]}>
                   {t.key}
@@ -158,6 +162,7 @@ export default function ChatAttachmentScreen() {
 
         {selected === 'Ingredient photos' ? (
           <Pressable onPress={handlePickAttachment} style={styles.photoCard}>
+            <FrostedBackdrop intensity={22} />
             <Image
               source={{ uri: uploadedUrl ?? pickedFile?.previewUri ?? IMAGES.mango }}
               style={styles.photo}
@@ -179,10 +184,11 @@ export default function ChatAttachmentScreen() {
           </Pressable>
         ) : (
           <Pressable onPress={handlePickAttachment} style={styles.docCard}>
+            <FrostedBackdrop intensity={22} />
             <Ionicons
               name={selected === 'Quality document' ? 'shield-checkmark-outline' : 'document-text-outline'}
               size={34}
-              color={Colors.primaryGreen}
+              color={Burgundy.goldLight}
             />
             <View style={styles.docCopy}>
               <Text style={styles.previewTitle}>{pickedFile?.name ?? defaultDocName}</Text>
@@ -200,12 +206,13 @@ export default function ChatAttachmentScreen() {
           value={note}
           onChangeText={setNote}
           placeholder="Explain what you are sharing"
-          placeholderTextColor={Colors.muted}
+          placeholderTextColor={Burgundy.creamMuted}
           multiline
           style={styles.textarea}
         />
 
         <View style={styles.progressCard}>
+          <FrostedBackdrop intensity={20} />
           <View style={styles.progressTop}>
             <Text style={styles.progressTitle}>Upload status</Text>
             <Text style={styles.progressReady}>
@@ -227,104 +234,127 @@ export default function ChatAttachmentScreen() {
           Sharing a document does not submit a quotation, upload an official invoice, approve quality, or update the linked purchase order.
         </Text>
       </ScrollView>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 34 },
+  root: { flex: 1 },
+  scroll: {
+    paddingHorizontal: 18,
+    paddingBottom: 34,
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+  },
   notice: {
     flexDirection: 'row',
     gap: 10,
     padding: 12,
     borderRadius: Radii.md,
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.glassDark,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
     marginTop: 12,
+    overflow: 'hidden',
+    position: 'relative',
+    ...WebGlassStyle.input(18),
   },
   noticeCopy: { flex: 1, gap: 2 },
-  noticeTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.primaryGreen },
-  noticeSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted, lineHeight: 16 },
+  noticeTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.goldLight },
+  noticeSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft, lineHeight: 16 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginVertical: 16 },
   typeCard: {
     width: '48%',
     height: 76,
     borderRadius: Radii.md,
     borderWidth: 1,
-    borderColor: Colors.line,
-    backgroundColor: Colors.white,
+    borderColor: Burgundy.glassBorderBright,
+    backgroundColor: Burgundy.glass,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
+    overflow: 'hidden',
+    position: 'relative',
+    ...WebGlassStyle.card(20),
   },
   typeCardActive: {
     borderWidth: 2,
-    borderColor: Colors.primaryGreen,
-    backgroundColor: Colors.paleGreen,
+    borderColor: Burgundy.gold,
+    backgroundColor: Burgundy.glassElevated,
+    ...WebGlassStyle.elevated(22),
   },
-  typeText: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Colors.muted },
-  typeTextActive: { fontFamily: Fonts.sansBold, color: Colors.primaryGreen },
+  typeText: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Burgundy.creamSoft },
+  typeTextActive: { fontFamily: Fonts.sansBold, color: Burgundy.goldLight },
   photoCard: {
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorderBright,
     borderRadius: Radii.lg,
     overflow: 'hidden',
+    position: 'relative',
+    ...WebGlassStyle.card(22),
   },
   photo: { width: '100%', height: 190 },
   photoCopy: { padding: 12, gap: 3 },
-  demoTag: { fontFamily: Fonts.sansBold, fontSize: 9, color: Colors.primaryGreen },
-  previewTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink },
-  previewSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  demoTag: { fontFamily: Fonts.sansBold, fontSize: 9, color: Burgundy.goldLight },
+  previewTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
+  previewSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
   docCard: {
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorderBright,
     borderRadius: Radii.lg,
     padding: 18,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
+    overflow: 'hidden',
+    position: 'relative',
+    ...WebGlassStyle.card(22),
   },
   docCopy: { flex: 1, gap: 4 },
   label: {
     fontFamily: Fonts.sansBold,
     fontSize: 12,
-    color: Colors.ink,
+    color: Burgundy.cream,
     marginTop: 16,
     marginBottom: 6,
   },
   textarea: {
     height: 82,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glassInput,
     padding: 12,
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Colors.ink,
+    color: Burgundy.cream,
     textAlignVertical: 'top',
   },
   progressCard: {
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorderBright,
     borderRadius: Radii.md,
     padding: 12,
     marginVertical: 16,
+    overflow: 'hidden',
+    position: 'relative',
+    ...WebGlassStyle.card(20),
   },
   progressTop: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
-  progressTitle: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.ink },
-  progressReady: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.primaryGreen },
-  progressTrack: { height: 5, borderRadius: 3, backgroundColor: Colors.line, overflow: 'hidden' },
-  progressFill: { width: '100%', height: '100%', backgroundColor: Colors.primaryGreen },
+  progressTitle: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.cream },
+  progressReady: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight },
+  progressTrack: { height: 5, borderRadius: 3, backgroundColor: Burgundy.glassBorder, overflow: 'hidden' },
+  progressFill: { width: '100%', height: '100%', backgroundColor: Burgundy.gold },
   disclaimer: {
     marginTop: 12,
     fontFamily: Fonts.sans,
     fontSize: 10,
     lineHeight: 15,
-    color: Colors.muted,
+    color: Burgundy.creamMuted,
     textAlign: 'center',
   },
 });

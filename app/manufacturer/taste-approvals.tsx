@@ -11,7 +11,9 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Button } from '@/components/common/Button';
 import { TopBar } from '@/components/common/TopBar';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
 import { manufacturerSupabaseRepository } from '@/data/repositories/manufacturerSupabaseRepository';
 import { useAppStore } from '@/store/useAppStore';
 import { TasteAttributeSubmission } from '@/types';
@@ -66,22 +68,22 @@ export default function AdminTasteApprovalsScreen() {
 
   if (!isAdmin) {
     return (
-      <View style={styles.root}>
+      <BurgundyCanvas>
         <TopBar title="Taste approvals" showBack />
         <View style={styles.center}>
-          <Ionicons name="shield-outline" size={34} color={Colors.chiliRedDark} />
+          <Ionicons name="shield-outline" size={34} color={Burgundy.redText} />
           <Text style={styles.title}>Administrator Access Required</Text>
           <Text style={styles.body}>
             Only authorized administrators can approve published product taste attributes.
           </Text>
           <Button title="Return" onPress={() => router.back()} />
         </View>
-      </View>
+      </BurgundyCanvas>
     );
   }
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas>
       <TopBar title="Taste approvals" showBack />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
@@ -104,17 +106,19 @@ export default function AdminTasteApprovalsScreen() {
         {error && <Text style={styles.error}>{error}</Text>}
         {loading ? (
           <View style={styles.center}>
-            <ActivityIndicator size="large" color={Colors.primaryGreen} />
+            <ActivityIndicator size="large" color={Burgundy.gold} />
           </View>
         ) : submissions.length === 0 ? (
           <View style={styles.empty}>
-            <Ionicons name="checkmark-done-outline" size={30} color={Colors.primaryGreen} />
+            <FrostedBackdrop />
+            <Ionicons name="checkmark-done-outline" size={30} color={Burgundy.mintText} />
             <Text style={styles.emptyTitle}>No pending taste submissions</Text>
             <Text style={styles.body}>New manufacturer proposals will appear here for review.</Text>
           </View>
         ) : (
           submissions.map((submission) => (
             <View key={submission.id} style={styles.card}>
+              <FrostedBackdrop />
               <Text style={styles.product}>{submission.productName}</Text>
               <Text style={styles.manufacturer}>Submitted by {submission.manufacturerName}</Text>
               <Text style={styles.attributes}>
@@ -133,7 +137,7 @@ export default function AdminTasteApprovalsScreen() {
                   setReviewNotes((current) => ({ ...current, [submission.id]: value }))
                 }
                 placeholder="Review note (required to reject)"
-                placeholderTextColor={Colors.muted}
+                placeholderTextColor={Burgundy.creamMuted}
                 style={styles.input}
               />
               <View style={styles.actions}>
@@ -161,65 +165,88 @@ export default function AdminTasteApprovalsScreen() {
           ))
         )}
       </ScrollView>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { padding: 18, paddingBottom: 36 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    padding: 18,
+    paddingBottom: 36,
+  },
   header: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 8 },
-  center: { flex: 1, padding: 28, alignItems: 'center', justifyContent: 'center', gap: 12 },
-  title: { fontFamily: Fonts.serif, fontSize: 24, lineHeight: 29, color: Colors.ink },
+  center: {
+    flex: 1,
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    padding: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+  },
+  title: { fontFamily: Fonts.serif, fontSize: 24, lineHeight: 29, color: Burgundy.cream },
   body: {
     marginTop: 6,
     marginBottom: 10,
     fontFamily: Fonts.sans,
     fontSize: 12,
     lineHeight: 18,
-    color: Colors.muted,
+    color: Burgundy.creamMuted,
   },
   error: {
     marginVertical: 10,
     padding: 10,
     borderRadius: Radii.md,
-    backgroundColor: '#FCE8E5',
+    backgroundColor: Burgundy.redBg,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 180, 172, 0.35)',
     fontFamily: Fonts.sans,
     fontSize: 12,
-    color: Colors.chiliRedDark,
+    color: Burgundy.redText,
   },
   empty: {
+    position: 'relative',
+    overflow: 'hidden',
     marginTop: 20,
     padding: 22,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
+    ...WebGlassStyle.card(Radii.lg),
   },
-  emptyTitle: { marginTop: 8, fontFamily: Fonts.sansBold, fontSize: 14, color: Colors.ink },
+  emptyTitle: { marginTop: 8, fontFamily: Fonts.sansBold, fontSize: 14, color: Burgundy.cream },
   card: {
+    position: 'relative',
+    overflow: 'hidden',
     marginTop: 10,
     padding: 14,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
+    ...WebGlassStyle.card(Radii.lg),
   },
-  product: { fontFamily: Fonts.serif, fontSize: 20, color: Colors.ink },
-  manufacturer: { marginTop: 3, marginBottom: 10, fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
-  attributes: { marginBottom: 4, fontFamily: Fonts.sans, fontSize: 12, lineHeight: 17, color: Colors.ink },
+  product: { fontFamily: Fonts.serif, fontSize: 20, color: Burgundy.cream },
+  manufacturer: { marginTop: 3, marginBottom: 10, fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
+  attributes: { marginBottom: 4, fontFamily: Fonts.sans, fontSize: 12, lineHeight: 17, color: Burgundy.creamSoft },
   input: {
     minHeight: 42,
     marginTop: 8,
     paddingHorizontal: 11,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glassInput,
     fontFamily: Fonts.sans,
     fontSize: 12,
-    color: Colors.ink,
+    color: Burgundy.cream,
+    ...WebGlassStyle.input(Radii.md),
   },
   actions: { flexDirection: 'row', gap: 8, marginTop: 10 },
   actionButton: { flex: 1 },

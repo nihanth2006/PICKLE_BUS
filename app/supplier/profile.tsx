@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
@@ -44,9 +46,10 @@ export default function SupplierProfileScreen() {
       .join(', ') || 'Chittoor, Andhra Pradesh';
 
   return (
-    <View style={styles.root}>
-      <TopBar title="Supplier Profile" showBack avatarText={avatarInitials} />
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+    <BurgundyCanvas>
+      <View style={styles.root}>
+        <TopBar title="Supplier Profile" showBack avatarText={avatarInitials} />
+        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>{avatarInitials}</Text>
@@ -72,6 +75,7 @@ export default function SupplierProfileScreen() {
         </View>
 
         <View style={styles.card}>
+          <FrostedBackdrop />
           <View style={styles.cardHead}>
             <Text style={styles.cardTitle}>Business credentials</Text>
             <Pressable onPress={() => setEditModal(true)}>
@@ -93,6 +97,7 @@ export default function SupplierProfileScreen() {
         </View>
 
         <View style={styles.card}>
+          <FrostedBackdrop />
           <Text style={styles.cardTitle}>Compliance documents</Text>
           {[
             'FPO Incorporation Certificate',
@@ -103,7 +108,7 @@ export default function SupplierProfileScreen() {
               <Ionicons
                 name={isVerified ? 'checkmark-circle' : 'time-outline'}
                 size={18}
-                color={isVerified ? Colors.primaryGreen : Colors.turmericText}
+                color={isVerified ? Burgundy.mintText : Burgundy.goldLight}
               />
               <Text style={styles.docText}>{doc}</Text>
               <StatusBadge
@@ -124,92 +129,126 @@ export default function SupplierProfileScreen() {
           }}
           style={{ marginTop: 14 }}
         />
-      </ScrollView>
+        </ScrollView>
 
-      <Modal visible={editModal} transparent animationType="slide" onRequestClose={() => setEditModal(false)}>
-        <Pressable style={styles.backdrop} onPress={() => setEditModal(false)}>
-          <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-            <Text style={styles.modalTitle}>Edit FPO profile</Text>
-            <TextInput value={orgName} onChangeText={setOrgName} style={styles.input} />
-            <TextInput value={contact} onChangeText={setContact} style={styles.input} />
-            <Button
-              title="Save changes"
-              fullWidth
-              onPress={() => {
-                if (supplierProfile) {
-                  setSupplierProfile({
-                    ...supplierProfile,
-                    orgName: orgName.trim() || supplierProfile.orgName,
-                  });
-                }
-                setEditModal(false);
-                showToast('FPO profile details updated');
-              }}
-            />
+        <Modal visible={editModal} transparent animationType="slide" onRequestClose={() => setEditModal(false)}>
+          <Pressable style={styles.backdrop} onPress={() => setEditModal(false)}>
+            <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+              <FrostedBackdrop variant="elevated" intensity={38} />
+              <Text style={styles.modalTitle}>Edit FPO profile</Text>
+              <TextInput
+                value={orgName}
+                onChangeText={setOrgName}
+                placeholder="Organization name"
+                placeholderTextColor={Burgundy.creamMuted}
+                style={styles.input}
+              />
+              <TextInput
+                value={contact}
+                onChangeText={setContact}
+                placeholder="Contact details"
+                placeholderTextColor={Burgundy.creamMuted}
+                style={styles.input}
+              />
+              <Button
+                title="Save changes"
+                fullWidth
+                onPress={() => {
+                  if (supplierProfile) {
+                    setSupplierProfile({
+                      ...supplierProfile,
+                      orgName: orgName.trim() || supplierProfile.orgName,
+                    });
+                  }
+                  setEditModal(false);
+                  showToast('FPO profile details updated');
+                }}
+              />
+            </Pressable>
           </Pressable>
-        </Pressable>
-      </Modal>
-    </View>
+        </Modal>
+      </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 32 },
+  root: { flex: 1 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 32,
+  },
   header: { alignItems: 'center', paddingVertical: 18 },
   avatar: {
     width: 64,
     height: 64,
     borderRadius: 20,
-    backgroundColor: Colors.primaryGreen,
+    backgroundColor: Burgundy.chilliRed,
+    borderWidth: 2,
+    borderColor: Burgundy.gold,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 10,
   },
-  avatarText: { fontFamily: Fonts.serif, fontSize: 24, color: Colors.white },
-  name: { fontFamily: Fonts.serif, fontSize: 24, color: Colors.ink },
-  sub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted, marginTop: 3 },
+  avatarText: { fontFamily: Fonts.serif, fontSize: 24, color: Burgundy.cream },
+  name: { fontFamily: Fonts.serif, fontSize: 24, color: Burgundy.cream },
+  sub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft, marginTop: 3 },
   card: {
     marginTop: 12,
-    backgroundColor: Colors.white,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 15,
     gap: 8,
+    ...WebGlassStyle.card(20),
   },
   cardHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  cardTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink },
-  editLink: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.primaryGreen },
+  cardTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
+  editLink: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.goldLight },
   row: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     paddingVertical: 6,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.line,
+    borderBottomColor: Burgundy.glassBorder,
   },
   rowLast: { borderBottomWidth: 0, paddingBottom: 0 },
-  lbl: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted },
-  val: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.ink },
+  lbl: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted },
+  val: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.cream, textAlign: 'right', flex: 1, marginLeft: 12 },
   docRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 },
-  docText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Colors.ink, flex: 1 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(23,62,41,0.45)', justifyContent: 'flex-end' },
+  docText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Burgundy.creamSoft, flex: 1 },
+  backdrop: { flex: 1, backgroundColor: 'rgba(18,4,3,0.72)', justifyContent: 'flex-end', alignItems: 'center' },
   sheet: {
-    backgroundColor: Colors.white,
+    width: '100%',
+    maxWidth: 460,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: 'rgba(66, 14, 13, 0.78)',
+    borderTopWidth: 1,
+    borderColor: Burgundy.glassBorderBright,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,
     gap: 12,
+    ...WebGlassStyle.elevated(28),
   },
-  modalTitle: { fontFamily: Fonts.serif, fontSize: 21, color: Colors.ink },
+  modalTitle: { fontFamily: Fonts.serif, fontSize: 21, color: Burgundy.cream },
   input: {
     height: 44,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
+    backgroundColor: Burgundy.glassInput,
     paddingHorizontal: 12,
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Colors.ink,
+    color: Burgundy.cream,
+    ...WebGlassStyle.input(14),
   },
 });

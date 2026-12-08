@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
@@ -14,10 +16,11 @@ export default function ManufacturerSettingsScreen() {
   const [requireLotScan, setRequireLotScan] = useState(true);
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas>
       <TopBar title="Plant Settings & Audit" showBack avatarText="SL" />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.card}>
+          <FrostedBackdrop />
           <Text style={styles.cardTitle}>Team & approval permissions</Text>
           {[
             { name: 'K. Narayana', role: 'Owner · Final Batch Release & POs', badge: 'ADMIN' },
@@ -35,6 +38,7 @@ export default function ManufacturerSettingsScreen() {
         </View>
 
         <View style={styles.card}>
+          <FrostedBackdrop />
           <Text style={styles.cardTitle}>Quality tolerance gates</Text>
           <View style={styles.switchRow}>
             <View style={{ flex: 1 }}>
@@ -44,7 +48,8 @@ export default function ManufacturerSettingsScreen() {
             <Switch
               value={strictSaltGate}
               onValueChange={setStrictSaltGate}
-              trackColor={{ false: Colors.line, true: Colors.primaryGreen }}
+              trackColor={{ false: Burgundy.creamSubtle, true: Burgundy.chilliRed }}
+              thumbColor={Burgundy.cream}
             />
           </View>
           <View style={[styles.switchRow, styles.rowLast]}>
@@ -55,12 +60,14 @@ export default function ManufacturerSettingsScreen() {
             <Switch
               value={requireLotScan}
               onValueChange={setRequireLotScan}
-              trackColor={{ false: Colors.line, true: Colors.primaryGreen }}
+              trackColor={{ false: Burgundy.creamSubtle, true: Burgundy.chilliRed }}
+              thumbColor={Burgundy.cream}
             />
           </View>
         </View>
 
         <View style={styles.card}>
+          <FrostedBackdrop />
           <Text style={styles.cardTitle}>Plant audit trail ({auditLogs.length} entries)</Text>
           {auditLogs.slice(0, 8).map((log, idx, arr) => (
             <View key={log.id} style={[styles.logRow, idx === arr.length - 1 && styles.rowLast]}>
@@ -83,53 +90,61 @@ export default function ManufacturerSettingsScreen() {
           style={{ marginTop: 14 }}
         />
       </ScrollView>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 32 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 32,
+  },
   card: {
+    position: 'relative',
+    overflow: 'hidden',
     marginTop: 14,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 15,
     gap: 8,
+    ...WebGlassStyle.card(Radii.lg),
   },
-  cardTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink, marginBottom: 2 },
+  cardTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream, marginBottom: 2 },
   memberRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.line,
+    borderBottomColor: Burgundy.glassBorder,
   },
   rowLast: { borderBottomWidth: 0, paddingBottom: 0 },
-  memberName: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink },
-  memberRole: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  memberName: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
+  memberRole: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.line,
+    borderBottomColor: Burgundy.glassBorder,
   },
-  switchLabel: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink },
-  switchSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted, marginTop: 1 },
+  switchLabel: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream },
+  switchSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted, marginTop: 1 },
   logRow: {
     paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.line,
+    borderBottomColor: Burgundy.glassBorder,
     gap: 2,
   },
   logHead: { flexDirection: 'row', justifyContent: 'space-between' },
-  logActor: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink },
-  logTime: { fontFamily: Fonts.sans, fontSize: 10, color: Colors.muted },
-  logAction: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted },
-  logTarget: { fontFamily: Fonts.sansBold, color: Colors.primaryGreen },
+  logActor: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream },
+  logTime: { fontFamily: Fonts.sans, fontSize: 10, color: Burgundy.creamMuted },
+  logAction: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft },
+  logTarget: { fontFamily: Fonts.sansBold, color: Burgundy.goldLight },
 });

@@ -3,7 +3,9 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 
 import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { SearchBar } from '@/components/common/SearchBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
@@ -47,38 +49,42 @@ export default function SupplierQualityScreen() {
   };
 
   return (
-    <View style={styles.root}>
-      <TopBar title="Quality & Certificates" showBack avatarText="GS" />
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <View style={styles.summaryRow}>
-          <View style={styles.sumCard}>
-            <Text style={styles.sumVal}>{accepted}</Text>
-            <Text style={styles.sumLbl}>Accepted</Text>
+    <BurgundyCanvas>
+      <View style={styles.root}>
+        <TopBar title="Quality & Certificates" showBack avatarText="GS" />
+        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+          <View style={styles.summaryRow}>
+            <View style={styles.sumCard}>
+              <FrostedBackdrop />
+              <Text style={[styles.sumVal, { color: Burgundy.mintText }]}>{accepted}</Text>
+              <Text style={styles.sumLbl}>Accepted</Text>
+            </View>
+            <View style={styles.sumCard}>
+              <FrostedBackdrop />
+              <Text style={[styles.sumVal, { color: Burgundy.goldLight }]}>{reviewDue}</Text>
+              <Text style={styles.sumLbl}>Review due</Text>
+            </View>
+            <View style={styles.sumCard}>
+              <FrostedBackdrop />
+              <Text style={[styles.sumVal, { color: Burgundy.redText }]}>{issues}</Text>
+              <Text style={styles.sumLbl}>Open issues</Text>
+            </View>
           </View>
-          <View style={styles.sumCard}>
-            <Text style={[styles.sumVal, { color: Colors.turmericText }]}>{reviewDue}</Text>
-            <Text style={styles.sumLbl}>Review due</Text>
-          </View>
-          <View style={styles.sumCard}>
-            <Text style={[styles.sumVal, { color: Colors.chiliRed }]}>{issues}</Text>
-            <Text style={styles.sumLbl}>Open issues</Text>
-          </View>
-        </View>
 
-        <SearchBar
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Search lot ID, ingredient or certificate..."
-        />
+          <SearchBar
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search lot ID, ingredient or certificate..."
+          />
 
-        <Button
-          title="Log new QA inspection"
-          variant="secondary"
-          fullWidth
-          leftIcon={<Ionicons name="shield-checkmark-outline" size={17} color={Colors.primaryGreen} />}
-          onPress={() => setModalOpen(true)}
-          style={{ marginBottom: 14 }}
-        />
+          <Button
+            title="Log new QA inspection"
+            variant="secondary"
+            fullWidth
+            leftIcon={<Ionicons name="shield-checkmark-outline" size={17} color={Burgundy.cream} />}
+            onPress={() => setModalOpen(true)}
+            style={{ marginBottom: 14 }}
+          />
 
         {filtered.map((rec) => {
           const tone =
@@ -93,6 +99,7 @@ export default function SupplierQualityScreen() {
               onPress={() => router.push(`/supplier/quality-certificates/${rec.id}` as any)}
               style={({ pressed }) => [styles.card, pressed && styles.pressed]}
             >
+              <FrostedBackdrop />
               <View style={styles.cardTop}>
                 <Image source={{ uri: rec.image }} style={styles.img} contentFit="cover" />
                 <View style={{ flex: 1, gap: 2 }}>
@@ -108,96 +115,125 @@ export default function SupplierQualityScreen() {
             </Pressable>
           );
         })}
-      </ScrollView>
+        </ScrollView>
 
-      <Modal visible={modalOpen} transparent animationType="slide" onRequestClose={() => setModalOpen(false)}>
-        <Pressable style={styles.backdrop} onPress={() => setModalOpen(false)}>
-          <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-            <Text style={styles.modalTitle}>New lot QA inspection</Text>
-            <TextInput
-              value={ingName}
-              onChangeText={setIngName}
-              placeholder="Ingredient name"
-              style={styles.input}
-            />
-            <TextInput
-              value={lotId}
-              onChangeText={setLotId}
-              placeholder="Lot ID"
-              style={styles.input}
-            />
-            <TextInput
-              value={notes}
-              onChangeText={setNotes}
-              placeholder="Inspection findings"
-              multiline
-              style={[styles.input, { minHeight: 72, textAlignVertical: 'top', paddingTop: 10 }]}
-            />
-            <Button title="Save QA record" fullWidth onPress={handleAdd} />
+        <Modal visible={modalOpen} transparent animationType="slide" onRequestClose={() => setModalOpen(false)}>
+          <Pressable style={styles.backdrop} onPress={() => setModalOpen(false)}>
+            <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+              <FrostedBackdrop variant="elevated" intensity={38} />
+              <Text style={styles.modalTitle}>New lot QA inspection</Text>
+              <TextInput
+                value={ingName}
+                onChangeText={setIngName}
+                placeholder="Ingredient name"
+                placeholderTextColor={Burgundy.creamMuted}
+                style={styles.input}
+              />
+              <TextInput
+                value={lotId}
+                onChangeText={setLotId}
+                placeholder="Lot ID"
+                placeholderTextColor={Burgundy.creamMuted}
+                style={styles.input}
+              />
+              <TextInput
+                value={notes}
+                onChangeText={setNotes}
+                placeholder="Inspection findings"
+                placeholderTextColor={Burgundy.creamMuted}
+                multiline
+                style={[styles.input, { minHeight: 72, textAlignVertical: 'top', paddingTop: 10 }]}
+              />
+              <Button title="Save QA record" fullWidth onPress={handleAdd} />
+            </Pressable>
           </Pressable>
-        </Pressable>
-      </Modal>
-    </View>
+        </Modal>
+      </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 32 },
+  root: { flex: 1 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 32,
+  },
   summaryRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
   sumCard: {
     flex: 1,
-    backgroundColor: Colors.white,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     paddingVertical: 12,
     alignItems: 'center',
     gap: 2,
+    ...WebGlassStyle.card(18),
   },
-  sumVal: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.darkGreen },
-  sumLbl: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  sumVal: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.cream },
+  sumLbl: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
   card: {
-    backgroundColor: Colors.white,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 14,
     marginBottom: 12,
     gap: 8,
+    ...WebGlassStyle.card(20),
   },
   pressed: { opacity: 0.9 },
   cardTop: { flexDirection: 'row', gap: 12, alignItems: 'center' },
-  img: { width: 52, height: 52, borderRadius: Radii.md, backgroundColor: Colors.creamDark },
+  img: { width: 52, height: 52, borderRadius: Radii.md, backgroundColor: Burgundy.glassDark },
   titleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  title: { fontFamily: Fonts.sansBold, fontSize: 14, color: Colors.ink, flex: 1 },
-  cert: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.primaryGreen },
-  meta: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  title: { fontFamily: Fonts.sansBold, fontSize: 14, color: Burgundy.cream, flex: 1 },
+  cert: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight },
+  meta: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
   grade: {
     fontFamily: Fonts.sansMedium,
     fontSize: 12,
-    color: Colors.ink,
-    backgroundColor: Colors.creamWarm,
+    color: Burgundy.creamSoft,
+    backgroundColor: Burgundy.glassDark,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
     padding: 8,
     borderRadius: Radii.sm,
+    overflow: 'hidden',
   },
-  backdrop: { flex: 1, backgroundColor: 'rgba(23,62,41,0.45)', justifyContent: 'flex-end' },
+  backdrop: { flex: 1, backgroundColor: 'rgba(18,4,3,0.72)', justifyContent: 'flex-end', alignItems: 'center' },
   sheet: {
-    backgroundColor: Colors.white,
+    width: '100%',
+    maxWidth: 460,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: 'rgba(66, 14, 13, 0.78)',
+    borderTopWidth: 1,
+    borderColor: Burgundy.glassBorderBright,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,
     gap: 12,
+    ...WebGlassStyle.elevated(28),
   },
-  modalTitle: { fontFamily: Fonts.serif, fontSize: 21, color: Colors.ink },
+  modalTitle: { fontFamily: Fonts.serif, fontSize: 21, color: Burgundy.cream },
   input: {
     minHeight: 44,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
+    backgroundColor: Burgundy.glassInput,
     paddingHorizontal: 12,
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Colors.ink,
+    color: Burgundy.cream,
+    ...WebGlassStyle.input(14),
   },
 });

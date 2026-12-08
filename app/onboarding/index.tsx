@@ -4,9 +4,11 @@ import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
 import { IMAGES } from '@/data/mock/pickleData';
 import { BrandMark } from '@/components/common/BrandMark';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { Button } from '@/components/common/Button';
 import { useAppStore } from '@/store/useAppStore';
 
@@ -57,58 +59,67 @@ export default function OnboardingScreen() {
   };
 
   return (
-    <View style={[styles.container, { paddingBottom: Math.max(insets.bottom, 20) }]}>
-      <View style={styles.heroWrap}>
-        <Image source={{ uri: slide.image }} style={styles.heroImage} contentFit="cover" />
-        <View style={styles.heroOverlay} />
-        <View style={[styles.heroTop, { paddingTop: Math.max(insets.top, 14) + 8 }]}>
-          <BrandMark light />
-          <Pressable onPress={handleSkip} style={styles.skipBtn}>
-            <Text style={styles.skipText}>Skip</Text>
-          </Pressable>
+    <BurgundyCanvas style={styles.root}>
+      <View style={[styles.container, { paddingBottom: Math.max(insets.bottom, 20) }]}>
+        <View style={styles.heroWrap}>
+          <Image source={{ uri: slide.image }} style={styles.heroImage} contentFit="cover" />
+          <View style={styles.heroOverlay} />
+          <View style={[styles.heroTop, { paddingTop: Math.max(insets.top, 14) + 8 }]}>
+            <BrandMark light />
+            <Pressable onPress={handleSkip} style={styles.skipBtn}>
+              <FrostedBackdrop variant="pill" intensity={20} />
+              <Text style={styles.skipText}>Skip</Text>
+            </Pressable>
+          </View>
+          <View style={styles.tagPill}>
+            <FrostedBackdrop variant="pill" intensity={22} />
+            <Ionicons name="leaf" size={12} color={Burgundy.goldLight} />
+            <Text style={styles.tagText}>{slide.tag}</Text>
+          </View>
         </View>
-        <View style={styles.tagPill}>
-          <Ionicons name="leaf" size={12} color={Colors.primaryGreen} />
-          <Text style={styles.tagText}>{slide.tag}</Text>
+
+        <View style={styles.content}>
+          <Text style={styles.kicker}>{slide.kicker}</Text>
+          <Text style={styles.title}>{slide.title}</Text>
+          <Text style={styles.body}>{slide.body}</Text>
+
+          <View style={styles.dotsRow}>
+            {SLIDES.map((_, i) => (
+              <View key={i} style={[styles.dot, i === index && styles.dotActive]} />
+            ))}
+          </View>
+
+          <View style={styles.actions}>
+            <Button
+              title={index === SLIDES.length - 1 ? 'Choose language' : 'Continue'}
+              fullWidth
+              onPress={handleNext}
+            />
+            <Button
+              title="Sign in directly"
+              variant="ghost"
+              fullWidth
+              onPress={() => {
+                completeOnboarding();
+                router.push('/auth/login');
+              }}
+            />
+          </View>
         </View>
       </View>
-
-      <View style={styles.content}>
-        <Text style={styles.kicker}>{slide.kicker}</Text>
-        <Text style={styles.title}>{slide.title}</Text>
-        <Text style={styles.body}>{slide.body}</Text>
-
-        <View style={styles.dotsRow}>
-          {SLIDES.map((_, i) => (
-            <View key={i} style={[styles.dot, i === index && styles.dotActive]} />
-          ))}
-        </View>
-
-        <View style={styles.actions}>
-          <Button
-            title={index === SLIDES.length - 1 ? 'Choose language' : 'Continue'}
-            fullWidth
-            onPress={handleNext}
-          />
-          <Button
-            title="Sign in directly"
-            variant="ghost"
-            fullWidth
-            onPress={() => {
-              completeOnboarding();
-              router.push('/auth/login');
-            }}
-          />
-        </View>
-      </View>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
   container: {
     flex: 1,
-    backgroundColor: Colors.cream,
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
   },
   heroWrap: {
     height: '50%',
@@ -117,7 +128,9 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 34,
     borderBottomRightRadius: 34,
     overflow: 'hidden',
-    backgroundColor: Colors.darkGreen,
+    backgroundColor: Burgundy.wineDeep,
+    borderBottomWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
   },
   heroImage: {
     position: 'absolute',
@@ -132,7 +145,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(16, 39, 27, 0.42)',
+    backgroundColor: 'rgba(42, 8, 7, 0.45)',
   },
   heroTop: {
     paddingHorizontal: 22,
@@ -144,29 +157,38 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: Radii.pill,
-    backgroundColor: 'rgba(255,255,255,0.18)',
+    backgroundColor: Burgundy.glassDark,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderBright,
+    overflow: 'hidden',
+    position: 'relative',
+    ...WebGlassStyle.input(14),
   },
   skipText: {
     fontFamily: Fonts.sansBold,
     fontSize: 12,
-    color: Colors.white,
+    color: Burgundy.cream,
   },
   tagPill: {
     position: 'absolute',
     left: 22,
     bottom: 22,
-    backgroundColor: '#FFFDEB',
+    backgroundColor: Burgundy.glassDark,
+    borderWidth: 1,
+    borderColor: Burgundy.gold,
     borderRadius: Radii.pill,
     paddingHorizontal: 12,
     paddingVertical: 7,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    overflow: 'hidden',
+    ...WebGlassStyle.input(16),
   },
   tagText: {
     fontFamily: Fonts.sansBold,
     fontSize: 11,
-    color: Colors.primaryGreen,
+    color: Burgundy.goldLight,
   },
   content: {
     flex: 1,
@@ -178,13 +200,13 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sansBold,
     fontSize: 10,
     letterSpacing: 1.2,
-    color: Colors.primaryGreen,
+    color: Burgundy.goldLight,
   },
   title: {
     fontFamily: Fonts.serif,
     fontSize: 28,
     lineHeight: 32,
-    color: Colors.darkGreen,
+    color: Burgundy.cream,
     textAlign: 'center',
     marginTop: 10,
     marginBottom: 10,
@@ -193,7 +215,7 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sans,
     fontSize: 13,
     lineHeight: 20,
-    color: Colors.muted,
+    color: Burgundy.creamSoft,
     textAlign: 'center',
   },
   dotsRow: {
@@ -206,11 +228,11 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: Colors.line,
+    backgroundColor: 'rgba(255, 243, 223, 0.24)',
   },
   dotActive: {
     width: 22,
-    backgroundColor: Colors.primaryGreen,
+    backgroundColor: Burgundy.gold,
   },
   actions: {
     width: '100%',

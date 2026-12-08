@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii, StatusTone } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, StatusTone, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
@@ -109,7 +111,7 @@ export default function ManufacturerOnboardingStatusScreen() {
         ? Math.min(4, Math.max(2, manufacturerProfile.currentStep || 2))
         : 1;
     return (
-      <View style={styles.root}>
+      <BurgundyCanvas>
         <TopBar
           title="Update Application"
           showBack
@@ -122,7 +124,7 @@ export default function ManufacturerOnboardingStatusScreen() {
             setEditingWizard(false);
           }}
         />
-      </View>
+      </BurgundyCanvas>
     );
   }
 
@@ -134,7 +136,7 @@ export default function ManufacturerOnboardingStatusScreen() {
     (status === 'Under Review' && Boolean(manufacturerProfile?.requestedDocsNote));
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas>
       <TopBar
         title="Manufacturer Verification"
         showBack={status === 'Approved' || Boolean(customerUser?.isAdmin)}
@@ -144,7 +146,7 @@ export default function ManufacturerOnboardingStatusScreen() {
       />
       <ScrollView
         contentContainerStyle={styles.scroll}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={Burgundy.gold} />}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.innerColumn}>
@@ -158,18 +160,19 @@ export default function ManufacturerOnboardingStatusScreen() {
               meta.tone === 'blue' && styles.bannerBlue,
             ]}
           >
+            <FrostedBackdrop variant="elevated" intensity={28} />
             <View style={styles.bannerTop}>
               <Ionicons
                 name={meta.icon}
                 size={24}
                 color={
                   meta.tone === 'green'
-                    ? Colors.primaryGreen
+                    ? Burgundy.mintText
                     : meta.tone === 'red'
-                    ? Colors.chiliRedDark
+                    ? Burgundy.redText
                     : meta.tone === 'blue'
-                    ? Colors.blue
-                    : Colors.turmericText
+                    ? Burgundy.blueText
+                    : Burgundy.goldLight
                 }
               />
               <View style={{ flex: 1 }}>
@@ -212,6 +215,7 @@ export default function ManufacturerOnboardingStatusScreen() {
 
           {Boolean(manufacturerProfile?.rejectionReason) && (
             <View style={styles.alertBox}>
+              <FrostedBackdrop />
               <Text style={styles.alertTitle}>Administrator Feedback / Rejection Reason</Text>
               <Text style={styles.alertBody}>{manufacturerProfile?.rejectionReason}</Text>
             </View>
@@ -219,6 +223,7 @@ export default function ManufacturerOnboardingStatusScreen() {
 
           {Boolean(manufacturerProfile?.requestedDocsNote) && (
             <View style={styles.warnBox}>
+              <FrostedBackdrop />
               <Text style={styles.warnTitle}>Requested Additional Documents</Text>
               <Text style={styles.warnBody}>{manufacturerProfile?.requestedDocsNote}</Text>
             </View>
@@ -226,6 +231,7 @@ export default function ManufacturerOnboardingStatusScreen() {
 
           {/* Application Summary */}
           <View style={styles.card}>
+            <FrostedBackdrop />
             <Text style={styles.cardTitle}>Application & Regulatory Summary</Text>
             {manufacturerProfile ? (
               [
@@ -260,6 +266,7 @@ export default function ManufacturerOnboardingStatusScreen() {
           {/* Uploaded Docs Summary */}
           {manufacturerDocuments.length > 0 && (
             <View style={styles.card}>
+              <FrostedBackdrop />
               <Text style={styles.cardTitle}>
                 Uploaded Verification Documents ({manufacturerDocuments.length})
               </Text>
@@ -296,6 +303,7 @@ export default function ManufacturerOnboardingStatusScreen() {
           {/* Audit Timeline */}
           {manufacturerAuditLogs.length > 0 && (
             <View style={styles.card}>
+              <FrostedBackdrop />
               <Text style={styles.cardTitle}>Verification Activity Timeline</Text>
               {manufacturerAuditLogs.map((log, idx) => (
                 <View
@@ -324,9 +332,10 @@ export default function ManufacturerOnboardingStatusScreen() {
               onPress={() => router.push('/manufacturer/admin-approvals')}
               style={styles.adminQuickBtn}
             >
-              <Ionicons name="shield-checkmark" size={18} color={Colors.primaryGreen} />
+              <FrostedBackdrop variant="elevated" intensity={24} />
+              <Ionicons name="shield-checkmark" size={18} color={Burgundy.goldLight} />
               <Text style={styles.adminQuickText}>Open Admin Manufacturer Approvals</Text>
-              <Ionicons name="chevron-forward" size={16} color={Colors.primaryGreen} />
+              <Ionicons name="chevron-forward" size={16} color={Burgundy.goldLight} />
             </Pressable>
           )}
 
@@ -342,110 +351,126 @@ export default function ManufacturerOnboardingStatusScreen() {
           />
         </View>
       </ScrollView>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
   scroll: { paddingHorizontal: 18, paddingBottom: 36, paddingTop: 14 },
-  innerColumn: { width: '100%', maxWidth: 760, alignSelf: 'center', gap: 12 },
+  innerColumn: { width: '100%', maxWidth: 460, alignSelf: 'center', gap: 12 },
   bannerCard: {
+    position: 'relative',
+    overflow: 'hidden',
     borderRadius: Radii.xl,
     padding: 18,
     borderWidth: 1,
-    borderColor: Colors.line,
-    backgroundColor: Colors.white,
+    borderColor: Burgundy.glassBorder,
+    backgroundColor: Burgundy.glass,
     gap: 10,
+    ...WebGlassStyle.elevated(Radii.xl),
   },
-  bannerGreen: { backgroundColor: Colors.paleGreen, borderColor: Colors.softGreenBorder },
-  bannerRed: { backgroundColor: Colors.chiliRedSoft, borderColor: '#F2C1BA' },
-  bannerAmber: { backgroundColor: Colors.turmericBanner, borderColor: '#E9CE93' },
-  bannerBlue: { backgroundColor: Colors.blueSoft, borderColor: '#BDD1DF' },
+  bannerGreen: { backgroundColor: Burgundy.mintBg, borderColor: 'rgba(167, 227, 184, 0.35)' },
+  bannerRed: { backgroundColor: Burgundy.redBg, borderColor: 'rgba(255, 180, 172, 0.35)' },
+  bannerAmber: { backgroundColor: Burgundy.goldSoft, borderColor: Burgundy.glassBorderStrong },
+  bannerBlue: { backgroundColor: Burgundy.blueBg, borderColor: 'rgba(188, 224, 247, 0.35)' },
   bannerTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   bannerHeadline: {
     fontFamily: Fonts.serif,
     fontSize: 22,
-    color: Colors.ink,
+    color: Burgundy.cream,
     marginTop: 4,
   },
-  bannerDesc: { fontFamily: Fonts.sans, fontSize: 12, lineHeight: 18, color: Colors.ink },
+  bannerDesc: { fontFamily: Fonts.sans, fontSize: 12, lineHeight: 18, color: Burgundy.creamSoft },
   bannerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
   alertBox: {
-    backgroundColor: Colors.chiliRedSoft,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.redBg,
     borderWidth: 1,
-    borderColor: '#F2C1BA',
+    borderColor: 'rgba(255, 180, 172, 0.35)',
     borderRadius: Radii.lg,
     padding: 14,
     gap: 4,
+    ...WebGlassStyle.card(Radii.lg),
   },
-  alertTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.chiliRedDark },
-  alertBody: { fontFamily: Fonts.sans, fontSize: 12, lineHeight: 17, color: Colors.ink },
+  alertTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.redText },
+  alertBody: { fontFamily: Fonts.sans, fontSize: 12, lineHeight: 17, color: Burgundy.creamSoft },
   warnBox: {
-    backgroundColor: Colors.turmericSoft,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.goldSoft,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.lg,
     padding: 14,
     gap: 4,
+    ...WebGlassStyle.card(Radii.lg),
   },
-  warnTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.turmericText },
-  warnBody: { fontFamily: Fonts.sans, fontSize: 12, lineHeight: 17, color: Colors.turmericText },
+  warnTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.goldLight },
+  warnBody: { fontFamily: Fonts.sans, fontSize: 12, lineHeight: 17, color: Burgundy.creamSoft },
   card: {
-    backgroundColor: Colors.white,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 15,
     gap: 8,
+    ...WebGlassStyle.card(Radii.lg),
   },
-  cardTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink, marginBottom: 2 },
+  cardTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream, marginBottom: 2 },
   row: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     paddingVertical: 7,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.line,
+    borderBottomColor: Burgundy.glassBorder,
   },
   rowLast: { borderBottomWidth: 0, paddingBottom: 0 },
-  lbl: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted },
+  lbl: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted },
   val: {
     fontFamily: Fonts.sansSemiBold,
     fontSize: 12,
-    color: Colors.ink,
+    color: Burgundy.cream,
     textAlign: 'right',
     flex: 1,
     marginLeft: 12,
   },
-  emptyCopy: { fontFamily: Fonts.sans, fontSize: 12, lineHeight: 18, color: Colors.muted },
+  emptyCopy: { fontFamily: Fonts.sans, fontSize: 12, lineHeight: 18, color: Burgundy.creamMuted },
   docRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.line,
+    borderBottomColor: Burgundy.glassBorder,
   },
-  docName: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink },
-  docType: { fontFamily: Fonts.sans, fontSize: 10, color: Colors.muted },
+  docName: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream },
+  docType: { fontFamily: Fonts.sans, fontSize: 10, color: Burgundy.creamMuted },
   auditRow: {
     paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.line,
+    borderBottomColor: Burgundy.glassBorder,
     gap: 2,
   },
   auditHead: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
-  auditAction: { flex: 1, fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink },
-  auditTime: { fontFamily: Fonts.sans, fontSize: 10, color: Colors.muted },
-  auditMeta: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Colors.primaryGreen },
-  auditNote: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  auditAction: { flex: 1, fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream },
+  auditTime: { fontFamily: Fonts.sans, fontSize: 10, color: Burgundy.creamMuted },
+  auditMeta: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Burgundy.goldLight },
+  auditNote: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
   adminQuickBtn: {
+    position: 'relative',
+    overflow: 'hidden',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     padding: 14,
     borderRadius: Radii.lg,
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.glassElevated,
     borderWidth: 1,
-    borderColor: Colors.softGreenBorder,
+    borderColor: Burgundy.glassBorderStrong,
+    ...WebGlassStyle.card(Radii.lg),
   },
-  adminQuickText: { flex: 1, fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.primaryGreen },
+  adminQuickText: { flex: 1, fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
 });

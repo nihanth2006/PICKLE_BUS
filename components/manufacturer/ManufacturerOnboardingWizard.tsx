@@ -12,7 +12,9 @@ import {
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Colors, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { Button } from '@/components/common/Button';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import {
@@ -324,6 +326,8 @@ export function ManufacturerOnboardingWizard({
         setFormError(saveRes.error);
         return;
       }
+      useAppStore.getState().setAuthorizedRoles(['manufacturer']);
+      await useAppStore.getState().hydrateCustomerFromSupabase();
       await hydrateManufacturerFromSupabase();
       showToast('Manufacturer account created · Continue with business details');
       setStep(2);
@@ -338,6 +342,9 @@ export function ManufacturerOnboardingWizard({
     setBusy(false);
     if (res.verified) {
       setNeedsEmailConfirmNotice(false);
+      signIn('manufacturer');
+      useAppStore.getState().setAuthorizedRoles(['manufacturer']);
+      await useAppStore.getState().hydrateCustomerFromSupabase();
       await hydrateManufacturerFromSupabase();
       showToast('Business email verified');
       setStep(2);
@@ -670,7 +677,7 @@ export function ManufacturerOnboardingWizard({
   );
 
   return (
-    <View style={styles.container}>
+    <BurgundyCanvas style={styles.container}>
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={[
@@ -754,6 +761,7 @@ export function ManufacturerOnboardingWizard({
 
               {hasAccountSession && (
                 <View style={styles.verifyCard}>
+                  <FrostedBackdrop />
                   <View style={styles.verifyRow}>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.verifyTitle}>Email Verification</Text>
@@ -933,7 +941,7 @@ export function ManufacturerOnboardingWizard({
                     style={styles.checkboxRow}
                   >
                     <View style={[styles.checkbox, termsAccepted && styles.checkboxOn]}>
-                      {termsAccepted && <Ionicons name="checkmark" size={14} color={Colors.white} />}
+                      {termsAccepted && <Ionicons name="checkmark" size={14} color={Burgundy.cream} />}
                     </View>
                     <Text style={styles.checkboxLabel}>
                       I accept the PicklePro Manufacturer Onboarding Terms & Conditions and certify that all business & FSSAI records submitted are authentic.
@@ -1154,6 +1162,7 @@ export function ManufacturerOnboardingWizard({
                 onPress={() => setShowBankSection(!showBankSection)}
                 style={styles.accordionHeader}
               >
+                <FrostedBackdrop />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.accordionTitle}>Bank & payout details (Optional)</Text>
                   <Text style={styles.accordionSub}>
@@ -1163,7 +1172,7 @@ export function ManufacturerOnboardingWizard({
                 <Ionicons
                   name={showBankSection ? 'chevron-up' : 'chevron-down'}
                   size={18}
-                  color={Colors.primaryGreen}
+                  color={Burgundy.goldLight}
                 />
               </Pressable>
 
@@ -1397,6 +1406,7 @@ export function ManufacturerOnboardingWizard({
 
                 return (
                   <View key={slot.docType} style={styles.docCard}>
+                    <FrostedBackdrop />
                     <View style={styles.docTop}>
                       <View style={styles.docIcon}>
                         <Ionicons
@@ -1406,7 +1416,7 @@ export function ManufacturerOnboardingWizard({
                               : 'document-text-outline'
                           }
                           size={20}
-                          color={Colors.primaryGreen}
+                          color={Burgundy.goldLight}
                         />
                       </View>
                       <View style={{ flex: 1, gap: 2 }}>
@@ -1441,7 +1451,7 @@ export function ManufacturerOnboardingWizard({
                     {isUploading && (
                       <View style={styles.progressUploadWrap}>
                         <View style={styles.progressUploadRow}>
-                          <ActivityIndicator size="small" color={Colors.primaryGreen} />
+                          <ActivityIndicator size="small" color={Burgundy.gold} />
                           <Text style={styles.progressUploadText}>
                             Uploading securely... {uploadProgressPct}%
                           </Text>
@@ -1456,7 +1466,7 @@ export function ManufacturerOnboardingWizard({
 
                     {uploadedForType.map((doc) => (
                       <View key={doc.id} style={styles.uploadedFileRow}>
-                        <Ionicons name="checkmark-circle" size={16} color={Colors.primaryGreen} />
+                        <Ionicons name="checkmark-circle" size={16} color={Burgundy.mintText} />
                         <View style={{ flex: 1 }}>
                           <Text style={styles.uploadedFileName} numberOfLines={1}>
                             {doc.fileName}
@@ -1504,6 +1514,7 @@ export function ManufacturerOnboardingWizard({
 
       {/* Bottom Sticky Action Footer */}
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+        <FrostedBackdrop variant="capsule" intensity={34} />
         <View style={styles.footerInner}>
           {step > 1 && !(step === 2 && hasAccountSession && !manufacturerProfile?.companyName) ? (
             <Button
@@ -1556,21 +1567,21 @@ export function ManufacturerOnboardingWizard({
           </View>
         </View>
       </View>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.cream },
+  container: { flex: 1 },
   scroll: { flex: 1 },
   scrollContent: { paddingHorizontal: 18 },
-  innerColumn: { width: '100%', maxWidth: 740, alignSelf: 'center' },
+  innerColumn: { width: '100%', maxWidth: 460, alignSelf: 'center' },
   progressWrap: { paddingTop: 14, paddingBottom: 8 },
   progressLabel: {
     fontFamily: Fonts.sansBold,
     fontSize: 10,
     letterSpacing: 0.9,
-    color: Colors.muted,
+    color: Burgundy.goldLight,
     marginBottom: 8,
   },
   progressTrack: { flexDirection: 'row', gap: 6 },
@@ -1578,9 +1589,9 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 4,
     borderRadius: 2,
-    backgroundColor: Colors.line,
+    backgroundColor: Burgundy.creamSubtle,
   },
-  progressOn: { backgroundColor: Colors.primaryGreen },
+  progressOn: { backgroundColor: Burgundy.gold },
   stepPillRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1590,15 +1601,15 @@ const styles = StyleSheet.create({
   stepMini: {
     fontFamily: Fonts.sans,
     fontSize: 9,
-    color: Colors.mutedLight,
+    color: Burgundy.creamMuted,
   },
-  stepMiniActive: { fontFamily: Fonts.sansBold, color: Colors.primaryGreen },
-  stepMiniDone: { fontFamily: Fonts.sansSemiBold, color: Colors.darkGreen },
+  stepMiniActive: { fontFamily: Fonts.sansBold, color: Burgundy.goldLight },
+  stepMiniDone: { fontFamily: Fonts.sansSemiBold, color: Burgundy.mintText },
   title: {
     fontFamily: Fonts.serif,
     fontSize: 27,
     lineHeight: 32,
-    color: Colors.darkGreen,
+    color: Burgundy.cream,
     marginTop: 12,
     marginBottom: 6,
   },
@@ -1606,7 +1617,7 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sans,
     fontSize: 12,
     lineHeight: 18,
-    color: Colors.muted,
+    color: Burgundy.creamSoft,
     marginBottom: 16,
   },
   field: { marginBottom: 13 },
@@ -1620,27 +1631,28 @@ const styles = StyleSheet.create({
   label: {
     fontFamily: Fonts.sansBold,
     fontSize: 12,
-    color: Colors.ink,
+    color: Burgundy.cream,
     marginBottom: 6,
   },
   copyLink: {
     fontFamily: Fonts.sansBold,
     fontSize: 11,
-    color: Colors.primaryGreen,
+    color: Burgundy.goldLight,
     marginBottom: 6,
   },
   input: {
     minHeight: 46,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glassInput,
     paddingHorizontal: 13,
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Colors.ink,
+    color: Burgundy.cream,
+    ...WebGlassStyle.input(14),
   },
-  inputReadonly: { backgroundColor: Colors.greySoft, color: Colors.muted },
+  inputReadonly: { backgroundColor: Burgundy.glassDark, color: Burgundy.creamMuted },
   textArea: {
     minHeight: 74,
     paddingTop: 10,
@@ -1650,23 +1662,24 @@ const styles = StyleSheet.create({
   passwordBox: {
     height: 46,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glassInput,
     paddingHorizontal: 13,
     flexDirection: 'row',
     alignItems: 'center',
+    ...WebGlassStyle.input(14),
   },
   passwordInput: {
     flex: 1,
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Colors.ink,
+    color: Burgundy.cream,
   },
   showBtn: {
     fontFamily: Fonts.sansBold,
     fontSize: 12,
-    color: Colors.primaryGreen,
+    color: Burgundy.goldLight,
     paddingLeft: 10,
   },
   checkboxRow: {
@@ -1675,9 +1688,9 @@ const styles = StyleSheet.create({
     gap: 10,
     padding: 12,
     borderRadius: Radii.md,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     marginTop: 4,
   },
   checkbox: {
@@ -1685,18 +1698,18 @@ const styles = StyleSheet.create({
     height: 20,
     borderRadius: 6,
     borderWidth: 1.5,
-    borderColor: Colors.primaryGreen,
+    borderColor: Burgundy.goldLight,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 1,
   },
-  checkboxOn: { backgroundColor: Colors.primaryGreen },
+  checkboxOn: { backgroundColor: Burgundy.chilliRed, borderColor: Burgundy.goldLight },
   checkboxLabel: {
     flex: 1,
     fontFamily: Fonts.sans,
     fontSize: 12,
     lineHeight: 17,
-    color: Colors.ink,
+    color: Burgundy.creamSoft,
   },
   pillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   typeChip: {
@@ -1704,83 +1717,92 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: Radii.pill,
     borderWidth: 1,
-    borderColor: Colors.line,
-    backgroundColor: Colors.white,
+    borderColor: Burgundy.glassBorder,
+    backgroundColor: Burgundy.glass,
   },
-  typeChipOn: { backgroundColor: Colors.primaryGreen, borderColor: Colors.primaryGreen },
-  typeText: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Colors.muted },
-  typeTextOn: { color: Colors.white, fontFamily: Fonts.sansBold },
+  typeChipOn: { backgroundColor: Burgundy.chilliRed, borderColor: Burgundy.glassBorderStrong },
+  typeText: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Burgundy.creamSoft },
+  typeTextOn: { color: Burgundy.cream, fontFamily: Fonts.sansBold },
   accordionHeader: {
+    position: 'relative',
+    overflow: 'hidden',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     padding: 14,
     borderRadius: Radii.md,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     marginTop: 4,
     marginBottom: 10,
+    ...WebGlassStyle.card(18),
   },
-  accordionTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink },
-  accordionSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted, marginTop: 1 },
+  accordionTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
+  accordionSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted, marginTop: 1 },
   bankBox: {
     padding: 14,
     borderRadius: Radii.md,
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassDark,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     marginBottom: 14,
   },
   securityHint: {
     fontFamily: Fonts.sans,
     fontSize: 11,
     lineHeight: 16,
-    color: Colors.primaryGreen,
+    color: Burgundy.goldLight,
     marginBottom: 12,
   },
   verifyCard: {
+    position: 'relative',
+    overflow: 'hidden',
     padding: 14,
     borderRadius: Radii.md,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     marginBottom: 16,
+    ...WebGlassStyle.card(18),
   },
   verifyRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  verifyTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink },
-  verifySub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  verifyTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
+  verifySub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
   verifyActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' },
   docCard: {
-    backgroundColor: Colors.white,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 14,
     marginBottom: 10,
     gap: 10,
+    ...WebGlassStyle.card(20),
   },
   docTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   docIcon: {
     width: 38,
     height: 38,
     borderRadius: 10,
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.goldSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  docTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink },
-  docSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  docTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
+  docSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
   progressUploadWrap: { gap: 4 },
   progressUploadRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  progressUploadText: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Colors.primaryGreen },
+  progressUploadText: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Burgundy.goldLight },
   uploadTrack: {
     height: 5,
     borderRadius: 3,
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.creamSubtle,
     overflow: 'hidden',
   },
-  uploadFill: { height: '100%', backgroundColor: Colors.primaryGreen },
+  uploadFill: { height: '100%', backgroundColor: Burgundy.gold },
   uploadedFileRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1788,62 +1810,68 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderRadius: Radii.sm,
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassDark,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
   },
-  uploadedFileName: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.ink },
-  uploadedFileMeta: { fontFamily: Fonts.sans, fontSize: 10, color: Colors.muted },
+  uploadedFileName: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.cream },
+  uploadedFileMeta: { fontFamily: Fonts.sans, fontSize: 10, color: Burgundy.creamMuted },
   docBtnRow: { flexDirection: 'row', justifyContent: 'flex-end' },
   pendingBanner: {
     flexDirection: 'row',
     gap: 10,
     padding: 13,
     borderRadius: Radii.md,
-    backgroundColor: Colors.turmericSoft,
+    backgroundColor: Burgundy.amberBg,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
     marginVertical: 10,
   },
-  bannerTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.turmericText },
-  bannerBody: { fontFamily: Fonts.sans, fontSize: 11, lineHeight: 16, color: Colors.turmericText },
+  bannerTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.goldLight },
+  bannerBody: { fontFamily: Fonts.sans, fontSize: 11, lineHeight: 16, color: Burgundy.creamSoft },
   rejectionBanner: {
     flexDirection: 'row',
     gap: 10,
     padding: 13,
     borderRadius: Radii.md,
-    backgroundColor: Colors.chiliRedSoft,
+    backgroundColor: Burgundy.redBg,
     borderWidth: 1,
-    borderColor: '#F2C1BA',
+    borderColor: 'rgba(255, 180, 172, 0.40)',
     marginVertical: 8,
   },
-  rejectionTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.chiliRedDark },
-  rejectionBody: { fontFamily: Fonts.sans, fontSize: 12, lineHeight: 17, color: Colors.ink },
+  rejectionTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.redText },
+  rejectionBody: { fontFamily: Fonts.sans, fontSize: 12, lineHeight: 17, color: Burgundy.cream },
   errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     padding: 12,
     borderRadius: Radii.md,
-    backgroundColor: Colors.chiliRedSoft,
+    backgroundColor: Burgundy.redBg,
     borderWidth: 1,
-    borderColor: '#F2C1BA',
+    borderColor: 'rgba(255, 180, 172, 0.40)',
     marginBottom: 12,
   },
-  errorBannerText: { flex: 1, fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.chiliRedDark },
+  errorBannerText: { flex: 1, fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.redText },
   footer: {
     position: 'absolute',
+    overflow: 'hidden',
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(255,255,255,0.97)',
+    backgroundColor: Burgundy.glassCapsule,
     borderTopWidth: 1,
-    borderTopColor: Colors.line,
+    borderTopColor: Burgundy.glassBorderBright,
     paddingHorizontal: 18,
     paddingTop: 12,
+    ...WebGlassStyle.capsule(28),
   },
   footerInner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     width: '100%',
-    maxWidth: 740,
+    maxWidth: 460,
     alignSelf: 'center',
   },
 });

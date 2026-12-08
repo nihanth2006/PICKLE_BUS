@@ -11,7 +11,9 @@ import {
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
 import { StatusBadge } from '@/components/common/StatusBadge';
@@ -156,12 +158,13 @@ export default function CustomerTasteFeedbackScreen() {
   }, [tasteFeedbacks, customerUser]);
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas style={styles.root}>
       <TopBar title="Taste Complaint Detective" showBack />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         
         {/* TOP TAB SWITCHER */}
         <View style={styles.tabRow}>
+          <FrostedBackdrop variant="pill" intensity={24} />
           <Pressable
             style={[styles.tabBtn, activeTab === 'submit' && styles.tabBtnActive]}
             onPress={() => {
@@ -188,7 +191,8 @@ export default function CustomerTasteFeedbackScreen() {
             <Text style={styles.sectionHeader}>Your Submitted Taste Reports</Text>
             {mySubmissions.length === 0 ? (
               <View style={styles.emptyCard}>
-                <Ionicons name="chatbubbles-outline" size={36} color={Colors.muted} />
+                <FrostedBackdrop />
+                <Ionicons name="chatbubbles-outline" size={36} color={Burgundy.goldLight} />
                 <Text style={styles.emptyTitle}>No taste feedback submitted yet</Text>
                 <Text style={styles.emptySub}>
                   Select a delivered pickle order and submit structured feedback to help our manufacturers improve quality.
@@ -211,6 +215,7 @@ export default function CustomerTasteFeedbackScreen() {
                   style={styles.historyCard}
                   onPress={() => setSelectedHistoryItem(tf)}
                 >
+                  <FrostedBackdrop />
                   <View style={styles.historyTop}>
                     <Text style={styles.historyId}>{tf.id}</Text>
                     <StatusBadge
@@ -253,8 +258,9 @@ export default function CustomerTasteFeedbackScreen() {
           </View>
         ) : step === 'success' && submittedRecord ? (
           <View style={styles.successCard}>
+            <FrostedBackdrop variant="elevated" intensity={30} />
             <View style={styles.successIconCircle}>
-              <Ionicons name="checkmark-sharp" size={32} color={Colors.white} />
+              <Ionicons name="checkmark-sharp" size={32} color={Burgundy.cream} />
             </View>
             <Text style={styles.successTitle}>Taste Feedback Submitted!</Text>
             <Text style={styles.successSub}>
@@ -290,6 +296,7 @@ export default function CustomerTasteFeedbackScreen() {
           </View>
         ) : step === 'review' ? (
           <View style={styles.card}>
+            <FrostedBackdrop />
             <Text style={styles.cardTitle}>Review Your Taste Feedback</Text>
             <Text style={styles.cardSub}>
               Please verify your taste evaluation before transmitting to the manufacturer QA dashboard.
@@ -351,6 +358,7 @@ export default function CustomerTasteFeedbackScreen() {
           <View style={{ gap: 14 }}>
             {/* STEP 1: ORDER & PRODUCT SELECTION */}
             <View style={styles.card}>
+              <FrostedBackdrop />
               <Text style={styles.stepNum}>STEP 1 OF 3</Text>
               <Text style={styles.cardTitle}>Select Purchased Pickle Product</Text>
               <Text style={styles.cardSub}>
@@ -380,6 +388,7 @@ export default function CustomerTasteFeedbackScreen() {
 
             {/* STEP 2: TASTE QUESTIONNAIRE */}
             <View style={styles.card}>
+              <FrostedBackdrop />
               <Text style={styles.stepNum}>STEP 2 OF 3</Text>
               <Text style={styles.cardTitle}>Taste & Sensory Evaluation</Text>
               <Text style={styles.cardSub}>
@@ -446,7 +455,7 @@ export default function CustomerTasteFeedbackScreen() {
                     <Ionicons
                       name={star <= rating ? 'star' : 'star-outline'}
                       size={28}
-                      color={star <= rating ? Colors.turmericYellow : Colors.muted}
+                      color={star <= rating ? Burgundy.gold : Burgundy.creamMuted}
                     />
                   </Pressable>
                 ))}
@@ -463,6 +472,7 @@ export default function CustomerTasteFeedbackScreen() {
 
             {/* STEP 3: WRITTEN COMMENTS & PHOTO ATTACHMENT */}
             <View style={styles.card}>
+              <FrostedBackdrop />
               <Text style={styles.stepNum}>STEP 3 OF 3</Text>
               <Text style={styles.cardTitle}>Written Comments & Photos</Text>
               <Text style={styles.cardSub}>
@@ -474,7 +484,7 @@ export default function CustomerTasteFeedbackScreen() {
                 value={comment}
                 onChangeText={setComment}
                 placeholder="Describe what felt off regarding taste, pungency, piece texture, or aftertaste..."
-                placeholderTextColor={Colors.muted}
+                placeholderTextColor={Burgundy.creamMuted}
                 multiline
                 style={styles.textarea}
               />
@@ -483,7 +493,8 @@ export default function CustomerTasteFeedbackScreen() {
               <View style={styles.imgPreviewBox}>
                 <Image source={{ uri: photoUrl }} style={styles.previewImg} resizeMode="cover" />
                 <View style={styles.badgeOverlay}>
-                  <Ionicons name="camera" size={14} color={Colors.white} />
+                  <FrostedBackdrop variant="pill" intensity={24} />
+                  <Ionicons name="camera" size={14} color={Burgundy.cream} />
                   <Text style={styles.badgeOverlayText}>Attached</Text>
                 </View>
               </View>
@@ -529,10 +540,11 @@ export default function CustomerTasteFeedbackScreen() {
         {selectedHistoryItem && (
           <View style={styles.modalBackdrop}>
             <View style={styles.modalSheet}>
+              <FrostedBackdrop variant="elevated" intensity={38} />
               <View style={styles.modalHeader}>
                 <Text style={styles.modalTitle}>Feedback Details: {selectedHistoryItem.id}</Text>
                 <Pressable onPress={() => setSelectedHistoryItem(null)}>
-                  <Ionicons name="close" size={24} color={Colors.ink} />
+                  <Ionicons name="close" size={24} color={Burgundy.cream} />
                 </Pressable>
               </View>
 
@@ -583,7 +595,7 @@ export default function CustomerTasteFeedbackScreen() {
                   </View>
                 ) : (
                   <View style={styles.infoBanner}>
-                    <Ionicons name="time-outline" size={16} color={Colors.muted} />
+                    <Ionicons name="time-outline" size={16} color={Burgundy.goldLight} />
                     <Text style={styles.infoText}>The manufacturer quality team is actively analyzing this batch.</Text>
                   </View>
                 )}
@@ -600,50 +612,57 @@ export default function CustomerTasteFeedbackScreen() {
           </View>
         )}
       </Modal>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
+  root: { flex: 1 },
   scroll: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 40 },
   tabRow: {
     flexDirection: 'row',
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glassDark,
     borderRadius: Radii.pill,
     padding: 4,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     marginBottom: 14,
+    overflow: 'hidden',
+    position: 'relative',
+    ...WebGlassStyle.capsule(20),
   },
   tabBtn: { flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: Radii.pill },
-  tabBtnActive: { backgroundColor: Colors.darkGreen },
-  tabText: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink },
-  tabTextActive: { color: Colors.white },
-  sectionHeader: { fontFamily: Fonts.serif, fontSize: 18, color: Colors.ink, marginBottom: 8 },
+  tabBtnActive: { backgroundColor: Burgundy.chilliRed },
+  tabText: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.creamSoft },
+  tabTextActive: { color: Burgundy.cream },
+  sectionHeader: { fontFamily: Fonts.serif, fontSize: 18, color: Burgundy.cream, marginBottom: 8 },
   card: {
-    backgroundColor: Colors.white,
-    borderRadius: Radii.lg,
+    backgroundColor: Burgundy.glass,
+    borderRadius: Radii.xl,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     padding: 16,
     gap: 10,
+    overflow: 'hidden',
+    position: 'relative',
+    ...WebGlassStyle.card(22),
   },
-  stepNum: { fontFamily: Fonts.sansBold, fontSize: 10, letterSpacing: 1, color: Colors.goldLight },
-  cardTitle: { fontFamily: Fonts.serif, fontSize: 18, color: Colors.ink },
-  cardSub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted, lineHeight: 17 },
-  label: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.ink, marginTop: 10, marginBottom: 4 },
+  stepNum: { fontFamily: Fonts.sansBold, fontSize: 10, letterSpacing: 1, color: Burgundy.goldLight },
+  cardTitle: { fontFamily: Fonts.serif, fontSize: 18, color: Burgundy.cream },
+  cardSub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft, lineHeight: 17 },
+  label: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.cream, marginTop: 10, marginBottom: 4 },
   textarea: {
     height: 90,
     borderWidth: 1,
-    borderColor: Colors.line,
-    borderRadius: Radii.sm,
+    borderColor: Burgundy.glassBorder,
+    borderRadius: Radii.md,
     padding: 10,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glassInput,
     fontFamily: Fonts.sans,
     fontSize: 12,
-    color: Colors.ink,
+    color: Burgundy.cream,
     textAlignVertical: 'top',
+    ...WebGlassStyle.input(14),
   },
   chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   chipBox: {
@@ -651,19 +670,19 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: Radii.pill,
     borderWidth: 1,
-    borderColor: Colors.line,
-    backgroundColor: Colors.creamWarm,
+    borderColor: Burgundy.glassBorder,
+    backgroundColor: Burgundy.glassDark,
   },
-  chipBoxActive: { backgroundColor: Colors.darkGreen, borderColor: Colors.darkGreen },
-  chipText: { fontFamily: Fonts.sansSemiBold, fontSize: 11, color: Colors.ink },
-  chipTextActive: { color: Colors.white },
+  chipBoxActive: { backgroundColor: Burgundy.chilliRed, borderColor: Burgundy.goldLight },
+  chipText: { fontFamily: Fonts.sansSemiBold, fontSize: 11, color: Burgundy.creamSoft },
+  chipTextActive: { color: Burgundy.cream },
   ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  ratingLabel: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.darkGreen, marginLeft: 10 },
+  ratingLabel: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.goldLight, marginLeft: 10 },
   imgPreviewBox: {
     height: 150,
     borderRadius: Radii.md,
     overflow: 'hidden',
-    backgroundColor: Colors.creamDark,
+    backgroundColor: Burgundy.wineDeep,
     position: 'relative',
   },
   previewImg: { width: '100%', height: '100%' },
@@ -674,147 +693,171 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(23,62,41,0.85)',
+    backgroundColor: Burgundy.glassCapsule,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: Radii.pill,
+    overflow: 'hidden',
+    ...WebGlassStyle.capsule(16),
   },
-  badgeOverlayText: { fontFamily: Fonts.sansBold, fontSize: 10, color: Colors.white },
+  badgeOverlayText: { fontFamily: Fonts.sansBold, fontSize: 10, color: Burgundy.goldLight },
   reviewBlock: {
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassDark,
     padding: 12,
     borderRadius: Radii.md,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     gap: 4,
   },
-  reviewLabel: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.muted, marginTop: 4 },
-  reviewVal: { fontFamily: Fonts.sansMedium, fontSize: 13, color: Colors.ink },
+  reviewLabel: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight, marginTop: 4 },
+  reviewVal: { fontFamily: Fonts.sansMedium, fontSize: 13, color: Burgundy.cream },
   btnRow: { flexDirection: 'row', gap: 10, marginTop: 8 },
   successCard: {
-    backgroundColor: Colors.white,
-    borderRadius: Radii.lg,
+    backgroundColor: Burgundy.glassElevated,
+    borderRadius: Radii.xl,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorderStrong,
     padding: 24,
     alignItems: 'center',
     gap: 12,
+    overflow: 'hidden',
+    position: 'relative',
+    ...WebGlassStyle.elevated(24),
   },
   successIconCircle: {
     width: 64,
     height: 64,
     borderRadius: 32,
-    backgroundColor: Colors.darkGreen,
+    backgroundColor: Burgundy.chilliRed,
+    borderWidth: 2,
+    borderColor: Burgundy.goldLight,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  successTitle: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.ink, textAlign: 'center' },
-  successSub: { fontFamily: Fonts.sans, fontSize: 13, color: Colors.muted, textAlign: 'center', lineHeight: 18 },
+  successTitle: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.cream, textAlign: 'center' },
+  successSub: { fontFamily: Fonts.sans, fontSize: 13, color: Burgundy.creamSoft, textAlign: 'center', lineHeight: 18 },
   summaryBox: {
     width: '100%',
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassDark,
     borderRadius: Radii.md,
     padding: 12,
     gap: 4,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
   },
-  summaryRow: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Colors.darkGreen },
+  summaryRow: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Burgundy.cream },
   historyCard: {
-    backgroundColor: Colors.white,
-    borderRadius: Radii.lg,
+    backgroundColor: Burgundy.glass,
+    borderRadius: Radii.xl,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     padding: 14,
     gap: 8,
+    overflow: 'hidden',
+    position: 'relative',
+    ...WebGlassStyle.card(22),
   },
   historyTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  historyId: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.darkGreen },
-  historyTitle: { fontFamily: Fonts.sansBold, fontSize: 14, color: Colors.ink },
-  historyMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  historyId: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.goldLight },
+  historyTitle: { fontFamily: Fonts.sansBold, fontSize: 14, color: Burgundy.cream },
+  historyMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
   tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   catPill: {
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.goldSoft,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: Radii.sm,
     borderWidth: 1,
-    borderColor: Colors.softGreenBorder,
+    borderColor: Burgundy.glassBorderStrong,
   },
-  catPillText: { fontFamily: Fonts.sansBold, fontSize: 10, color: Colors.primaryGreen },
-  historyComment: { fontFamily: Fonts.sans, fontStyle: 'italic', fontSize: 12, color: Colors.ink },
+  catPillText: { fontFamily: Fonts.sansBold, fontSize: 10, color: Burgundy.goldLight },
+  historyComment: { fontFamily: Fonts.sans, fontStyle: 'italic', fontSize: 12, color: Burgundy.cream },
   findingBox: {
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassDark,
     padding: 10,
     borderRadius: Radii.sm,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     gap: 2,
   },
-  findingTitle: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.chiliRed },
-  findingText: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.ink },
-  viewDetailLink: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.primaryGreen, marginTop: 4 },
+  findingTitle: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight },
+  findingText: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.cream },
+  viewDetailLink: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight, marginTop: 4 },
   emptyCard: {
-    backgroundColor: Colors.white,
-    borderRadius: Radii.lg,
+    backgroundColor: Burgundy.glass,
+    borderRadius: Radii.xl,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     padding: 24,
     alignItems: 'center',
     gap: 8,
+    overflow: 'hidden',
+    position: 'relative',
+    ...WebGlassStyle.card(22),
   },
-  emptyTitle: { fontFamily: Fonts.serif, fontSize: 16, color: Colors.ink },
-  emptySub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted, textAlign: 'center' },
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(23,62,41,0.5)', justifyContent: 'flex-end' },
+  emptyTitle: { fontFamily: Fonts.serif, fontSize: 16, color: Burgundy.cream },
+  emptySub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft, textAlign: 'center' },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(18, 3, 3, 0.72)', justifyContent: 'flex-end', alignItems: 'center' },
   modalSheet: {
-    backgroundColor: Colors.white,
+    width: '100%',
+    maxWidth: 460,
+    backgroundColor: 'rgba(66, 14, 13, 0.78)',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderBright,
     padding: 20,
     maxHeight: '85%',
     gap: 12,
+    overflow: 'hidden',
+    position: 'relative',
+    ...WebGlassStyle.elevated(28),
   },
   modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     borderBottomWidth: 1,
-    borderBottomColor: Colors.line,
+    borderBottomColor: Burgundy.glassBorder,
     paddingBottom: 8,
   },
-  modalTitle: { fontFamily: Fonts.serif, fontSize: 18, color: Colors.ink },
-  detailProduct: { fontFamily: Fonts.sansBold, fontSize: 15, color: Colors.ink },
-  detailMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  modalTitle: { fontFamily: Fonts.serif, fontSize: 18, color: Burgundy.cream },
+  detailProduct: { fontFamily: Fonts.sansBold, fontSize: 15, color: Burgundy.cream },
+  detailMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
   statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 4 },
-  statusLabel: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink },
+  statusLabel: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream },
   detailCard: {
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassDark,
     borderRadius: Radii.md,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     padding: 12,
     gap: 4,
   },
-  detailSubhead: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.darkGreen, marginBottom: 4 },
-  detailLine: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.ink },
-  boldText: { fontFamily: Fonts.sansBold },
+  detailSubhead: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.goldLight, marginBottom: 4 },
+  detailLine: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.cream },
+  boldText: { fontFamily: Fonts.sansBold, color: Burgundy.goldLight },
   findingCard: {
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.mintBg,
     borderWidth: 1,
-    borderColor: Colors.softGreenBorder,
+    borderColor: 'rgba(167, 227, 184, 0.35)',
     borderRadius: Radii.md,
     padding: 12,
     gap: 4,
   },
-  findingHeader: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.primaryGreen },
-  findingBody: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.ink },
+  findingHeader: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.mintText },
+  findingBody: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.cream },
   infoBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassDark,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
     padding: 10,
     borderRadius: Radii.sm,
   },
-  infoText: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  infoText: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
 });

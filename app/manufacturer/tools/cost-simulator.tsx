@@ -12,7 +12,9 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
 import { StatusBadge } from '@/components/common/StatusBadge';
@@ -254,47 +256,50 @@ export default function CostSimulatorScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.root}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <TopBar title="Production Cost Simulator" showBack avatarText="SL" />
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        
-        {/* HERO SUMMARY */}
-        <View style={styles.heroCard}>
-          <Text style={styles.heroKicker}>LIVE BATCH UNIT ECONOMICS & PRICING</Text>
-          <View style={styles.heroGrid}>
-            <View style={styles.heroMetric}>
-              <Text style={styles.heroVal}>{formatINR(totalProductionCost)}</Text>
-              <Text style={styles.heroLbl}>Total production cost</Text>
+    <BurgundyCanvas>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <TopBar title="Production Cost Simulator" showBack avatarText="SL" />
+        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+          
+          {/* HERO SUMMARY */}
+          <View style={styles.heroCard}>
+            <FrostedBackdrop variant="elevated" intensity={30} />
+            <Text style={styles.heroKicker}>LIVE BATCH UNIT ECONOMICS & PRICING</Text>
+            <View style={styles.heroGrid}>
+              <View style={styles.heroMetric}>
+                <Text style={styles.heroVal}>{formatINR(totalProductionCost)}</Text>
+                <Text style={styles.heroLbl}>Total production cost</Text>
+              </View>
+              <View style={styles.heroMetric}>
+                <Text style={styles.heroVal}>{formatINR(costPerJar)}</Text>
+                <Text style={styles.heroLbl}>Cost per jar ({packageGrams}g)</Text>
+              </View>
             </View>
-            <View style={styles.heroMetric}>
-              <Text style={styles.heroVal}>{formatINR(costPerJar)}</Text>
-              <Text style={styles.heroLbl}>Cost per jar ({packageGrams}g)</Text>
+
+            <View style={styles.heroDivider} />
+
+            <View style={styles.heroGrid}>
+              <View style={styles.heroMetric}>
+                <Text style={[styles.heroVal, { color: Burgundy.goldLight }]}>
+                  {formatINR(recommendedSellingPricePerJar)}
+                </Text>
+                <Text style={styles.heroLbl}>Suggested Price / Jar ({selectedMarginPct}% margin)</Text>
+              </View>
+              <View style={styles.heroMetric}>
+                <Text style={[styles.heroVal, { color: Burgundy.goldLight }]}>
+                  {formatINR(totalExpectedGrossProfit)}
+                </Text>
+                <Text style={styles.heroLbl}>Projected Gross Profit</Text>
+              </View>
             </View>
           </View>
-
-          <View style={styles.heroDivider} />
-
-          <View style={styles.heroGrid}>
-            <View style={styles.heroMetric}>
-              <Text style={[styles.heroVal, { color: Colors.goldLight }]}>
-                {formatINR(recommendedSellingPricePerJar)}
-              </Text>
-              <Text style={styles.heroLbl}>Suggested Price / Jar ({selectedMarginPct}% margin)</Text>
-            </View>
-            <View style={styles.heroMetric}>
-              <Text style={[styles.heroVal, { color: Colors.goldLight }]}>
-                {formatINR(totalExpectedGrossProfit)}
-              </Text>
-              <Text style={styles.heroLbl}>Projected Gross Profit</Text>
-            </View>
-          </View>
-        </View>
 
         {/* MODULE 1: PRODUCT & BATCH INPUT */}
         <View style={styles.card}>
+          <FrostedBackdrop />
           <SectionTitle title="1. Product & Batch Parameters" />
           
           <Text style={styles.label}>Select Pickle Product</Text>
@@ -362,6 +367,7 @@ export default function CostSimulatorScreen() {
 
         {/* MODULE 2: RAW MATERIAL COST TABLE */}
         <View style={styles.card}>
+          <FrostedBackdrop />
           <View style={styles.cardHeaderRow}>
             <SectionTitle title={`2. Raw Material Cost (${formatINR(totalRawCost)})`} />
             <Button
@@ -385,7 +391,7 @@ export default function CostSimulatorScreen() {
                   <Text style={styles.itemSub}>₹{item.costPerUnit}/{item.unit}</Text>
                 </View>
                 <Pressable onPress={() => handleRemoveIngredient(item.id)} style={styles.deleteBtn}>
-                  <Ionicons name="trash-outline" size={16} color={Colors.chiliRed} />
+                  <Ionicons name="trash-outline" size={16} color={Burgundy.redText} />
                 </Pressable>
               </View>
             );
@@ -394,6 +400,7 @@ export default function CostSimulatorScreen() {
 
         {/* MODULE 3: ADDITIONAL MANUFACTURING EXPENSES */}
         <View style={styles.card}>
+          <FrostedBackdrop />
           <View style={styles.cardHeaderRow}>
             <SectionTitle title={`3. Manufacturing Expenses (${formatINR(totalExpenseCost)})`} />
             <Button
@@ -409,7 +416,7 @@ export default function CostSimulatorScreen() {
               <Text style={[styles.itemName, { flex: 2 }]}>{exp.name}</Text>
               <Text style={[styles.itemVal, { flex: 1, textAlign: 'right' }]}>{formatINR(exp.amount)}</Text>
               <Pressable onPress={() => handleRemoveExpense(exp.id)} style={styles.deleteBtn}>
-                <Ionicons name="trash-outline" size={16} color={Colors.chiliRed} />
+                <Ionicons name="trash-outline" size={16} color={Burgundy.redText} />
               </Pressable>
             </View>
           ))}
@@ -417,6 +424,7 @@ export default function CostSimulatorScreen() {
 
         {/* MODULE 4 & 5: GROSS MARGIN SIMULATOR & SCENARIOS */}
         <View style={styles.card}>
+          <FrostedBackdrop />
           <SectionTitle title="4 & 5. Gross Margin & Pricing Simulator" />
           
           <Text style={styles.label}>Select Desired Gross Margin %</Text>
@@ -453,7 +461,7 @@ export default function CostSimulatorScreen() {
             </View>
             <View style={styles.summaryLine}>
               <Text style={styles.sumLbl}>Recommended Selling Price</Text>
-              <Text style={[styles.sumVal, { color: Colors.primaryGreen }]}>
+              <Text style={[styles.sumVal, { color: Burgundy.goldLight }]}>
                 {formatINR(recommendedSellingPricePerJar)} / jar
               </Text>
             </View>
@@ -487,6 +495,7 @@ export default function CostSimulatorScreen() {
 
         {/* MODULE 6 & 7: PRICE SIMULATION & BATCH GENERATION BUTTON */}
         <View style={styles.actionCard}>
+          <FrostedBackdrop variant="elevated" intensity={26} />
           <View style={{ gap: 4 }}>
             <Text style={styles.actTitle}>Ready to approve & generate batch?</Text>
             <Text style={styles.actSub}>
@@ -507,24 +516,51 @@ export default function CostSimulatorScreen() {
       <Modal visible={showAddIngredientModal} transparent animationType="slide">
         <Pressable style={styles.backdrop} onPress={() => setShowAddIngredientModal(false)}>
           <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+            <FrostedBackdrop variant="elevated" intensity={38} />
             <Text style={styles.modalTitle}>Add Raw Material Ingredient</Text>
             
             <Text style={styles.label}>Ingredient Name</Text>
-            <TextInput value={newIngName} onChangeText={setNewIngName} placeholder="e.g. Turmeric Powder" style={styles.input} />
+            <TextInput
+              value={newIngName}
+              onChangeText={setNewIngName}
+              placeholder="e.g. Turmeric Powder"
+              placeholderTextColor={Burgundy.creamMuted}
+              style={styles.input}
+            />
 
             <View style={styles.row2}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.label}>Quantity</Text>
-                <TextInput value={newIngQty} onChangeText={setNewIngQty} keyboardType="numeric" placeholder="10" style={styles.input} />
+                <TextInput
+                  value={newIngQty}
+                  onChangeText={setNewIngQty}
+                  keyboardType="numeric"
+                  placeholder="10"
+                  placeholderTextColor={Burgundy.creamMuted}
+                  style={styles.input}
+                />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.label}>Unit Rate (₹)</Text>
-                <TextInput value={newIngCost} onChangeText={setNewIngCost} keyboardType="numeric" placeholder="150" style={styles.input} />
+                <TextInput
+                  value={newIngCost}
+                  onChangeText={setNewIngCost}
+                  keyboardType="numeric"
+                  placeholder="150"
+                  placeholderTextColor={Burgundy.creamMuted}
+                  style={styles.input}
+                />
               </View>
             </View>
 
             <Text style={styles.label}>Supplier / FPO Source</Text>
-            <TextInput value={newIngSupplier} onChangeText={setNewIngSupplier} placeholder="e.g. Rythu Seva FPO" style={styles.input} />
+            <TextInput
+              value={newIngSupplier}
+              onChangeText={setNewIngSupplier}
+              placeholder="e.g. Rythu Seva FPO"
+              placeholderTextColor={Burgundy.creamMuted}
+              style={styles.input}
+            />
 
             <Button title="Add to Recipe Cost" fullWidth onPress={handleAddIngredient} style={{ marginTop: 10 }} />
           </Pressable>
@@ -535,13 +571,27 @@ export default function CostSimulatorScreen() {
       <Modal visible={showAddExpenseModal} transparent animationType="slide">
         <Pressable style={styles.backdrop} onPress={() => setShowAddExpenseModal(false)}>
           <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+            <FrostedBackdrop variant="elevated" intensity={38} />
             <Text style={styles.modalTitle}>Add Manufacturing Expense</Text>
             
             <Text style={styles.label}>Expense Description</Text>
-            <TextInput value={newExpName} onChangeText={setNewExpName} placeholder="e.g. Custom Packaging Surcharge" style={styles.input} />
+            <TextInput
+              value={newExpName}
+              onChangeText={setNewExpName}
+              placeholder="e.g. Custom Packaging Surcharge"
+              placeholderTextColor={Burgundy.creamMuted}
+              style={styles.input}
+            />
 
             <Text style={styles.label}>Total Amount (₹)</Text>
-            <TextInput value={newExpAmount} onChangeText={setNewExpAmount} keyboardType="numeric" placeholder="1200" style={styles.input} />
+            <TextInput
+              value={newExpAmount}
+              onChangeText={setNewExpAmount}
+              keyboardType="numeric"
+              placeholder="1200"
+              placeholderTextColor={Burgundy.creamMuted}
+              style={styles.input}
+            />
 
             <Button title="Add Expense Item" fullWidth onPress={handleAddExpense} style={{ marginTop: 10 }} />
           </Pressable>
@@ -552,6 +602,7 @@ export default function CostSimulatorScreen() {
       <Modal visible={showApprovalModal} transparent animationType="slide">
         <Pressable style={styles.backdrop} onPress={() => setShowApprovalModal(false)}>
           <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+            <FrostedBackdrop variant="elevated" intensity={38} />
             <Text style={styles.modalTitle}>Approve Price & Generate Batch</Text>
             <Text style={styles.modalSub}>
               Confirming this cost simulation will generate a new production batch record and update the selling price in the manufacturer and customer catalogs.
@@ -576,7 +627,7 @@ export default function CostSimulatorScreen() {
               </View>
               <View style={styles.approvalLine}>
                 <Text style={styles.appLbl}>Approved Selling Price:</Text>
-                <Text style={[styles.appVal, { color: Colors.primaryGreen, fontFamily: Fonts.sansBold }]}>{formatINR(recommendedSellingPricePerJar)} / jar</Text>
+                <Text style={[styles.appVal, { color: Burgundy.goldLight, fontFamily: Fonts.sansBold }]}>{formatINR(recommendedSellingPricePerJar)} / jar</Text>
               </View>
             </View>
 
@@ -585,6 +636,7 @@ export default function CostSimulatorScreen() {
               value={approvalNotes}
               onChangeText={setApprovalNotes}
               placeholder="e.g. Approved by plant manager following cost audit."
+              placeholderTextColor={Burgundy.creamMuted}
               multiline
               style={[styles.input, { height: 72, textAlignVertical: 'top', paddingTop: 10 }]}
             />
@@ -600,48 +652,63 @@ export default function CostSimulatorScreen() {
           </Pressable>
         </Pressable>
       </Modal>
-    </KeyboardAvoidingView>
+      </KeyboardAvoidingView>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 40 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 40,
+  },
   heroCard: {
     marginTop: 14,
-    backgroundColor: Colors.darkGreen,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glassElevated,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderBright,
     borderRadius: Radii.xl,
     padding: 18,
     gap: 10,
+    ...WebGlassStyle.elevated(24),
   },
-  heroKicker: { fontFamily: Fonts.sansBold, fontSize: 9, letterSpacing: 1, color: Colors.goldLight },
+  heroKicker: { fontFamily: Fonts.sansBold, fontSize: 9, letterSpacing: 1, color: Burgundy.goldLight },
   heroGrid: { flexDirection: 'row', gap: 14 },
   heroMetric: { flex: 1, gap: 2 },
-  heroVal: { fontFamily: Fonts.serif, fontSize: 24, color: Colors.white, fontVariant: ['tabular-nums'] },
-  heroLbl: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.mintText, lineHeight: 15 },
-  heroDivider: { height: 1, backgroundColor: 'rgba(255,255,255,0.15)', marginVertical: 2 },
+  heroVal: { fontFamily: Fonts.serif, fontSize: 24, color: Burgundy.cream, fontVariant: ['tabular-nums'] },
+  heroLbl: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft, lineHeight: 15 },
+  heroDivider: { height: 1, backgroundColor: Burgundy.glassBorder, marginVertical: 2 },
   card: {
     marginTop: 14,
-    backgroundColor: Colors.white,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 16,
     gap: 10,
+    ...WebGlassStyle.card(20),
   },
   cardHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   row2: { flexDirection: 'row', gap: 10 },
-  label: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.muted, marginTop: 4, marginBottom: 2 },
+  label: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.creamSoft, marginTop: 4, marginBottom: 2 },
   input: {
     height: 42,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
     paddingHorizontal: 12,
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassInput,
     fontFamily: Fonts.sansMedium,
     fontSize: 13,
-    color: Colors.ink,
+    color: Burgundy.cream,
+    ...WebGlassStyle.input(14),
   },
   unitRow: { flexDirection: 'row', gap: 8 },
   unitBtn: {
@@ -649,26 +716,28 @@ const styles = StyleSheet.create({
     height: 38,
     borderRadius: Radii.md,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glassDark,
   },
-  unitBtnActive: { backgroundColor: Colors.primaryGreen, borderColor: Colors.primaryGreen },
-  unitText: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink },
-  unitTextActive: { color: Colors.white },
+  unitBtnActive: { backgroundColor: Burgundy.chilliRed, borderColor: Burgundy.gold },
+  unitText: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.creamSoft },
+  unitTextActive: { color: Burgundy.cream },
   itemRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassDark,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
     padding: 10,
     gap: 10,
   },
-  itemName: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink },
-  itemSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
-  itemVal: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.darkGreen, fontVariant: ['tabular-nums'] },
+  itemName: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
+  itemSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
+  itemVal: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.goldLight, fontVariant: ['tabular-nums'] },
   deleteBtn: { padding: 4 },
   chipsRow: { gap: 8, paddingVertical: 4 },
   marginChip: {
@@ -676,70 +745,85 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: Radii.pill,
     borderWidth: 1,
-    borderColor: Colors.line,
-    backgroundColor: Colors.white,
+    borderColor: Burgundy.glassBorder,
+    backgroundColor: Burgundy.glassDark,
   },
-  marginChipActive: { backgroundColor: Colors.darkGreen, borderColor: Colors.darkGreen },
-  marginChipText: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink },
-  marginChipTextActive: { color: Colors.white },
+  marginChipActive: { backgroundColor: Burgundy.chilliRed, borderColor: Burgundy.gold },
+  marginChipText: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.creamSoft },
+  marginChipTextActive: { color: Burgundy.cream },
   summaryBox: {
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.glassDark,
     borderWidth: 1,
-    borderColor: Colors.softGreenBorder,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.md,
     padding: 12,
     gap: 8,
     marginTop: 10,
   },
   summaryLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  sumLbl: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Colors.darkGreen },
-  sumVal: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.darkGreen, fontVariant: ['tabular-nums'] },
+  sumLbl: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Burgundy.creamSoft },
+  sumVal: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream, fontVariant: ['tabular-nums'] },
   scenarioGrid: { flexDirection: 'row', gap: 8, marginTop: 4 },
   scenarioCard: {
     flex: 1,
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassDark,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
     padding: 10,
     alignItems: 'center',
     gap: 3,
   },
-  scenarioCardActive: { borderColor: Colors.primaryGreen, backgroundColor: Colors.paleGreen, borderWidth: 1.5 },
-  scenTitle: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.darkGreen },
-  scenPrice: { fontFamily: Fonts.serif, fontSize: 15, color: Colors.ink, fontVariant: ['tabular-nums'] },
-  scenSub: { fontFamily: Fonts.sans, fontSize: 10, color: Colors.muted },
+  scenarioCardActive: { borderColor: Burgundy.gold, backgroundColor: Burgundy.glassElevated, borderWidth: 1.5 },
+  scenTitle: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight },
+  scenPrice: { fontFamily: Fonts.serif, fontSize: 15, color: Burgundy.cream, fontVariant: ['tabular-nums'] },
+  scenSub: { fontFamily: Fonts.sans, fontSize: 10, color: Burgundy.creamMuted },
   actionCard: {
     marginTop: 16,
-    backgroundColor: Colors.white,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glassElevated,
     borderWidth: 1.5,
-    borderColor: Colors.primaryGreen,
+    borderColor: Burgundy.glassBorderBright,
     borderRadius: Radii.xl,
     padding: 16,
     gap: 6,
+    ...WebGlassStyle.elevated(24),
   },
-  actTitle: { fontFamily: Fonts.serif, fontSize: 18, color: Colors.ink },
-  actSub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted },
-  backdrop: { flex: 1, backgroundColor: 'rgba(23,62,41,0.48)', justifyContent: 'flex-end' },
+  actTitle: { fontFamily: Fonts.serif, fontSize: 18, color: Burgundy.cream },
+  actSub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft },
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(18, 4, 3, 0.72)',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+  },
   sheet: {
-    backgroundColor: Colors.white,
+    width: '100%',
+    maxWidth: 460,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: 'rgba(66, 14, 13, 0.78)',
+    borderTopWidth: 1,
+    borderColor: Burgundy.glassBorderBright,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,
     gap: 12,
     maxHeight: '90%',
+    ...WebGlassStyle.elevated(28),
   },
-  modalTitle: { fontFamily: Fonts.serif, fontSize: 20, color: Colors.ink },
-  modalSub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted, lineHeight: 16 },
+  modalTitle: { fontFamily: Fonts.serif, fontSize: 20, color: Burgundy.cream },
+  modalSub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted, lineHeight: 16 },
   approvalInfoBox: {
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassDark,
     borderRadius: Radii.md,
     padding: 12,
     gap: 6,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
   },
   approvalLine: { flexDirection: 'row', justifyContent: 'space-between' },
-  appLbl: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Colors.muted },
-  appVal: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink },
+  appLbl: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Burgundy.creamMuted },
+  appVal: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream },
 });

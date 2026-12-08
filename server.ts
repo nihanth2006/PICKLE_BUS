@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { createProxyMiddleware } from 'http-proxy-middleware';
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
+import { GoogleGenAI, Type } from '@google/genai';
 
 const require = createRequire(import.meta.url);
 const ROOT_DIR = process.cwd();
@@ -62,6 +63,29 @@ function getSupabaseAdminClient(): SupabaseClient | null {
     },
   });
 }
+
+function getGeminiClient(): GoogleGenAI | null {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) return null;
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+const ALLOWED_OCR_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+  'application/pdf',
+]);
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -207,6 +231,266 @@ app.use((_req, res, next) => {
   next();
 });
 
+app.post(
+  '/api/manufacturer/tools/notebook-ocr',
+  express.json({ limit: '15mb' }),
+  async (req: Request, res: Response) => {
+    try {
+      const supabaseAdmin = getSupabaseAdminClient();
+      const authHeader = req.headers.authorization || '';
+      const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+      if (supabaseAdmin && token) {
+        const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(token);
+        if (userErr || !userData.user) {
+          res.status(401).json({ error: 'Invalid or expired authentication session.' });
+          return;
+        }
+        const isAdmin = await isCallerSuperAdmin(supabaseAdmin, userData.user.id);
+        if (!isAdmin) {
+          const { data: prof } = await supabaseAdmin
+            .from('customer_profiles')
+            .select('role')
+            .eq('id', userData.user.id)
+            .maybeSingle();
+          if (prof?.role && prof.role !== 'manufacturer' && prof.role !== 'admin') {
+            res.status(403).json({ error: 'Manufacturer or Admin permissions required.' });
+            return;
+          }
+        }
+      }
+
+      const ai = getGeminiClient();
+      if (!ai) {
+        res.status(503).json({
+          error:
+            'Gemini API key is not configured on the server. Please add GEMINI_API_KEY in Settings > Secrets.',
+        });
+        return;
+      }
+
+      const rawBase64 = typeof req.body?.base64Data === 'string' ? req.body.base64Data.trim() : '';
+      const rawMime = typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim().toLowerCase() : '';
+      const fileName = typeof req.body?.fileName === 'string' ? req.body.fileName.trim() : 'notebook-page';
+
+      if (!rawBase64) {
+        res.status(400).json({ error: 'Uploaded notebook image or PDF payload is empty.' });
+        return;
+      }
+
+      const normalizedMime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+      if (!ALLOWED_OCR_MIME_TYPES.has(normalizedMime)) {
+        res.status(400).json({
+          error: `Unsupported file type (${rawMime || 'unknown'}). Upload PNG, JPG, WEBP, HEIC, or PDF.`,
+        });
+        return;
+      }
+
+      const cleanBase64 = rawBase64.replace(/^data:[^;]+;base64,/, '');
+      if (cleanBase64.length > 14 * 1024 * 1024) {
+        res.status(413).json({ error: 'File exceeds 10 MB upload limit.' });
+        return;
+      }
+
+      const ocrPrompt =
+        'Carefully examine every page and table in this handwritten pickle sales register or notebook image/PDF. ' +
+        'Auto-detect all ledger columns (such as S.No, Date, Month, Pickle Name, Qty, Unit, Price/Rate, Amount, Customer/Account, Remarks, or any additional columns). ' +
+        'Extract every line item row across left and right pages in order. Normalize numeric quantities, unit prices, and amounts accurately (remove currency symbols and commas in numeric fields). ' +
+        'If there are extra columns not covered by the standard fields, include them in extraFields. ' +
+        'Also extract any handwritten summary footer totals (such as Total Qty and Total Sales). Mark unclear rows as Medium or Low confidence.';
+
+      let response: any = null;
+      let lastGeminiErr: any = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          response = await ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: {
+              parts: [
+                {
+                  inlineData: {
+                    mimeType: normalizedMime,
+                    data: cleanBase64,
+                  },
+                },
+                { text: ocrPrompt },
+              ],
+            },
+            config: {
+              systemInstruction:
+                'You are an accurate accounting OCR specialist digitizing handwritten Indian pickle manufacturing & wholesale sales notebooks into structured JSON.',
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  registerTitle: {
+                    type: Type.STRING,
+                    description: 'Detected sheet heading or register title, e.g. Sales Register.',
+                  },
+                  detectedColumns: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING },
+                    description: 'Ordered list of column headers detected in the notebook.',
+                  },
+                  reportedTotalQty: {
+                    type: Type.STRING,
+                    description: 'Handwritten footer total quantity text if visible, else empty string.',
+                  },
+                  reportedTotalSales: {
+                    type: Type.STRING,
+                    description: 'Handwritten footer total sales text if visible, else empty string.',
+                  },
+                  notes: {
+                    type: Type.STRING,
+                    description: 'Brief observations on legibility, two-page spread, or handwritten bottom notes.',
+                  },
+                  entries: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        serialNo: { type: Type.STRING, description: 'Row serial number if present.' },
+                        date: { type: Type.STRING, description: 'Row date as written or YYYY-MM-DD.' },
+                        month: { type: Type.STRING, description: 'Month name or abbreviation if column exists.' },
+                        productName: { type: Type.STRING, description: 'Pickle variety / item name.' },
+                        quantity: { type: Type.NUMBER, description: 'Numeric quantity.' },
+                        unit: { type: Type.STRING, description: 'Unit such as kg, jars, L, or g.' },
+                        unitPrice: { type: Type.NUMBER, description: 'Numeric unit rate / price in INR.' },
+                        totalAmount: { type: Type.NUMBER, description: 'Numeric line total amount in INR.' },
+                        customerName: { type: Type.STRING, description: 'Customer or account name.' },
+                        remarks: { type: Type.STRING, description: 'Optional row remark or note.' },
+                        confidence: {
+                          type: Type.STRING,
+                          description: 'Extraction confidence: High, Medium, or Low.',
+                        },
+                        extraFields: {
+                          type: Type.ARRAY,
+                          items: {
+                            type: Type.OBJECT,
+                            properties: {
+                              label: { type: Type.STRING },
+                              value: { type: Type.STRING },
+                            },
+                            required: ['label', 'value'],
+                          },
+                          description: 'Any additional detected column values for this row.',
+                        },
+                      },
+                      required: ['productName', 'quantity', 'unit', 'unitPrice', 'totalAmount', 'customerName', 'confidence'],
+                    },
+                  },
+                },
+                required: ['detectedColumns', 'entries'],
+              },
+            },
+          });
+          lastGeminiErr = null;
+          break;
+        } catch (geminiErr: any) {
+          lastGeminiErr = geminiErr;
+          const errStatus = Number(geminiErr?.status) || 0;
+          const errText = String(geminiErr?.message || '');
+          const isTransient =
+            errStatus === 503 ||
+            errStatus === 429 ||
+            errText.includes('UNAVAILABLE') ||
+            errText.includes('RESOURCE_EXHAUSTED');
+          if (!isTransient || attempt === 2) {
+            throw geminiErr;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 750 * (attempt + 1)));
+        }
+      }
+      if (lastGeminiErr) throw lastGeminiErr;
+
+      const rawText = (response?.text ?? '{}').trim();
+      let parsed: any;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        res.status(502).json({ error: 'Gemini returned an unreadable OCR payload. Please retry.' });
+        return;
+      }
+
+      const entries = Array.isArray(parsed?.entries)
+        ? parsed.entries.map((row: any, idx: number) => {
+            const qty = Math.max(0, Number(row?.quantity) || 0);
+            const rate = Math.max(0, Number(row?.unitPrice) || 0);
+            const rawTotal = Number(row?.totalAmount);
+            const total = !Number.isNaN(rawTotal) && rawTotal >= 0 ? rawTotal : Math.round(qty * rate * 100) / 100;
+            const conf =
+              row?.confidence === 'Low' || row?.confidence === 'Medium' ? row.confidence : 'High';
+            return {
+              id: `ocr-${Date.now()}-${idx + 1}`,
+              serialNo: String(row?.serialNo ?? idx + 1),
+              date: String(row?.date ?? ''),
+              month: String(row?.month ?? ''),
+              productName: String(row?.productName ?? 'Pickle Item').trim() || 'Pickle Item',
+              quantity: qty,
+              unit: String(row?.unit ?? 'kg').trim() || 'kg',
+              unitPrice: rate,
+              totalAmount: total,
+              customerName: String(row?.customerName ?? 'Walk-in / Account').trim() || 'Walk-in / Account',
+              remarks: String(row?.remarks ?? '').trim(),
+              confidence: conf,
+              extraFields: Array.isArray(row?.extraFields)
+                ? row.extraFields
+                    .filter((ef: any) => ef && typeof ef.label === 'string')
+                    .map((ef: any) => ({
+                      label: String(ef.label).trim(),
+                      value: String(ef.value ?? '').trim(),
+                    }))
+                : [],
+            };
+          })
+        : [];
+
+      res.json({
+        ok: true,
+        fileName,
+        registerTitle: String(parsed?.registerTitle ?? 'Handwritten Sales Register').trim(),
+        detectedColumns: Array.isArray(parsed?.detectedColumns)
+          ? parsed.detectedColumns.map((c: any) => String(c))
+          : ['S.No', 'Date', 'Month', 'Pickle Name', 'Qty', 'Unit', 'Price (₹)', 'Amount (₹)', 'Customer/Account'],
+        reportedTotalQty: String(parsed?.reportedTotalQty ?? '').trim(),
+        reportedTotalSales: String(parsed?.reportedTotalSales ?? '').trim(),
+        notes: String(parsed?.notes ?? '').trim(),
+        entries,
+      });
+    } catch (err: any) {
+      const status = Number(err?.status) || 500;
+      let msg = String(err?.message || 'Gemini Vision OCR extraction failed.');
+      try {
+        const inner = JSON.parse(msg);
+        if (typeof inner?.error?.message === 'string' && inner.error.message.trim()) {
+          msg = inner.error.message.trim();
+        }
+      } catch {
+        // Keep original message when not JSON-wrapped
+      }
+      if (status === 403 || msg.includes('PERMISSION_DENIED') || msg.includes('API_KEY_INVALID')) {
+        res.status(403).json({
+          error:
+            'Gemini API permission denied or invalid key. Please verify GEMINI_API_KEY in Settings > Secrets.',
+        });
+        return;
+      }
+      if (status === 429 || msg.includes('RESOURCE_EXHAUSTED')) {
+        res.status(429).json({
+          error: 'Gemini OCR rate limit reached. Please wait a few seconds and try again.',
+        });
+        return;
+      }
+      if (status === 503 || msg.includes('UNAVAILABLE') || msg.includes('high demand')) {
+        res.status(503).json({
+          error: 'Gemini Vision AI is temporarily busy. Please click Run AI OCR again in a moment.',
+        });
+        return;
+      }
+      res.status(status >= 400 && status < 600 ? status : 500).json({ error: msg });
+    }
+  }
+);
+
 app.use('/api', express.json({ limit: '64kb' }));
 
 app.get('/api/health', (_req: Request, res: Response) => {
@@ -214,6 +498,7 @@ app.get('/api/health', (_req: Request, res: Response) => {
   res.json({
     ok: true,
     inviteServiceConfigured: Boolean(supabaseAdmin),
+    geminiConfigured: Boolean((process.env.GEMINI_API_KEY || '').trim()),
   });
 });
 
@@ -560,6 +845,200 @@ app.post(
   }
 );
 
+async function requireManufacturerOrAdmin(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  const supabaseAdmin = getSupabaseAdminClient();
+  if (!supabaseAdmin) {
+    res.status(503).json({
+      error: 'Server database integration requires SUPABASE_SERVICE_ROLE_KEY.',
+    });
+    return;
+  }
+
+  const authHeader = req.headers.authorization || '';
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  const token = match?.[1]?.trim();
+  if (!token) {
+    res.status(401).json({ error: 'Authenticated session token required.' });
+    return;
+  }
+
+  const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(token);
+  if (userErr || !userData.user) {
+    res.status(401).json({ error: 'Invalid or expired authentication session.' });
+    return;
+  }
+
+  const userId = userData.user.id;
+  const isAdmin = await isCallerSuperAdmin(supabaseAdmin, userId);
+  if (!isAdmin) {
+    const [profileRes, mfgRes] = await Promise.all([
+      supabaseAdmin.from('customer_profiles').select('role').eq('id', userId).maybeSingle(),
+      supabaseAdmin.from('manufacturer_profiles').select('status').eq('id', userId).maybeSingle(),
+    ]);
+    const role = profileRes.data?.role;
+    const mfgStatus = mfgRes.data?.status;
+    if (role !== 'manufacturer' && mfgStatus !== 'Approved') {
+      res.status(403).json({ error: 'Approved Manufacturer account required.' });
+      return;
+    }
+    if (mfgRes.data && mfgStatus !== 'Approved') {
+      res.status(403).json({ error: `Manufacturer account status (${mfgStatus}) cannot release stock.` });
+      return;
+    }
+  }
+
+  req.callerUser = userData.user;
+  req.supabaseAdmin = supabaseAdmin;
+  next();
+}
+
+app.post(
+  '/api/manufacturer/batches/release',
+  requireManufacturerOrAdmin,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const {
+        batchId,
+        decision,
+        approverName,
+        approverRole,
+        reason,
+        manufacturingDate,
+        expiryDate,
+        lots,
+      } = req.body ?? {};
+
+      if (!batchId || typeof batchId !== 'string') {
+        res.status(400).json({ error: 'Valid batchId is required.' });
+        return;
+      }
+      if (approverRole !== 'QA Inspector' && approverRole !== 'Supervisor') {
+        res.status(403).json({
+          error: 'Forbidden: ordinary operators cannot approve or release production batches.',
+        });
+        return;
+      }
+      if (!reason || typeof reason !== 'string' || reason.trim().length < 5) {
+        res.status(400).json({ error: 'A formal release reason (min 5 chars) is required.' });
+        return;
+      }
+
+      const supabaseAdmin = req.supabaseAdmin!;
+      if (decision === 'Approve & Release') {
+        if (!manufacturingDate || !expiryDate || !Array.isArray(lots) || lots.length === 0) {
+          res.status(400).json({
+            error: 'Manufacturing date, Expiry date, and accepted packaging lots are required.',
+          });
+          return;
+        }
+        const { data, error } = await supabaseAdmin.rpc('release_production_batch', {
+          p_batch_id: batchId,
+          p_approver_name: String(approverName || req.callerUser?.email || 'QA Inspector'),
+          p_approver_role: approverRole,
+          p_reason: reason.trim(),
+          p_manufacturing_date: manufacturingDate,
+          p_expiry_date: expiryDate,
+          p_lots: lots,
+        });
+        if (error) {
+          res.status(400).json({ error: error.message });
+          return;
+        }
+        res.json({ ok: true, result: data });
+        return;
+      }
+
+      const nextStatus = decision === 'Reject Batch' ? 'REJECTED' : 'BLOCKED';
+      const { error: updErr } = await supabaseAdmin
+        .from('production_batches')
+        .update({ status: nextStatus, updated_at: new Date().toISOString() })
+        .eq('id', batchId);
+      if (updErr) {
+        res.status(400).json({ error: updErr.message });
+        return;
+      }
+      res.json({ ok: true, status: nextStatus });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Batch release failed.' });
+    }
+  }
+);
+
+app.post(
+  '/api/manufacturer/batches/publish-shop',
+  requireManufacturerOrAdmin,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { batchId, actorName, actorRole } = req.body ?? {};
+      if (!batchId || typeof batchId !== 'string') {
+        res.status(400).json({ error: 'Valid batchId is required.' });
+        return;
+      }
+      if (actorRole !== 'QA Inspector' && actorRole !== 'Supervisor') {
+        res.status(403).json({
+          error: 'Forbidden: QA Inspector or Supervisor approval required to publish to Customer Shop.',
+        });
+        return;
+      }
+      const { data, error } = await req.supabaseAdmin!.rpc('publish_batch_to_shop', {
+        p_batch_id: batchId,
+        p_actor_name: String(actorName || req.callerUser?.email || 'QA Inspector'),
+        p_actor_role: actorRole,
+      });
+      if (error) {
+        res.status(400).json({ error: error.message });
+        return;
+      }
+      res.json({ ok: true, result: data });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Shop publication failed.' });
+    }
+  }
+);
+
+app.post('/api/shop/fefo-checkout', async (req: Request, res: Response) => {
+  try {
+    const supabaseAdmin = getSupabaseAdminClient();
+    if (!supabaseAdmin) {
+      res.status(503).json({ error: 'Shop checkout database service not configured.' });
+      return;
+    }
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+    if (!token) {
+      res.status(401).json({ error: 'Authenticated customer session required.' });
+      return;
+    }
+    const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(token);
+    if (userErr || !userData.user) {
+      res.status(401).json({ error: 'Invalid or expired customer session.' });
+      return;
+    }
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    const results: any[] = [];
+    for (const item of items) {
+      if (!item?.productId || !item?.sizeLabel || typeof item?.quantity !== 'number') continue;
+      const { data, error } = await supabaseAdmin.rpc('consume_shop_inventory_fefo', {
+        p_product_id: String(item.productId),
+        p_jar_size: String(item.sizeLabel),
+        p_quantity: Math.floor(item.quantity),
+      });
+      if (error) {
+        res.status(409).json({ error: error.message });
+        return;
+      }
+      results.push(data);
+    }
+    res.json({ ok: true, results });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'FEFO checkout validation failed.' });
+  }
+});
+
 let expoChild: ChildProcess | null = null;
 let expoReady = false;
 
@@ -601,6 +1080,17 @@ function startExpoDevServer(): void {
   });
 }
 
+app.use('/api', (req: Request, res: Response) => {
+  res.status(404).json({
+    error: `API route ${req.method} ${req.originalUrl} not found.`,
+  });
+});
+
+const publicDir = path.join(ROOT_DIR, 'public');
+if (fs.existsSync(publicDir)) {
+  app.use(express.static(publicDir));
+}
+
 if (IS_PRODUCTION) {
   const distDir = path.join(ROOT_DIR, 'dist');
   app.use(express.static(distDir));
@@ -609,6 +1099,17 @@ if (IS_PRODUCTION) {
   });
 } else {
   startExpoDevServer();
+
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (
+      req.path.startsWith('/assets/aistudio/') ||
+      req.path.startsWith('/assets/picklepro/')
+    ) {
+      res.status(404).end();
+      return;
+    }
+    next();
+  });
 
   const expoProxy = createProxyMiddleware({
     target: `http://127.0.0.1:${EXPO_PORT}`,
@@ -645,8 +1146,8 @@ if (IS_PRODUCTION) {
   app.use(expoProxy);
 }
 
-const server = app.listen(PORT, () => {
-  console.log(`PicklePro server listening on http://127.0.0.1:${PORT}`);
+const server = app.listen(PORT, '0.0.0.0', () => {
+  console.log(`PicklePro server listening on http://0.0.0.0:${PORT}`);
 });
 
 function shutdown(): void {

@@ -10,7 +10,9 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
@@ -398,12 +400,13 @@ export default function QuotationComparisonScreen() {
       .join('') || 'SL';
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas>
       <TopBar title="FPO Ranking & Sourcing" showBack avatarText={avatarText} />
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         {/* Header Hero */}
         <View style={styles.heroCard}>
+          <FrostedBackdrop variant="elevated" intensity={28} />
           <View style={styles.heroTop}>
             <View style={{ flex: 1 }}>
               <Text style={styles.heroKicker}>RULE-BASED PROCUREMENT ENGINE</Text>
@@ -416,7 +419,7 @@ export default function QuotationComparisonScreen() {
               <Ionicons
                 name={formCollapsed ? 'create-outline' : 'chevron-up'}
                 size={16}
-                color={Colors.goldLight}
+                color={Burgundy.goldLight}
               />
               <Text style={styles.toggleFormText}>
                 {formCollapsed ? 'Edit / Add Request' : 'Collapse Form'}
@@ -436,7 +439,7 @@ export default function QuotationComparisonScreen() {
                 PROCUREMENT REQUESTS ({procurementRequests.length})
               </Text>
               <Pressable onPress={handleStartNewRequest} style={styles.addReqChip}>
-                <Ionicons name="add" size={14} color={Colors.primaryGreen} />
+                <Ionicons name="add" size={14} color={Burgundy.goldLight} />
                 <Text style={styles.addReqText}>Add another material</Text>
               </Pressable>
             </View>
@@ -456,6 +459,10 @@ export default function QuotationComparisonScreen() {
                     }}
                     style={[styles.reqTab, isSelected && styles.reqTabActive]}
                   >
+                    <FrostedBackdrop
+                      variant={isSelected ? 'elevated' : 'default'}
+                      intensity={isSelected ? 26 : 20}
+                    />
                     <View style={styles.reqTabTop}>
                       <Text
                         style={[styles.reqTabTitle, isSelected && styles.reqTabTitleActive]}
@@ -483,7 +490,7 @@ export default function QuotationComparisonScreen() {
                         hitSlop={6}
                         style={styles.miniIconAction}
                       >
-                        <Ionicons name="pencil-outline" size={13} color={Colors.primaryGreen} />
+                        <Ionicons name="pencil-outline" size={13} color={Burgundy.goldLight} />
                         <Text style={styles.miniActionTxt}>Edit</Text>
                       </Pressable>
                       <Pressable
@@ -491,7 +498,7 @@ export default function QuotationComparisonScreen() {
                         hitSlop={6}
                         style={styles.miniIconAction}
                       >
-                        <Ionicons name="trash-outline" size={13} color={Colors.chiliRedDark} />
+                        <Ionicons name="trash-outline" size={13} color={Burgundy.redText} />
                       </Pressable>
                     </View>
                   </Pressable>
@@ -504,6 +511,7 @@ export default function QuotationComparisonScreen() {
         {/* Step 1: Manufacturer Requirement Form */}
         {!formCollapsed && (
           <View style={styles.formCard}>
+            <FrostedBackdrop intensity={22} />
             <View style={styles.formHeaderRow}>
               <Text style={styles.formHeading}>
                 {editingRequestId ? 'Update Procurement Requirement' : 'Enter Raw Material Requirement'}
@@ -541,6 +549,7 @@ export default function QuotationComparisonScreen() {
               value={rawMaterial}
               onChangeText={setRawMaterial}
               placeholder="Or type custom raw material name"
+              placeholderTextColor={Burgundy.creamMuted}
               style={styles.input}
             />
 
@@ -552,6 +561,7 @@ export default function QuotationComparisonScreen() {
                   onChangeText={(t) => setQuantityStr(t.replace(/[^0-9]/g, ''))}
                   keyboardType="numeric"
                   placeholder="e.g. 1200"
+                  placeholderTextColor={Burgundy.creamMuted}
                   style={styles.input}
                 />
               </View>
@@ -606,6 +616,7 @@ export default function QuotationComparisonScreen() {
                 value={qualityGrade}
                 onChangeText={setQualityGrade}
                 placeholder="e.g. Totapuri · Grade A"
+                placeholderTextColor={Burgundy.creamMuted}
                 style={styles.input}
               />
             </View>
@@ -618,6 +629,7 @@ export default function QuotationComparisonScreen() {
                   onChangeText={(t) => setMaxPriceStr(t.replace(/[^0-9]/g, ''))}
                   keyboardType="numeric"
                   placeholder="e.g. 46"
+                  placeholderTextColor={Burgundy.creamMuted}
                   style={styles.input}
                 />
               </View>
@@ -627,6 +639,7 @@ export default function QuotationComparisonScreen() {
                   value={deliveryDate}
                   onChangeText={setDeliveryDate}
                   placeholder="YYYY-MM-DD"
+                  placeholderTextColor={Burgundy.creamMuted}
                   style={styles.input}
                 />
               </View>
@@ -638,6 +651,7 @@ export default function QuotationComparisonScreen() {
                 value={deliveryAddress}
                 onChangeText={setDeliveryAddress}
                 placeholder="Plant address, city, state, pin code"
+                placeholderTextColor={Burgundy.creamMuted}
                 style={styles.input}
               />
             </View>
@@ -648,13 +662,14 @@ export default function QuotationComparisonScreen() {
                 value={notes}
                 onChangeText={setNotes}
                 placeholder="Packaging, moisture tolerance, or split preference"
+                placeholderTextColor={Burgundy.creamMuted}
                 style={styles.input}
               />
             </View>
 
             {formError ? (
               <View style={styles.errBox}>
-                <Ionicons name="alert-circle" size={16} color={Colors.chiliRedDark} />
+                <Ionicons name="alert-circle" size={16} color={Burgundy.redText} />
                 <Text style={styles.errText}>{formError}</Text>
               </View>
             ) : null}
@@ -670,7 +685,7 @@ export default function QuotationComparisonScreen() {
               loading={evaluating}
               disabled={evaluating}
               fullWidth
-              leftIcon={<Ionicons name="analytics-outline" size={17} color={Colors.white} />}
+              leftIcon={<Ionicons name="analytics-outline" size={17} color={Burgundy.creamBtnText} />}
               onPress={handleEvaluateSubmit}
             />
           </View>
@@ -679,7 +694,8 @@ export default function QuotationComparisonScreen() {
         {/* Database Status / Migration Notice */}
         {(fpoMigrationPending || marketplaceMigrationPending) && (
           <View style={styles.warnBanner}>
-            <Ionicons name="server-outline" size={18} color={Colors.turmericText} />
+            <FrostedBackdrop intensity={20} />
+            <Ionicons name="server-outline" size={18} color={Burgundy.goldLight} />
             <Text style={styles.warnBannerText}>
               Run <Text style={{ fontFamily: Fonts.sansBold }}>supabase/two_way_marketplace_migration.sql</Text> in Supabase SQL Editor to enable live two-way request dispatching, FPO quote responses, and verified atomic PO locking.
             </Text>
@@ -688,7 +704,8 @@ export default function QuotationComparisonScreen() {
 
         {fpoDataError ? (
           <View style={styles.errBanner}>
-            <Ionicons name="warning-outline" size={18} color={Colors.chiliRedDark} />
+            <FrostedBackdrop intensity={20} />
+            <Ionicons name="warning-outline" size={18} color={Burgundy.redText} />
             <Text style={styles.errText}>{fpoDataError}</Text>
             <Button title="Retry" compact variant="secondary" onPress={() => loadRegisteredFpos()} />
           </View>
@@ -697,7 +714,8 @@ export default function QuotationComparisonScreen() {
         {/* Loading indicator */}
         {fpoLoading && activeRankings.length === 0 && (
           <View style={styles.loadingCard}>
-            <ActivityIndicator size="small" color={Colors.primaryGreen} />
+            <FrostedBackdrop intensity={20} />
+            <ActivityIndicator size="small" color={Burgundy.gold} />
             <Text style={styles.loadingText}>Loading registered FPOs from Supabase...</Text>
           </View>
         )}
@@ -706,6 +724,7 @@ export default function QuotationComparisonScreen() {
         {activeRequest && (
           <View style={styles.resultsSection}>
             <View style={styles.reqSummaryCard}>
+              <FrostedBackdrop variant="elevated" intensity={24} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.sectionKicker}>ACTIVE REQUIREMENT EVALUATION</Text>
                 <Text style={styles.reqSummaryTitle}>
@@ -729,8 +748,9 @@ export default function QuotationComparisonScreen() {
             {/* Split Procurement Banner when no single FPO covers full stock OR multiple stock holders exist */}
             {needsSplitAlert && splitPreview && splitPreview.allocations.length > 0 && (
               <View style={styles.splitBanner}>
+                <FrostedBackdrop variant="elevated" intensity={24} />
                 <View style={styles.splitBannerHead}>
-                  <Ionicons name="git-branch-outline" size={18} color={Colors.turmericText} />
+                  <Ionicons name="git-branch-outline" size={18} color={Burgundy.goldLight} />
                   <Text style={styles.splitBannerTitle}>
                     Split Procurement Recommended
                   </Text>
@@ -755,6 +775,7 @@ export default function QuotationComparisonScreen() {
 
             {!needsSplitAlert && canOfferSplit && (
               <View style={styles.splitSecondaryRow}>
+                <FrostedBackdrop intensity={20} />
                 <Text style={styles.splitSecondaryText}>
                   Want to diversify supply risk across multiple FPOs?
                 </Text>
@@ -762,7 +783,7 @@ export default function QuotationComparisonScreen() {
                   title="Split Order"
                   variant="secondary"
                   compact
-                  leftIcon={<Ionicons name="git-branch-outline" size={14} color={Colors.primaryGreen} />}
+                  leftIcon={<Ionicons name="git-branch-outline" size={14} color={Burgundy.cream} />}
                   onPress={() => {
                     setModalError(null);
                     setSplitOpen(true);
@@ -792,6 +813,7 @@ export default function QuotationComparisonScreen() {
                     onPress={() => setEligibilityFilter(key)}
                     style={[styles.filterTab, active && styles.filterTabActive]}
                   >
+                    <FrostedBackdrop variant={active ? 'capsule' : 'pill'} intensity={active ? 24 : 16} />
                     <Text style={[styles.filterTabText, active && styles.filterTabTextActive]}>
                       {label}
                     </Text>
@@ -803,6 +825,7 @@ export default function QuotationComparisonScreen() {
             {/* Compare Drawer Bar */}
             {compareIds.length >= 2 && (
               <View style={styles.compareBar}>
+                <FrostedBackdrop variant="elevated" intensity={26} />
                 <Text style={styles.compareBarText}>
                   {compareIds.length} FPOs selected for comparison
                 </Text>
@@ -823,7 +846,8 @@ export default function QuotationComparisonScreen() {
             {/* Empty FPO State */}
             {!fpoLoading && activeRankings.length === 0 && (
               <View style={styles.emptyCard}>
-                <Ionicons name="leaf-outline" size={30} color={Colors.muted} />
+                <FrostedBackdrop intensity={22} />
+                <Ionicons name="leaf-outline" size={30} color={Burgundy.creamMuted} />
                 <Text style={styles.emptyTitle}>No Registered FPOs Returned</Text>
                 <Text style={styles.emptySub}>
                   No registered Farmer Producer Organization profiles were found in Supabase. Ensure FPOs have registered and published inventory, and that the FPO ranking migration has been applied.
@@ -855,6 +879,10 @@ export default function QuotationComparisonScreen() {
                     isIneligible && styles.ineligibleCard,
                   ]}
                 >
+                  <FrostedBackdrop
+                    variant={isEligible && item.rankPosition === 1 ? 'elevated' : isIneligible ? 'dark' : 'default'}
+                    intensity={isEligible && item.rankPosition === 1 ? 26 : 22}
+                  />
                   {/* Top Row */}
                   <View style={styles.cardTopRow}>
                     <View
@@ -932,10 +960,10 @@ export default function QuotationComparisonScreen() {
                   <View style={styles.breakdownBox}>
                     {(
                       [
-                        ['Quality (30%)', item.breakdown.qualityScore, Colors.primaryGreen],
-                        ['Delivery (25%)', item.breakdown.deliveryScore, Colors.blue],
-                        ['Price (25%)', item.breakdown.priceScore, Colors.turmericYellow],
-                        ['Stock Avail. (20%)', item.breakdown.availabilityScore, Colors.darkGreen],
+                        ['Quality (30%)', item.breakdown.qualityScore, Burgundy.mintText],
+                        ['Delivery (25%)', item.breakdown.deliveryScore, Burgundy.blueText],
+                        ['Price (25%)', item.breakdown.priceScore, Burgundy.gold],
+                        ['Stock Avail. (20%)', item.breakdown.availabilityScore, Burgundy.cream],
                       ] as const
                     ).map(([lbl, scoreVal, barColor]) => (
                       <View key={lbl} style={styles.barRow}>
@@ -977,7 +1005,7 @@ export default function QuotationComparisonScreen() {
                       <Ionicons
                         name={isExpanded ? 'chevron-up' : 'chevron-down'}
                         size={14}
-                        color={Colors.primaryGreen}
+                        color={Burgundy.goldLight}
                       />
                     </Pressable>
 
@@ -1006,10 +1034,10 @@ export default function QuotationComparisonScreen() {
                               size={15}
                               color={
                                 chk.status === 'PASS'
-                                  ? Colors.primaryGreen
+                                  ? Burgundy.mintText
                                   : chk.status === 'PARTIAL'
-                                  ? Colors.turmericText
-                                  : Colors.chiliRed
+                                  ? Burgundy.goldLight
+                                  : Burgundy.redText
                               }
                             />
                             <Text style={styles.chkLabel}>{chk.label}:</Text>
@@ -1068,7 +1096,7 @@ export default function QuotationComparisonScreen() {
                       onPress={() => setProfileTarget(item)}
                       style={styles.textLinkBtn}
                     >
-                      <Ionicons name="business-outline" size={14} color={Colors.primaryGreen} />
+                      <Ionicons name="business-outline" size={14} color={Burgundy.goldLight} />
                       <Text style={styles.textLinkLbl}>View FPO Profile</Text>
                     </Pressable>
 
@@ -1079,7 +1107,7 @@ export default function QuotationComparisonScreen() {
                       <Ionicons
                         name={isCompared ? 'checkbox' : 'square-outline'}
                         size={15}
-                        color={isCompared ? Colors.white : Colors.primaryGreen}
+                        color={isCompared ? Burgundy.cream : Burgundy.goldLight}
                       />
                       <Text
                         style={[
@@ -1098,7 +1126,7 @@ export default function QuotationComparisonScreen() {
                       }}
                       style={styles.textLinkBtn}
                     >
-                      <Ionicons name="chatbubble-outline" size={14} color={Colors.primaryGreen} />
+                      <Ionicons name="chatbubble-outline" size={14} color={Burgundy.goldLight} />
                       <Text style={styles.textLinkLbl}>Chat</Text>
                     </Pressable>
                   </View>
@@ -1109,6 +1137,7 @@ export default function QuotationComparisonScreen() {
               .filter((q) => q.requestId === activeRequest.id)
               .map((q) => (
                 <View key={q.id} style={styles.rankCard}>
+                  <FrostedBackdrop intensity={22} />
                   <View style={styles.nameBadgeRow}>
                     <Text style={styles.fpoName}>{q.fpoName} · Quote Response</Text>
                     <StatusBadge
@@ -1190,325 +1219,390 @@ export default function QuotationComparisonScreen() {
         onClose={() => setSplitOpen(false)}
         onConfirmSplit={handleConfirmSplit}
       />
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 40 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 40,
+  },
   heroCard: {
     marginTop: 14,
-    backgroundColor: Colors.darkGreen,
+    backgroundColor: Burgundy.glassElevated,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.xl,
     padding: 16,
     gap: 6,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.elevated(24),
   },
   heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 },
-  heroKicker: { fontFamily: Fonts.sansBold, fontSize: 9, letterSpacing: 1, color: Colors.goldLight },
-  heroTitle: { fontFamily: Fonts.serif, fontSize: 23, color: Colors.white, marginTop: 2 },
-  heroSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.mintText, lineHeight: 16 },
+  heroKicker: { fontFamily: Fonts.sansBold, fontSize: 9, letterSpacing: 1, color: Burgundy.goldLight },
+  heroTitle: { fontFamily: Fonts.serif, fontSize: 23, color: Burgundy.cream, marginTop: 2 },
+  heroSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft, lineHeight: 16 },
   toggleFormBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: Burgundy.glassDark,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: Radii.md,
   },
-  toggleFormText: { fontFamily: Fonts.sansSemiBold, fontSize: 11, color: Colors.goldLight },
+  toggleFormText: { fontFamily: Fonts.sansSemiBold, fontSize: 11, color: Burgundy.goldLight },
   requestsBarWrap: { marginTop: 14, gap: 8 },
   requestsBarHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  sectionKicker: { fontFamily: Fonts.sansBold, fontSize: 10, letterSpacing: 0.8, color: Colors.muted },
+  sectionKicker: { fontFamily: Fonts.sansBold, fontSize: 10, letterSpacing: 0.8, color: Burgundy.goldLight },
   addReqChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.goldSoft,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: Radii.md,
   },
-  addReqText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.primaryGreen },
+  addReqText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight },
   requestsScroll: { gap: 10, paddingVertical: 2 },
   reqTab: {
     width: 205,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 11,
     gap: 5,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(16),
   },
-  reqTabActive: { borderColor: Colors.primaryGreen, borderWidth: 1.5, backgroundColor: Colors.paleGreen },
+  reqTabActive: { borderColor: Burgundy.gold, borderWidth: 1.5, backgroundColor: Burgundy.glassElevated },
   reqTabTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 },
-  reqTabTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink, flex: 1 },
-  reqTabTitleActive: { color: Colors.darkGreen },
-  reqTabSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  reqTabTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream, flex: 1 },
+  reqTabTitleActive: { color: Burgundy.goldLight },
+  reqTabSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
   reqTabActions: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 2 },
   miniIconAction: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  miniActionTxt: { fontFamily: Fonts.sansSemiBold, fontSize: 11, color: Colors.primaryGreen },
+  miniActionTxt: { fontFamily: Fonts.sansSemiBold, fontSize: 11, color: Burgundy.goldLight },
   formCard: {
     marginTop: 14,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.xl,
     padding: 16,
     gap: 11,
+    position: 'relative',
+    overflow: 'hidden',
     ...Shadows.card,
+    ...WebGlassStyle.card(20),
   },
   formHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  formHeading: { fontFamily: Fonts.serif, fontSize: 20, color: Colors.ink },
-  cancelEdit: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.chiliRedDark },
+  formHeading: { fontFamily: Fonts.serif, fontSize: 20, color: Burgundy.cream },
+  cancelEdit: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.redText },
   fieldWrap: { gap: 5 },
-  fieldLabel: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.ink },
+  fieldLabel: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.cream },
   presetRow: { flexDirection: 'row', gap: 7, paddingVertical: 2 },
   presetChip: {
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: Radii.md,
     borderWidth: 1,
-    borderColor: Colors.line,
-    backgroundColor: Colors.creamWarm,
+    borderColor: Burgundy.glassBorder,
+    backgroundColor: Burgundy.glassInput,
   },
-  presetChipActive: { backgroundColor: Colors.primaryGreen, borderColor: Colors.primaryGreen },
-  presetChipText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Colors.ink },
-  presetChipTextActive: { fontFamily: Fonts.sansBold, color: Colors.white },
+  presetChipActive: { backgroundColor: Burgundy.chilliRed, borderColor: Burgundy.gold },
+  presetChipText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Burgundy.creamSoft },
+  presetChipTextActive: { fontFamily: Fonts.sansBold, color: Burgundy.cream },
   gradeChip: {
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: Radii.sm,
     borderWidth: 1,
-    borderColor: Colors.softGreenBorder,
-    backgroundColor: Colors.white,
+    borderColor: Burgundy.glassBorder,
+    backgroundColor: Burgundy.glassInput,
   },
-  gradeChipActive: { backgroundColor: Colors.paleGreen, borderColor: Colors.primaryGreen },
-  gradeChipText: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
-  gradeChipTextActive: { fontFamily: Fonts.sansBold, color: Colors.darkGreen },
+  gradeChipActive: { backgroundColor: Burgundy.chilliRed, borderColor: Burgundy.gold },
+  gradeChipText: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
+  gradeChipTextActive: { fontFamily: Fonts.sansBold, color: Burgundy.cream },
   input: {
     height: 42,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
     paddingHorizontal: 12,
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Colors.ink,
-    backgroundColor: Colors.cream,
+    color: Burgundy.cream,
+    backgroundColor: Burgundy.glassInput,
+    ...WebGlassStyle.input(14),
   },
   row2: { flexDirection: 'row', gap: 10 },
   unitSwitch: {
     flexDirection: 'row',
     height: 42,
-    backgroundColor: Colors.creamDark,
+    backgroundColor: Burgundy.glassDark,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
     padding: 3,
   },
   unitBtn: { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 9 },
-  unitBtnActive: { backgroundColor: Colors.white },
-  unitBtnText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Colors.muted },
-  unitBtnTextActive: { fontFamily: Fonts.sansBold, color: Colors.darkGreen },
+  unitBtnActive: { backgroundColor: Burgundy.chilliRed },
+  unitBtnText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Burgundy.creamMuted },
+  unitBtnTextActive: { fontFamily: Fonts.sansBold, color: Burgundy.cream },
   errBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: Colors.chiliRedSoft,
+    backgroundColor: Burgundy.redBg,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 180, 172, 0.35)',
     borderRadius: Radii.md,
     padding: 10,
   },
-  errText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Colors.chiliRedDark, flex: 1 },
+  errText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Burgundy.redText, flex: 1 },
   warnBanner: {
     marginTop: 12,
     flexDirection: 'row',
     gap: 8,
     alignItems: 'center',
-    backgroundColor: Colors.turmericBanner,
+    backgroundColor: Burgundy.goldSoft,
     borderWidth: 1,
-    borderColor: Colors.turmericYellow,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.md,
     padding: 12,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(16),
   },
-  warnBannerText: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.turmericText, flex: 1, lineHeight: 17 },
+  warnBannerText: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.goldLight, flex: 1, lineHeight: 17 },
   errBanner: {
     marginTop: 12,
     flexDirection: 'row',
     gap: 8,
     alignItems: 'center',
-    backgroundColor: Colors.chiliRedSoft,
+    backgroundColor: Burgundy.redBg,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 180, 172, 0.35)',
     borderRadius: Radii.md,
     padding: 12,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(16),
   },
   loadingCard: {
     marginTop: 16,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderRadius: Radii.lg,
     padding: 20,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(18),
   },
-  loadingText: { fontFamily: Fonts.sansMedium, fontSize: 13, color: Colors.muted },
+  loadingText: { fontFamily: Fonts.sansMedium, fontSize: 13, color: Burgundy.creamMuted },
   resultsSection: { marginTop: 16, gap: 12 },
   reqSummaryCard: {
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.softGreenBorder,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.lg,
     padding: 14,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.elevated(20),
   },
-  reqSummaryTitle: { fontFamily: Fonts.serif, fontSize: 19, color: Colors.ink, marginTop: 2 },
-  reqSummaryMeta: { fontFamily: Fonts.sansSemiBold, fontSize: 11, color: Colors.primaryGreen, marginTop: 2 },
-  reqSummaryAddr: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted, marginTop: 2 },
+  reqSummaryTitle: { fontFamily: Fonts.serif, fontSize: 19, color: Burgundy.cream, marginTop: 2 },
+  reqSummaryMeta: { fontFamily: Fonts.sansSemiBold, fontSize: 11, color: Burgundy.goldLight, marginTop: 2 },
+  reqSummaryAddr: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted, marginTop: 2 },
   splitBanner: {
-    backgroundColor: Colors.turmericBanner,
+    backgroundColor: Burgundy.goldSoft,
     borderWidth: 1,
-    borderColor: Colors.turmericYellow,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.lg,
     padding: 14,
     gap: 6,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(18),
   },
   splitBannerHead: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  splitBannerTitle: { fontFamily: Fonts.sansBold, fontSize: 14, color: Colors.turmericText },
-  splitBannerBody: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.ink, lineHeight: 17 },
+  splitBannerTitle: { fontFamily: Fonts.sansBold, fontSize: 14, color: Burgundy.goldLight },
+  splitBannerBody: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft, lineHeight: 17 },
   splitSecondaryRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
     paddingHorizontal: 12,
     paddingVertical: 8,
     gap: 10,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(16),
   },
-  splitSecondaryText: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted, flex: 1 },
+  splitSecondaryText: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted, flex: 1 },
   filterTabsRow: { flexDirection: 'row', gap: 8, paddingVertical: 2 },
   filterTab: {
     paddingHorizontal: 13,
     paddingVertical: 7,
     borderRadius: Radii.md,
     borderWidth: 1,
-    borderColor: Colors.line,
-    backgroundColor: Colors.white,
+    borderColor: Burgundy.glassBorder,
+    backgroundColor: Burgundy.glass,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.input(14),
   },
-  filterTabActive: { backgroundColor: Colors.darkGreen, borderColor: Colors.darkGreen },
-  filterTabText: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.muted },
-  filterTabTextActive: { color: Colors.white },
+  filterTabActive: { backgroundColor: Burgundy.chilliRed, borderColor: Burgundy.gold },
+  filterTabText: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.creamMuted },
+  filterTabTextActive: { color: Burgundy.cream },
   compareBar: {
-    backgroundColor: Colors.darkGreen,
+    backgroundColor: Burgundy.glassElevated,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.lg,
     paddingHorizontal: 14,
     paddingVertical: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.elevated(22),
   },
-  compareBarText: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.white },
+  compareBarText: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.cream },
   compareBarBtns: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  clearText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Colors.mintText },
+  clearText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Burgundy.goldLight },
   emptyCard: {
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 24,
     alignItems: 'center',
     gap: 8,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(18),
   },
-  emptyTitle: { fontFamily: Fonts.serif, fontSize: 19, color: Colors.ink },
-  emptySub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted, textAlign: 'center', lineHeight: 18 },
+  emptyTitle: { fontFamily: Fonts.serif, fontSize: 19, color: Burgundy.cream },
+  emptySub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted, textAlign: 'center', lineHeight: 18 },
   rankCard: {
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.xl,
     padding: 15,
     gap: 12,
+    position: 'relative',
+    overflow: 'hidden',
     ...Shadows.card,
+    ...WebGlassStyle.card(20),
   },
-  topEligibleCard: { borderColor: Colors.primaryGreen, borderWidth: 1.5 },
-  ineligibleCard: { opacity: 0.9, backgroundColor: Colors.creamWarm },
+  topEligibleCard: { borderColor: Burgundy.gold, borderWidth: 1.5 },
+  ineligibleCard: { opacity: 0.88, backgroundColor: Burgundy.glassDark },
   cardTopRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   rankBadge: {
     width: 32,
     height: 32,
     borderRadius: 10,
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.goldSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  rankBadgeMuted: { backgroundColor: Colors.greySoft },
-  rankText: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.primaryGreen },
-  rankTextMuted: { color: Colors.grey },
+  rankBadgeMuted: { backgroundColor: Burgundy.creamSubtle },
+  rankText: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.goldLight },
+  rankTextMuted: { color: Burgundy.creamMuted },
   nameBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  fpoName: { fontFamily: Fonts.sansBold, fontSize: 15, color: Colors.ink, flexShrink: 1 },
-  fpoLoc: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  fpoName: { fontFamily: Fonts.sansBold, fontSize: 15, color: Burgundy.cream, flexShrink: 1 },
+  fpoLoc: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
   scorePill: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    backgroundColor: Colors.darkGreen,
+    backgroundColor: Burgundy.chilliRed,
+    borderWidth: 1,
+    borderColor: Burgundy.gold,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: Radii.md,
   },
-  scorePillMuted: { backgroundColor: Colors.grey },
-  scoreNum: { fontFamily: Fonts.serif, fontSize: 18, color: Colors.goldLight },
-  scoreLbl: { fontFamily: Fonts.sans, fontSize: 10, color: Colors.mintText },
+  scorePillMuted: { backgroundColor: Burgundy.glassDark, borderColor: Burgundy.glassBorder },
+  scoreNum: { fontFamily: Fonts.serif, fontSize: 18, color: Burgundy.goldLight },
+  scoreLbl: { fontFamily: Fonts.sans, fontSize: 10, color: Burgundy.creamSoft },
   metricsStrip: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassDark,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
     padding: 10,
     gap: 8,
   },
   metricTile: { minWidth: '21%', gap: 2 },
-  tileLabel: { fontFamily: Fonts.sansBold, fontSize: 9, color: Colors.muted, letterSpacing: 0.5 },
-  tileVal: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink },
+  tileLabel: { fontFamily: Fonts.sansBold, fontSize: 9, color: Burgundy.creamMuted, letterSpacing: 0.5 },
+  tileVal: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream },
   breakdownBox: { gap: 6 },
   barRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  barLabel: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted, width: 105 },
+  barLabel: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted, width: 105 },
   barTrack: {
     flex: 1,
     height: 6,
     borderRadius: 3,
-    backgroundColor: Colors.creamDark,
+    backgroundColor: Burgundy.glassDark,
     overflow: 'hidden',
   },
   barFill: { height: '100%', borderRadius: 3 },
-  barNum: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.ink, width: 26, textAlign: 'right' },
+  barNum: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.cream, width: 26, textAlign: 'right' },
   explainBox: {
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.mintBg,
+    borderWidth: 1,
+    borderColor: 'rgba(167, 227, 184, 0.25)',
     borderRadius: Radii.md,
     padding: 10,
     gap: 6,
   },
-  explainBoxAmber: { backgroundColor: Colors.turmericBanner },
-  explainBoxRed: { backgroundColor: Colors.chiliRedSoft },
-  explainSummary: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Colors.ink, lineHeight: 16 },
+  explainBoxAmber: { backgroundColor: Burgundy.goldSoft, borderColor: Burgundy.glassBorderStrong },
+  explainBoxRed: { backgroundColor: Burgundy.redBg, borderColor: 'rgba(255, 180, 172, 0.3)' },
+  explainSummary: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Burgundy.creamSoft, lineHeight: 16 },
   expandBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' },
-  expandBtnText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.primaryGreen },
+  expandBtnText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight },
   expandedDetails: {
     marginTop: 4,
     paddingTop: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Colors.softGreenBorder,
+    borderTopColor: Burgundy.glassBorder,
     gap: 4,
   },
-  detailSubhead: { fontFamily: Fonts.sansBold, fontSize: 9, letterSpacing: 0.7, color: Colors.muted },
-  detailPoint: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.ink, lineHeight: 16 },
+  detailSubhead: { fontFamily: Fonts.sansBold, fontSize: 9, letterSpacing: 0.7, color: Burgundy.creamMuted },
+  detailPoint: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft, lineHeight: 16 },
   chkRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
-  chkLabel: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.ink },
-  chkDetail: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted, flex: 1 },
+  chkLabel: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.cream },
+  chkDetail: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted, flex: 1 },
   cardActions: { flexDirection: 'row', gap: 8 },
   secondaryActions: {
     flexDirection: 'row',
@@ -1516,10 +1610,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingTop: 4,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Colors.line,
+    borderTopColor: Burgundy.glassBorder,
   },
   textLinkBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 4 },
-  textLinkLbl: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.primaryGreen },
+  textLinkLbl: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.goldLight },
   compareToggle: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1528,10 +1622,10 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: Radii.sm,
     borderWidth: 1,
-    borderColor: Colors.softGreenBorder,
-    backgroundColor: Colors.white,
+    borderColor: Burgundy.glassBorderStrong,
+    backgroundColor: Burgundy.glassInput,
   },
-  compareToggleActive: { backgroundColor: Colors.primaryGreen, borderColor: Colors.primaryGreen },
-  compareToggleText: { fontFamily: Fonts.sansSemiBold, fontSize: 11, color: Colors.primaryGreen },
-  compareToggleTextActive: { color: Colors.white },
+  compareToggleActive: { backgroundColor: Burgundy.chilliRed, borderColor: Burgundy.gold },
+  compareToggleText: { fontFamily: Fonts.sansSemiBold, fontSize: 11, color: Burgundy.goldLight },
+  compareToggleTextActive: { color: Burgundy.cream },
 });

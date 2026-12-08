@@ -3,7 +3,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -40,7 +42,7 @@ export default function CustomerPaymentScreen() {
 
   if (cart.length === 0 && !processing) {
     return (
-      <View style={styles.root}>
+      <BurgundyCanvas style={styles.root}>
         <TopBar title="Simulated payment" showBack />
         <EmptyState
           icon="cart-outline"
@@ -49,7 +51,7 @@ export default function CustomerPaymentScreen() {
           actionLabel="Explore pickles"
           onAction={() => router.replace('/customer/(tabs)/explore')}
         />
-      </View>
+      </BurgundyCanvas>
     );
   }
 
@@ -59,6 +61,7 @@ export default function CustomerPaymentScreen() {
     timerRef.current = setTimeout(() => {
       const order = placeCustomerOrder(method);
       setProcessing(false);
+      if (!order) return;
       router.replace({
         pathname: '/customer/order-confirmation',
         params: { orderId: order.id, total: String(order.total) },
@@ -67,11 +70,12 @@ export default function CustomerPaymentScreen() {
   };
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas style={styles.root}>
       <TopBar title="Simulated payment" showBack />
       <ScrollView contentContainerStyle={styles.scroll}>
-        <View style={styles.protoBanner}>
-          <Ionicons name="information-circle-outline" size={20} color={Colors.turmericText} />
+        <View style={[styles.protoBanner, WebGlassStyle.card(18)]}>
+          <FrostedBackdrop intensity={20} variant="default" highlightOpacity={0.18} />
+          <Ionicons name="information-circle-outline" size={20} color={Burgundy.goldLight} />
           <View style={styles.protoCopy}>
             <Text style={styles.protoTitle}>SIMULATED PROTOTYPE PAYMENT</Text>
             <Text style={styles.protoSub}>
@@ -80,7 +84,8 @@ export default function CustomerPaymentScreen() {
           </View>
         </View>
 
-        <View style={styles.amountBox}>
+        <View style={[styles.amountBox, WebGlassStyle.elevated(24)]}>
+          <FrostedBackdrop intensity={28} variant="elevated" highlightOpacity={0.24} />
           <Text style={styles.amountLabel}>AMOUNT PAYABLE</Text>
           <Text style={styles.amountValue}>{formatINR(total)}</Text>
         </View>
@@ -94,10 +99,19 @@ export default function CustomerPaymentScreen() {
               <Pressable
                 key={m.key}
                 onPress={() => setMethod(m.key)}
-                style={[styles.methodCard, active && styles.methodActive]}
+                style={[
+                  styles.methodCard,
+                  WebGlassStyle.card(20),
+                  active && styles.methodActive,
+                ]}
               >
+                <FrostedBackdrop
+                  intensity={active ? 28 : 22}
+                  variant={active ? 'elevated' : 'default'}
+                  highlightOpacity={active ? 0.24 : 0.18}
+                />
                 <View style={styles.iconBox}>
-                  <Ionicons name={m.icon} size={20} color={Colors.primaryGreen} />
+                  <Ionicons name={m.icon} size={20} color={Burgundy.goldLight} />
                 </View>
                 <View style={styles.methodCopy}>
                   <Text style={styles.methodTitle}>{m.title}</Text>
@@ -106,7 +120,7 @@ export default function CustomerPaymentScreen() {
                 <Ionicons
                   name={active ? 'checkmark-circle' : 'ellipse-outline'}
                   size={20}
-                  color={active ? Colors.primaryGreen : Colors.line}
+                  color={active ? Burgundy.goldLight : Burgundy.creamMuted}
                 />
               </Pressable>
             );
@@ -114,77 +128,103 @@ export default function CustomerPaymentScreen() {
         </View>
       </ScrollView>
 
-      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-        <Button
-          title={`Confirm & pay · ${formatINR(total)}`}
-          loading={processing}
-          fullWidth
-          onPress={handlePay}
-        />
+      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }, WebGlassStyle.capsule(26)]}>
+        <FrostedBackdrop intensity={36} variant="capsule" highlightOpacity={0.2} />
+        <View style={styles.footerInner}>
+          <Button
+            title={`Confirm & pay · ${formatINR(total)}`}
+            loading={processing}
+            fullWidth
+            onPress={handlePay}
+          />
+        </View>
       </View>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 100 },
+  root: { flex: 1 },
+  scroll: {
+    paddingHorizontal: 18,
+    paddingTop: 14,
+    paddingBottom: 108,
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+  },
   protoBanner: {
     flexDirection: 'row',
     gap: 10,
     padding: 13,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.turmericSoft,
+    borderRadius: Radii.lg,
+    backgroundColor: Burgundy.amberBg,
+    borderWidth: 1,
+    borderColor: Burgundy.amberBorder,
     marginBottom: 16,
+    overflow: 'hidden',
+    position: 'relative',
   },
   protoCopy: { flex: 1, gap: 3 },
-  protoTitle: { fontFamily: Fonts.sansBold, fontSize: 10, letterSpacing: 0.6, color: Colors.turmericText },
-  protoSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.turmericText, lineHeight: 16 },
+  protoTitle: { fontFamily: Fonts.sansBold, fontSize: 10, letterSpacing: 0.6, color: '#F8D070' },
+  protoSub: { fontFamily: Fonts.sans, fontSize: 11, color: '#FFF3DF', lineHeight: 16 },
   amountBox: {
-    backgroundColor: Colors.darkGreen,
+    backgroundColor: Burgundy.glassElevated,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.xl,
     padding: 18,
     marginBottom: 20,
+    overflow: 'hidden',
+    position: 'relative',
   },
-  amountLabel: { fontFamily: Fonts.sansBold, fontSize: 10, letterSpacing: 0.8, color: Colors.goldLight },
-  amountValue: { fontFamily: Fonts.serif, fontSize: 34, color: Colors.white, marginTop: 4 },
-  sectionTitle: { fontFamily: Fonts.serif, fontSize: 20, color: Colors.ink, marginBottom: 10 },
+  amountLabel: { fontFamily: Fonts.sansBold, fontSize: 10, letterSpacing: 0.8, color: '#F8D070' },
+  amountValue: { fontFamily: Fonts.serif, fontSize: 34, color: '#FFF3DF', marginTop: 4 },
+  sectionTitle: { fontFamily: Fonts.serif, fontSize: 20, color: '#FFF3DF', marginBottom: 10 },
   list: { gap: 10 },
   methodCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorderBright,
     borderRadius: Radii.lg,
     padding: 14,
+    overflow: 'hidden',
+    position: 'relative',
   },
   methodActive: {
-    borderWidth: 2,
-    borderColor: Colors.primaryGreen,
-    backgroundColor: Colors.paleGreen,
+    borderWidth: 1.5,
+    borderColor: '#F8D070',
+    backgroundColor: 'rgba(182, 28, 30, 0.44)',
   },
   iconBox: {
     width: 40,
     height: 40,
-    borderRadius: 11,
-    backgroundColor: Colors.paleGreen,
+    borderRadius: 12,
+    backgroundColor: 'rgba(242, 181, 58, 0.18)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   methodCopy: { flex: 1, gap: 2 },
-  methodTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink },
-  methodSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  methodTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: '#FFF3DF' },
+  methodSub: { fontFamily: Fonts.sans, fontSize: 11, color: 'rgba(255, 243, 223, 0.76)' },
   footer: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glassCapsule,
     borderTopWidth: 1,
-    borderTopColor: Colors.line,
+    borderTopColor: Burgundy.glassBorderBright,
     paddingHorizontal: 18,
     paddingTop: 12,
+    alignItems: 'center',
+    overflow: 'hidden',
+  },
+  footerInner: {
+    width: '100%',
+    maxWidth: 460,
   },
 });

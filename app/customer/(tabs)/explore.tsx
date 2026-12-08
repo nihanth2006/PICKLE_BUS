@@ -1,13 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts } from '@/constants/theme';
+import { Burgundy, Fonts } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
 import { TopBar } from '@/components/common/TopBar';
 import { SearchBar } from '@/components/common/SearchBar';
 import { FilterChips } from '@/components/common/FilterChips';
 import { EmptyState } from '@/components/common/EmptyState';
 import { ProductTile } from '@/components/cards/ProductTile';
+import { projectCustomerProductAvailability } from '@/services/productionBatchEngine';
 import { useAppStore } from '@/store/useAppStore';
 
 const FILTER_OPTIONS = [
@@ -27,7 +29,12 @@ const SORT_OPTIONS = ['Popular', 'Price: Low', 'Rating'] as const;
 
 export default function CustomerExploreScreen() {
   const params = useLocalSearchParams<{ category?: string }>();
-  const products = useAppStore((s) => s.customerProducts);
+  const rawProducts = useAppStore((s) => s.customerProducts);
+  const finishedInventoryLots = useAppStore((s) => s.finishedInventoryLots);
+  const products = useMemo(
+    () => projectCustomerProductAvailability(rawProducts, finishedInventoryLots),
+    [rawProducts, finishedInventoryLots]
+  );
 
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('All');
@@ -57,7 +64,7 @@ export default function CustomerExploreScreen() {
     });
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas themeKey="explore">
       <TopBar title="Explore" showCart />
       <FlatList
         data={filtered}
@@ -91,7 +98,7 @@ export default function CustomerExploreScreen() {
                 }}
                 style={styles.sortBtn}
               >
-                <Ionicons name="swap-vertical" size={14} color={Colors.primaryGreen} />
+                <Ionicons name="swap-vertical" size={14} color={Burgundy.goldLight} />
                 <Text style={styles.sortText}>Sort: {sortBy}</Text>
               </Pressable>
             </View>
@@ -115,16 +122,15 @@ export default function CustomerExploreScreen() {
           </View>
         )}
       />
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 28 },
-  lead: { paddingTop: 14, paddingBottom: 6 },
-  kicker: { fontFamily: Fonts.sansBold, fontSize: 10, letterSpacing: 1, color: Colors.muted },
-  title: { fontFamily: Fonts.serif, fontSize: 27, color: Colors.ink, marginTop: 4 },
+  scroll: { paddingHorizontal: 16, paddingBottom: 118 },
+  lead: { paddingTop: 14, paddingBottom: 4 },
+  kicker: { fontFamily: Fonts.sansBold, fontSize: 10, letterSpacing: 1, color: Burgundy.goldLight },
+  title: { fontFamily: Fonts.serif, fontSize: 27, color: Burgundy.cream, marginTop: 4 },
   sortRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -132,9 +138,9 @@ const styles = StyleSheet.create({
     marginTop: 12,
     marginBottom: 10,
   },
-  countText: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  countText: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
   sortBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  sortText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.primaryGreen },
+  sortText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight },
   columnWrapper: {
     justifyContent: 'space-between',
     marginBottom: 12,

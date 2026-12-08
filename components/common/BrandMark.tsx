@@ -1,48 +1,38 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Colors, Fonts } from '@/constants/theme';
+import { Image } from 'expo-image';
+import { Burgundy, Fonts } from '@/constants/theme';
+import { IMAGES } from '@/data/mock/images';
 
 interface BrandMarkProps {
   light?: boolean;
   size?: 'sm' | 'md';
+  centered?: boolean;
 }
 
-export function BrandMark({ light = false, size = 'md' }: BrandMarkProps) {
+export function BrandMark({ size = 'md', centered = false }: BrandMarkProps) {
   const isSmall = size === 'sm';
   return (
-    <View style={styles.row}>
-      <View style={styles.badgeWrap}>
-        <View
-          style={[
-            styles.lidHandle,
-            isSmall && styles.lidHandleSm,
-          ]}
+    <View style={[styles.row, centered && styles.centeredRow]}>
+      <View style={[styles.jarFrame, isSmall && styles.jarFrameSm]}>
+        <Image
+          source={{ uri: IMAGES.brandJar }}
+          style={styles.jarImg}
+          contentFit="cover"
         />
-        <View
-          style={[
-            styles.badge,
-            isSmall && styles.badgeSm,
-            light && styles.badgeLight,
-          ]}
-        >
-          <Text
-            style={[
-              styles.badgeLetter,
-              isSmall && styles.badgeLetterSm,
-              light && styles.badgeLetterLight,
-            ]}
-          >
-            M
-          </Text>
-        </View>
       </View>
-      <View>
-        <Text style={[styles.brandName, isSmall && styles.brandNameSm, light && styles.lightText]}>
+      <View style={styles.textCol}>
+        <Text style={[styles.teluguTitle, isSmall && styles.teluguTitleSm]} numberOfLines={1}>
           మా ఇంటి పచ్చళ్ళు
         </Text>
-        <Text style={[styles.brandSub, light && styles.lightSub]}>
+        <Text style={[styles.englishTitle, isSmall && styles.englishTitleSm]} numberOfLines={1}>
           MA INTI PACHALLU
         </Text>
+        <View style={styles.flourishRow}>
+          <View style={styles.flourishLine} />
+          <View style={styles.flourishDiamond} />
+          <View style={styles.flourishLine} />
+        </View>
       </View>
     </View>
   );
@@ -52,78 +42,72 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
+    gap: 8,
   },
-  badgeWrap: {
-    alignItems: 'center',
-    position: 'relative',
-  },
-  lidHandle: {
-    width: 14,
-    height: 5,
-    borderTopWidth: 2,
-    borderLeftWidth: 2,
-    borderRightWidth: 2,
-    borderColor: Colors.turmericYellow,
-    borderTopLeftRadius: 6,
-    borderTopRightRadius: 6,
-    marginBottom: -1,
-  },
-  lidHandleSm: {
-    width: 11,
-    height: 4,
-  },
-  badge: {
-    width: 34,
-    height: 34,
-    borderTopLeftRadius: 10,
-    borderTopRightRadius: 10,
-    borderBottomLeftRadius: 13,
-    borderBottomRightRadius: 13,
-    backgroundColor: Colors.primaryGreen,
-    alignItems: 'center',
+  centeredRow: {
     justifyContent: 'center',
   },
-  badgeSm: {
-    width: 28,
-    height: 28,
+  jarFrame: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
+    backgroundColor: Burgundy.wineDeep,
+    shadowColor: '#F2B53A',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
   },
-  badgeLight: {
-    backgroundColor: Colors.white,
+  jarFrameSm: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
   },
-  badgeLetter: {
-    color: Colors.white,
+  jarImg: {
+    width: '100%',
+    height: '100%',
+  },
+  textCol: {
+    alignItems: 'flex-start',
+  },
+  teluguTitle: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 10,
+    color: Burgundy.cream,
+    letterSpacing: 0.2,
+  },
+  teluguTitleSm: {
+    fontSize: 9,
+  },
+  englishTitle: {
     fontFamily: Fonts.serif,
-    fontSize: 20,
-    lineHeight: 22,
+    fontSize: 14,
+    letterSpacing: 0.9,
+    color: Burgundy.goldLight,
+    lineHeight: 16,
   },
-  badgeLetterSm: {
-    fontSize: 16,
-    lineHeight: 18,
+  englishTitleSm: {
+    fontSize: 12,
+    lineHeight: 14,
   },
-  badgeLetterLight: {
-    color: Colors.primaryGreen,
+  flourishRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 2,
+    width: '100%',
   },
-  brandName: {
-    fontFamily: Fonts.sansBold,
-    fontSize: 15,
-    letterSpacing: -0.3,
-    color: Colors.darkGreen,
+  flourishLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: 'rgba(242, 181, 58, 0.48)',
   },
-  brandNameSm: {
-    fontSize: 13,
-  },
-  brandSub: {
-    fontFamily: Fonts.sansBold,
-    fontSize: 7,
-    letterSpacing: 1.5,
-    color: Colors.darkGreen,
-    marginTop: 1,
-  },
-  lightText: {
-    color: Colors.white,
-  },
-  lightSub: {
-    color: Colors.goldLight,
+  flourishDiamond: {
+    width: 4,
+    height: 4,
+    backgroundColor: Burgundy.gold,
+    transform: [{ rotate: '45deg' }],
   },
 });

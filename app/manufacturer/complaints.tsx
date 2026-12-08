@@ -2,7 +2,9 @@ import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
@@ -16,10 +18,11 @@ export default function ManufacturerComplaintsScreen() {
   const openCount = complaints.filter((c) => c.severity !== 'RESOLVED').length;
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas>
       <TopBar title="Customer Complaints" showBack avatarText="SL" />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.summaryCard}>
+          <FrostedBackdrop variant="elevated" intensity={28} />
           <Text style={styles.sumKicker}>QUALITY FEEDBACK TRIAGE</Text>
           <Text style={styles.sumVal}>{openCount} open reports</Text>
           <Text style={styles.sumSub}>
@@ -28,7 +31,8 @@ export default function ManufacturerComplaintsScreen() {
         </View>
 
         <View style={styles.disclaimerBox}>
-          <Ionicons name="sparkles-outline" size={16} color={Colors.turmericText} />
+          <FrostedBackdrop />
+          <Ionicons name="sparkles-outline" size={16} color={Burgundy.goldLight} />
           <Text style={styles.disclaimerText}>
             Suggested categories are demo-assisted classifications and always require human QA verification before batch recall or CAPA.
           </Text>
@@ -39,6 +43,7 @@ export default function ManufacturerComplaintsScreen() {
             cmp.severity === 'HIGH' ? 'red' : cmp.severity === 'RESOLVED' ? 'green' : 'amber';
           return (
             <View key={cmp.id} style={styles.card}>
+              <FrostedBackdrop />
               <View style={styles.topRow}>
                 <Text style={styles.cmpId}>{cmp.id} · {cmp.customerCity}</Text>
                 <StatusBadge label={cmp.severity} tone={tone} />
@@ -53,7 +58,7 @@ export default function ManufacturerComplaintsScreen() {
                 onPress={() => router.push(`/manufacturer/batch/${cmp.linkedBatch}` as any)}
                 style={styles.batchLink}
               >
-                <Ionicons name="flask-outline" size={14} color={Colors.primaryGreen} />
+                <Ionicons name="flask-outline" size={14} color={Burgundy.goldLight} />
                 <Text style={styles.batchLinkText}>Inspect Batch {cmp.linkedBatch} →</Text>
               </Pressable>
 
@@ -80,57 +85,75 @@ export default function ManufacturerComplaintsScreen() {
           );
         })}
       </ScrollView>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 32 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 32,
+  },
   summaryCard: {
+    position: 'relative',
+    overflow: 'hidden',
     marginTop: 14,
-    backgroundColor: Colors.darkGreen,
+    backgroundColor: Burgundy.glassElevated,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.xl,
     padding: 18,
     gap: 4,
+    ...WebGlassStyle.elevated(Radii.xl),
   },
-  sumKicker: { fontFamily: Fonts.sansBold, fontSize: 9, letterSpacing: 1, color: Colors.goldLight },
-  sumVal: { fontFamily: Fonts.serif, fontSize: 28, color: Colors.white },
-  sumSub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.mintText },
+  sumKicker: { fontFamily: Fonts.sansBold, fontSize: 9, letterSpacing: 1, color: Burgundy.goldLight },
+  sumVal: { fontFamily: Fonts.serif, fontSize: 28, color: Burgundy.cream },
+  sumSub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft },
   disclaimerBox: {
+    position: 'relative',
+    overflow: 'hidden',
     marginVertical: 12,
     flexDirection: 'row',
     gap: 8,
-    backgroundColor: Colors.turmericBanner,
+    backgroundColor: Burgundy.goldSoft,
     borderWidth: 1,
-    borderColor: '#EAD5A1',
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.md,
     padding: 11,
     alignItems: 'center',
+    ...WebGlassStyle.card(Radii.md),
   },
-  disclaimerText: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.turmericText, flex: 1, lineHeight: 16 },
+  disclaimerText: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.goldLight, flex: 1, lineHeight: 16 },
   card: {
-    backgroundColor: Colors.white,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 15,
     marginBottom: 12,
     gap: 8,
+    ...WebGlassStyle.card(Radii.lg),
   },
   topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  cmpId: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.muted },
-  prodName: { fontFamily: Fonts.sansBold, fontSize: 15, color: Colors.ink },
-  quote: { fontFamily: Fonts.serifItalic, fontSize: 15, color: Colors.darkGreen },
+  cmpId: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.creamMuted },
+  prodName: { fontFamily: Fonts.sansBold, fontSize: 15, color: Burgundy.cream },
+  quote: { fontFamily: Fonts.serifItalic, fontSize: 15, color: Burgundy.creamSoft },
   catBadge: {
     alignSelf: 'flex-start',
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassInput,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: Radii.sm,
   },
-  catText: { fontFamily: Fonts.sansSemiBold, fontSize: 11, color: Colors.ink },
+  catText: { fontFamily: Fonts.sansSemiBold, fontSize: 11, color: Burgundy.cream },
   batchLink: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 4 },
-  batchLinkText: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.primaryGreen },
+  batchLinkText: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.goldLight },
   actions: { flexDirection: 'row', gap: 10, marginTop: 4 },
 });

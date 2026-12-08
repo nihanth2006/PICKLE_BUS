@@ -3,7 +3,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { SearchBar } from '@/components/common/SearchBar';
 import { FilterChips } from '@/components/common/FilterChips';
@@ -40,7 +42,7 @@ export default function SupplierInventoryScreen() {
   }, [ingredients, filter, query]);
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas>
       <TopBar title="Raw Inventory" avatarText="GS" />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.headerRow}>
@@ -51,12 +53,13 @@ export default function SupplierInventoryScreen() {
           <Button
             title="Add lot"
             compact
-            leftIcon={<Ionicons name="add" size={16} color={Colors.white} />}
+            leftIcon={<Ionicons name="add" size={16} color={Burgundy.creamBtnText} />}
             onPress={() => router.push('/supplier/add-ingredient')}
           />
         </View>
 
         <View style={styles.statsBar}>
+          <FrostedBackdrop />
           <View style={styles.statCell}>
             <Text style={styles.statVal}>{formatWeight(totalAvail)}</Text>
             <Text style={styles.statLbl}>Available</Text>
@@ -68,7 +71,7 @@ export default function SupplierInventoryScreen() {
           </View>
           <View style={styles.statDivider} />
           <View style={styles.statCell}>
-            <Text style={[styles.statVal, lowCount > 0 && { color: Colors.chiliRed }]}>
+            <Text style={[styles.statVal, lowCount > 0 && { color: Burgundy.redText }]}>
               {lowCount}
             </Text>
             <Text style={styles.statLbl}>Low / Out</Text>
@@ -105,6 +108,7 @@ export default function SupplierInventoryScreen() {
                   onPress={() => router.push(`/supplier/ingredient/${item.id}` as any)}
                   style={({ pressed }) => [styles.card, pressed && styles.pressed]}
                 >
+                  <FrostedBackdrop />
                   <View style={styles.cardTop}>
                     <Image source={{ uri: item.image }} style={styles.thumb} contentFit="cover" />
                     <View style={styles.cardInfo}>
@@ -137,14 +141,14 @@ export default function SupplierInventoryScreen() {
                       onPress={() => router.push(`/supplier/stock-update/${item.id}` as any)}
                       style={styles.actionBtn}
                     >
-                      <Ionicons name="swap-vertical-outline" size={14} color={Colors.primaryGreen} />
+                      <Ionicons name="swap-vertical-outline" size={14} color={Burgundy.goldLight} />
                       <Text style={styles.actionText}>Update stock</Text>
                     </Pressable>
                     <Pressable
                       onPress={() => router.push(`/supplier/edit-ingredient/${item.id}` as any)}
                       style={styles.actionBtn}
                     >
-                      <Ionicons name="create-outline" size={14} color={Colors.primaryGreen} />
+                      <Ionicons name="create-outline" size={14} color={Burgundy.goldLight} />
                       <Text style={styles.actionText}>Edit listing</Text>
                     </Pressable>
                   </View>
@@ -154,13 +158,18 @@ export default function SupplierInventoryScreen() {
           )}
         </View>
       </ScrollView>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 30 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 116,
+  },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -168,59 +177,69 @@ const styles = StyleSheet.create({
     marginTop: 14,
     marginBottom: 12,
   },
-  title: { fontFamily: Fonts.serif, fontSize: 24, color: Colors.ink },
-  sub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted, marginTop: 2 },
+  title: { fontFamily: Fonts.serif, fontSize: 24, color: Burgundy.cream },
+  sub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted, marginTop: 2 },
   statsBar: {
+    position: 'relative',
+    overflow: 'hidden',
     flexDirection: 'row',
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     paddingVertical: 12,
     marginBottom: 4,
+    ...WebGlassStyle.card(Radii.lg),
   },
   statCell: { flex: 1, alignItems: 'center', gap: 2 },
-  statVal: { fontFamily: Fonts.serif, fontSize: 18, color: Colors.darkGreen },
-  statLbl: { fontFamily: Fonts.sans, fontSize: 10, color: Colors.muted },
-  statDivider: { width: 1, backgroundColor: Colors.line },
+  statVal: { fontFamily: Fonts.serif, fontSize: 18, color: Burgundy.cream },
+  statLbl: { fontFamily: Fonts.sans, fontSize: 10, color: Burgundy.creamMuted },
+  statDivider: { width: 1, backgroundColor: Burgundy.glassBorder },
   list: { gap: 12, marginTop: 10 },
   card: {
-    backgroundColor: Colors.white,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 14,
     gap: 12,
+    ...WebGlassStyle.card(Radii.lg),
   },
   pressed: { opacity: 0.9 },
   cardTop: { flexDirection: 'row', gap: 12 },
-  thumb: { width: 62, height: 62, borderRadius: Radii.md, backgroundColor: Colors.creamDark },
+  thumb: { width: 62, height: 62, borderRadius: Radii.md, backgroundColor: Burgundy.glassDark },
   cardInfo: { flex: 1, gap: 3 },
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  cardTitle: { fontFamily: Fonts.sansBold, fontSize: 15, color: Colors.ink, flex: 1 },
-  grade: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Colors.primaryGreen },
-  lot: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  cardTitle: { fontFamily: Fonts.sansBold, fontSize: 15, color: Burgundy.cream, flex: 1 },
+  grade: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Burgundy.goldLight },
+  lot: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
   metricsRow: {
     flexDirection: 'row',
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassDark,
     borderRadius: Radii.md,
     padding: 10,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
+    ...WebGlassStyle.input(Radii.md),
   },
   metric: { flex: 1, gap: 2 },
-  metricLbl: { fontFamily: Fonts.sansBold, fontSize: 9, color: Colors.muted, letterSpacing: 0.5 },
-  metricVal: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink },
+  metricLbl: { fontFamily: Fonts.sansBold, fontSize: 9, color: Burgundy.creamMuted, letterSpacing: 0.5 },
+  metricVal: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream },
   cardActions: { flexDirection: 'row', gap: 10 },
   actionBtn: {
     flex: 1,
     height: 36,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: Colors.softGreenBorder,
-    backgroundColor: Colors.paleGreen,
+    borderColor: Burgundy.glassBorderStrong,
+    backgroundColor: Burgundy.glassDark,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
+    ...WebGlassStyle.input(10),
   },
-  actionText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.primaryGreen },
+  actionText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight },
 });

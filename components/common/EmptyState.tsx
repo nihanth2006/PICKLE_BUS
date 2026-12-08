@@ -1,8 +1,9 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts } from '@/constants/theme';
+import { Burgundy, Fonts, WebGlassStyle } from '@/constants/theme';
 import { Button } from './Button';
+import { FrostedBackdrop } from './FrostedBackdrop';
 
 interface EmptyStateProps {
   icon?: keyof typeof Ionicons.glyphMap;
@@ -22,13 +23,14 @@ export function EmptyState({
   return (
     <View style={styles.container}>
       <View style={styles.iconCircle}>
-        <Ionicons name={icon} size={30} color={Colors.primaryGreen} />
+        <FrostedBackdrop variant="pill" intensity={24} />
+        <Ionicons name={icon} size={30} color={Burgundy.goldLight} />
       </View>
       <Text style={styles.title}>{title}</Text>
       <Text style={styles.desc}>{description}</Text>
       {actionLabel && onAction && (
         <View style={styles.btnWrap}>
-          <Button title={actionLabel} variant="secondary" compact onPress={onAction} />
+          <Button title={actionLabel} variant="primary" compact onPress={onAction} />
         </View>
       )}
     </View>
@@ -43,25 +45,30 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
   },
   iconCircle: {
+    position: 'relative',
+    overflow: 'hidden',
     width: 64,
     height: 64,
     borderRadius: 32,
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.glass,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 14,
+    ...WebGlassStyle.capsule(32),
   },
   title: {
     fontFamily: Fonts.serif,
-    fontSize: 20,
-    color: Colors.ink,
+    fontSize: 21,
+    color: Burgundy.cream,
     textAlign: 'center',
     marginBottom: 6,
   },
   desc: {
     fontFamily: Fonts.sans,
     fontSize: 12,
-    color: Colors.muted,
+    color: Burgundy.creamSoft,
     textAlign: 'center',
     lineHeight: 18,
   },

@@ -11,7 +11,9 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
@@ -123,13 +125,14 @@ export default function ManufacturerProductsScreen() {
   };
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas>
       <TopBar title="Manufacturer Products" showBack avatarText="SL" />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.innerColumn}>
           {!isApproved ? (
             <View style={styles.lockCard}>
-              <Ionicons name="lock-closed-outline" size={26} color={Colors.chiliRedDark} />
+              <FrostedBackdrop variant="elevated" />
+              <Ionicons name="lock-closed-outline" size={26} color={Burgundy.redText} />
               <Text style={styles.lockTitle}>Verification Required</Text>
               <Text style={styles.lockBody}>
                 Only Approved manufacturers can add or edit PicklePro product listings. Your current status is{' '}
@@ -163,7 +166,8 @@ export default function ManufacturerProductsScreen() {
 
               {manufacturerProducts.length === 0 ? (
                 <View style={styles.emptyCard}>
-                  <Ionicons name="cube-outline" size={28} color={Colors.primaryGreen} />
+                  <FrostedBackdrop />
+                  <Ionicons name="cube-outline" size={28} color={Burgundy.goldLight} />
                   <Text style={styles.emptyTitle}>No manufacturer SKUs yet</Text>
                   <Text style={styles.emptySub}>
                     Add your verified pickle varieties, packaging jar sizes, shelf life, and ex-factory pricing.
@@ -173,6 +177,7 @@ export default function ManufacturerProductsScreen() {
               ) : (
                 manufacturerProducts.map((item) => (
                   <View key={item.id} style={styles.card}>
+                    <FrostedBackdrop />
                     <View style={styles.cardTop}>
                       <View style={{ flex: 1, gap: 2 }}>
                         <Text style={styles.itemName}>{item.name}</Text>
@@ -218,12 +223,13 @@ export default function ManufacturerProductsScreen() {
       <Modal visible={modalOpen} transparent animationType="slide" onRequestClose={() => setModalOpen(false)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalSheet}>
+            <FrostedBackdrop variant="elevated" intensity={38} />
             <View style={styles.modalHead}>
               <Text style={styles.modalTitle}>
                 {editingId ? 'Edit Manufacturer Product' : 'New Manufacturer Product'}
               </Text>
               <Pressable onPress={() => setModalOpen(false)} hitSlop={8}>
-                <Ionicons name="close" size={22} color={Colors.ink} />
+                <Ionicons name="close" size={22} color={Burgundy.cream} />
               </Pressable>
             </View>
 
@@ -236,7 +242,7 @@ export default function ManufacturerProductsScreen() {
                   value={name}
                   onChangeText={setName}
                   placeholder="e.g. Guntur Gongura Avakaya"
-                  placeholderTextColor={Colors.muted}
+                  placeholderTextColor={Burgundy.creamMuted}
                   style={styles.input}
                 />
               </View>
@@ -264,7 +270,7 @@ export default function ManufacturerProductsScreen() {
                   value={packagingSizesText}
                   onChangeText={setPackagingSizesText}
                   placeholder="250 g, 500 g, 1 kg"
-                  placeholderTextColor={Colors.muted}
+                  placeholderTextColor={Burgundy.creamMuted}
                   style={styles.input}
                 />
               </View>
@@ -276,7 +282,7 @@ export default function ManufacturerProductsScreen() {
                     value={shelfLife}
                     onChangeText={setShelfLife}
                     placeholder="12 months"
-                    placeholderTextColor={Colors.muted}
+                    placeholderTextColor={Burgundy.creamMuted}
                     style={styles.input}
                   />
                 </View>
@@ -287,7 +293,7 @@ export default function ManufacturerProductsScreen() {
                     onChangeText={(t) => setSellingPrice(t.replace(/[^0-9]/g, ''))}
                     keyboardType="number-pad"
                     placeholder="249"
-                    placeholderTextColor={Colors.muted}
+                    placeholderTextColor={Burgundy.creamMuted}
                     style={styles.input}
                   />
                 </View>
@@ -298,7 +304,7 @@ export default function ManufacturerProductsScreen() {
                 <Switch
                   value={isActive}
                   onValueChange={setIsActive}
-                  trackColor={{ false: Colors.line, true: Colors.primaryGreen }}
+                  trackColor={{ false: Burgundy.creamSubtle, true: Burgundy.chilliRed }}
                 />
               </View>
 
@@ -319,85 +325,99 @@ export default function ManufacturerProductsScreen() {
           </View>
         </View>
       </Modal>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
   scroll: { paddingHorizontal: 18, paddingBottom: 32, paddingTop: 14 },
-  innerColumn: { width: '100%', maxWidth: 760, alignSelf: 'center', gap: 12 },
+  innerColumn: { width: '100%', maxWidth: 460, alignSelf: 'center', gap: 12 },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  title: { fontFamily: Fonts.serif, fontSize: 24, color: Colors.darkGreen },
-  sub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted },
+  title: { fontFamily: Fonts.serif, fontSize: 24, color: Burgundy.cream },
+  sub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted },
   lockCard: {
-    backgroundColor: Colors.chiliRedSoft,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.redBg,
     borderWidth: 1,
-    borderColor: '#F2C1BA',
+    borderColor: 'rgba(255, 180, 172, 0.35)',
     borderRadius: Radii.xl,
     padding: 20,
     alignItems: 'center',
     gap: 10,
+    ...WebGlassStyle.elevated(22),
   },
-  lockTitle: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.chiliRedDark },
-  lockBody: { fontFamily: Fonts.sans, fontSize: 12, lineHeight: 18, color: Colors.ink, textAlign: 'center' },
+  lockTitle: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.redText },
+  lockBody: { fontFamily: Fonts.sans, fontSize: 12, lineHeight: 18, color: Burgundy.creamSoft, textAlign: 'center' },
   emptyCard: {
-    backgroundColor: Colors.white,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.xl,
     padding: 24,
     alignItems: 'center',
     gap: 10,
+    ...WebGlassStyle.card(20),
   },
-  emptyTitle: { fontFamily: Fonts.serif, fontSize: 20, color: Colors.ink },
-  emptySub: { fontFamily: Fonts.sans, fontSize: 12, lineHeight: 18, color: Colors.muted, textAlign: 'center' },
+  emptyTitle: { fontFamily: Fonts.serif, fontSize: 20, color: Burgundy.cream },
+  emptySub: { fontFamily: Fonts.sans, fontSize: 12, lineHeight: 18, color: Burgundy.creamMuted, textAlign: 'center' },
   card: {
-    backgroundColor: Colors.white,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 15,
     gap: 8,
+    ...WebGlassStyle.card(20),
   },
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  itemName: { fontFamily: Fonts.sansBold, fontSize: 15, color: Colors.ink },
-  itemMeta: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted },
+  itemName: { fontFamily: Fonts.sansBold, fontSize: 15, color: Burgundy.cream },
+  itemMeta: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted },
   detailRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  priceText: { fontFamily: Fonts.serif, fontSize: 20, color: Colors.primaryGreen },
-  sizesText: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Colors.muted },
+  priceText: { fontFamily: Fonts.serif, fontSize: 20, color: Burgundy.goldLight },
+  sizesText: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Burgundy.creamMuted },
   actionRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 4 },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(23, 62, 41, 0.45)',
+    backgroundColor: 'rgba(18, 3, 3, 0.72)',
     justifyContent: 'center',
     padding: 18,
   },
   modalSheet: {
     width: '100%',
-    maxWidth: 560,
+    maxWidth: 460,
     maxHeight: '88%',
     alignSelf: 'center',
-    backgroundColor: Colors.cream,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: 'rgba(66, 14, 13, 0.78)',
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderBright,
     borderRadius: Radii.xl,
     padding: 18,
     gap: 12,
+    ...WebGlassStyle.elevated(28),
   },
   modalHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  modalTitle: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.darkGreen },
+  modalTitle: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.cream },
   field: { marginBottom: 12 },
   twoCol: { flexDirection: 'row', gap: 10 },
-  label: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink, marginBottom: 5 },
+  label: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream, marginBottom: 5 },
   input: {
     height: 44,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glassInput,
     paddingHorizontal: 12,
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Colors.ink,
+    color: Burgundy.cream,
+    ...WebGlassStyle.input(14),
   },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   chip: {
@@ -405,12 +425,13 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: Radii.pill,
     borderWidth: 1,
-    borderColor: Colors.line,
-    backgroundColor: Colors.white,
+    borderColor: Burgundy.glassBorder,
+    backgroundColor: Burgundy.glassInput,
+    ...WebGlassStyle.input(12),
   },
-  chipOn: { backgroundColor: Colors.primaryGreen, borderColor: Colors.primaryGreen },
-  chipTxt: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Colors.muted },
-  chipTxtOn: { color: Colors.white, fontFamily: Fonts.sansBold },
+  chipOn: { backgroundColor: Burgundy.chilliRed, borderColor: Burgundy.gold },
+  chipTxt: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Burgundy.creamMuted },
+  chipTxtOn: { color: Burgundy.cream, fontFamily: Fonts.sansBold },
   switchRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -420,7 +441,7 @@ const styles = StyleSheet.create({
   err: {
     fontFamily: Fonts.sansSemiBold,
     fontSize: 12,
-    color: Colors.chiliRedDark,
+    color: Burgundy.redText,
     marginBottom: 8,
   },
 });

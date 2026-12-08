@@ -4,12 +4,15 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
 import { getProductImageSource } from '@/data/mock/images';
 import { IMAGES } from '@/data/mock/pickleData';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/common/EmptyState';
+import { projectCustomerProductAvailability } from '@/services/productionBatchEngine';
 import { useAppStore } from '@/store/useAppStore';
 import { formatINR } from '@/utils/format';
 
@@ -26,7 +29,12 @@ export default function CustomerProductDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const products = useAppStore((s) => s.customerProducts);
+  const rawProducts = useAppStore((s) => s.customerProducts);
+  const finishedInventoryLots = useAppStore((s) => s.finishedInventoryLots);
+  const products = useMemo(
+    () => projectCustomerProductAvailability(rawProducts, finishedInventoryLots),
+    [rawProducts, finishedInventoryLots]
+  );
   const wishlistIds = useAppStore((s) => s.wishlistIds);
   const selectedAddress = useAppStore((s) => s.selectedAddress);
   const toggleWishlist = useAppStore((s) => s.toggleWishlist);
@@ -68,7 +76,7 @@ export default function CustomerProductDetailScreen() {
 
   if (!product) {
     return (
-      <View style={styles.root}>
+      <BurgundyCanvas>
         <TopBar title="Product details" showBack showCart />
         <EmptyState
           icon="leaf-outline"
@@ -77,7 +85,7 @@ export default function CustomerProductDetailScreen() {
           actionLabel="Browse pickles"
           onAction={() => router.replace('/customer/(tabs)/explore')}
         />
-      </View>
+      </BurgundyCanvas>
     );
   }
 
@@ -86,12 +94,18 @@ export default function CustomerProductDetailScreen() {
       label: product.weightLabel,
       price: product.price,
     };
+  const sizeStockCount = product.sizeStockMap?.[currentOption.label];
+  const isSizeOutOfStock = sizeStockCount !== undefined && sizeStockCount <= 0;
   const isWishlisted = wishlistIds.includes(product.id);
   const activeImage = galleryImages[galleryIndex]?.uri ?? product.image;
 
   const infoSections = [
     { key: 'ingredients', title: 'Ingredients supplied by manufacturer', body: product.ingredients },
-    { key: 'storage', title: 'Storage instructions', body: product.storage },
+    {
+      key: 'storage',
+      title: 'Storage & shelf life',
+      body: `${product.storage}${product.shelfLifeInfo ? `\nShelf life: ${product.shelfLifeInfo}` : ''}`,
+    },
     { key: 'allergens', title: 'Allergen information', body: product.allergens },
     {
       key: 'traceability',
@@ -101,9 +115,9 @@ export default function CustomerProductDetailScreen() {
   ];
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas>
       <TopBar title="Product details" showBack showCart />
-      <ScrollView contentContainerStyle={{ paddingBottom: 104 }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 110 }} showsVerticalScrollIndicator={false}>
         <View style={styles.imageBox}>
           <Image source={getProductImageSource(activeImage)} style={styles.heroImg} contentFit="cover" />
           <Pressable
@@ -121,7 +135,7 @@ export default function CustomerProductDetailScreen() {
             <Ionicons
               name={isWishlisted ? 'heart' : 'heart-outline'}
               size={20}
-              color={isWishlisted ? Colors.chiliRed : Colors.ink}
+              color={isWishlisted ? '#FF6B6B' : Burgundy.cream}
             />
           </Pressable>
         </View>
@@ -143,7 +157,7 @@ export default function CustomerProductDetailScreen() {
 
         <View style={styles.body}>
           <View style={styles.starRow}>
-            <Ionicons name="star" size={14} color={Colors.turmericYellow} />
+            <Ionicons name="star" size={14} color={Burgundy.gold} />
             <Text style={styles.starText}>
               {product.rating.toFixed(1)} · {product.reviewsCount} reviews
             </Text>
@@ -154,13 +168,19 @@ export default function CustomerProductDetailScreen() {
 
           <View style={styles.priceRow}>
             <Text style={styles.price}>{formatINR(currentOption.price)}</Text>
-            <Text style={styles.demoNote}>Illustrative demo price</Text>
+            <Text style={styles.demoNote}>Authentic small-batch jar</Text>
           </View>
 
-          <Text style={styles.sizeHeading}>Choose jar size</Text>
+          <Text style={styles.sizeHeading}>
+            Choose jar size
+            {sizeStockCount !== undefined
+              ? ` · ${isSizeOutOfStock ? 'Out of stock' : `${sizeStockCount} jars available`}`
+              : ''}
+          </Text>
           <View style={styles.sizeRow}>
             {product.sizes.map((sz) => {
               const active = sz.label === selectedSize;
+              const stockForSz = product.sizeStockMap?.[sz.label];
               return (
                 <Pressable
                   key={sz.label}
@@ -169,16 +189,20 @@ export default function CustomerProductDetailScreen() {
                 >
                   <Text style={[styles.sizeText, active && styles.sizeTextActive]}>
                     {sz.label}
+                    {stockForSz !== undefined ? (stockForSz > 0 ? ` (${stockForSz})` : ' (Sold)') : ''}
                   </Text>
                 </Pressable>
               );
             })}
           </View>
 
-          <View style={styles.deliveryBox}>
-            <Ionicons name="car-outline" size={20} color={Colors.primaryGreen} />
+          <View style={[styles.deliveryBox, WebGlassStyle.card(20)]}>
+            <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
+            <Ionicons name="car-outline" size={20} color={Burgundy.goldLight} />
             <View style={styles.deliveryCopy}>
-              <Text style={styles.deliveryTitle}>Estimated delivery by 20 June</Text>
+              <Text style={styles.deliveryTitle}>
+                {isSizeOutOfStock ? 'Currently out of stock' : 'Fresh released batch ready · Est. delivery by 20 June'}
+              </Text>
               <Text style={styles.deliverySub} numberOfLines={2}>
                 Delivering to {selectedAddress}
               </Text>
@@ -204,7 +228,7 @@ export default function CustomerProductDetailScreen() {
                     <Ionicons
                       name={isOpen ? 'remove' : 'add'}
                       size={18}
-                      color={Colors.ink}
+                      color={Burgundy.goldLight}
                     />
                   </Pressable>
                   {isOpen && <Text style={styles.accordionBody}>{sec.body}</Text>}
@@ -214,7 +238,7 @@ export default function CustomerProductDetailScreen() {
           </View>
 
           <View style={styles.cautionRow}>
-            <Ionicons name="shield-checkmark-outline" size={16} color={Colors.primaryGreen} />
+            <Ionicons name="shield-checkmark-outline" size={16} color={Burgundy.mintText} />
             <Text style={styles.cautionText}>
               Only manufacturer-supplied, approved product information is shown.
             </Text>
@@ -222,46 +246,56 @@ export default function CustomerProductDetailScreen() {
         </View>
       </ScrollView>
 
-      <View style={[styles.stickyFooter, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-        <Pressable
-          onPress={() => toggleWishlist(product.id)}
-          style={styles.wishBtn}
-        >
-          <Ionicons
-            name={isWishlisted ? 'heart' : 'heart-outline'}
-            size={20}
-            color={isWishlisted ? Colors.chiliRed : Colors.primaryGreen}
-          />
-        </Pressable>
-        <View style={styles.buyBtnWrap}>
+      <View style={[styles.stickyFooter, { paddingBottom: Math.max(insets.bottom, 12) }, WebGlassStyle.capsule(26)]}>
+        <FrostedBackdrop intensity={36} variant="capsule" highlightOpacity={0.2} />
+        <View style={styles.stickyFooterInner}>
+          <Pressable
+            onPress={() => toggleWishlist(product.id)}
+            style={styles.wishBtn}
+          >
+            <Ionicons
+              name={isWishlisted ? 'heart' : 'heart-outline'}
+              size={20}
+              color={isWishlisted ? '#FF6B6B' : Burgundy.cream}
+            />
+          </Pressable>
+          <View style={styles.buyBtnWrap}>
           <Button
-            title={`Add to cart · ${formatINR(currentOption.price)}`}
+            title={
+              isSizeOutOfStock
+                ? 'Out of stock'
+                : `Add to cart · ${formatINR(currentOption.price)}`
+            }
+            disabled={isSizeOutOfStock}
             fullWidth
-            onPress={() => {
-              addToCart(product, currentOption.label, currentOption.price);
-              router.push('/customer/cart');
-            }}
-          />
+              onPress={() => {
+                if (isSizeOutOfStock) return;
+                addToCart(product, currentOption.label, currentOption.price);
+                router.push('/customer/cart');
+              }}
+            />
+          </View>
         </View>
       </View>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  imageBox: { height: 280, position: 'relative', backgroundColor: Colors.creamDark },
+  imageBox: { height: 270, position: 'relative', backgroundColor: Burgundy.wineDeep },
   heroImg: { width: '100%', height: '100%' },
   counterPill: {
     position: 'absolute',
     left: 16,
     bottom: 12,
-    backgroundColor: 'rgba(23, 39, 29, 0.8)',
+    backgroundColor: 'rgba(42, 8, 7, 0.84)',
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 12,
   },
-  counterText: { fontFamily: Fonts.sansBold, fontSize: 10, color: Colors.white },
+  counterText: { fontFamily: Fonts.sansBold, fontSize: 10, color: Burgundy.cream },
   heartBtn: {
     position: 'absolute',
     right: 14,
@@ -269,7 +303,9 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 21,
-    backgroundColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: 'rgba(42, 8, 7, 0.68)',
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -282,76 +318,81 @@ const styles = StyleSheet.create({
   thumbItem: {
     width: 54,
     height: 54,
-    borderRadius: 10,
+    borderRadius: 12,
     overflow: 'hidden',
     borderWidth: 1.5,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
+    backgroundColor: Burgundy.wineDeep,
   },
   thumbItemActive: {
-    borderColor: Colors.primaryGreen,
+    borderColor: Burgundy.gold,
     borderWidth: 2,
   },
   thumbImg: { width: '100%', height: '100%' },
   body: { paddingHorizontal: 20, paddingTop: 14 },
   starRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  starText: { fontFamily: Fonts.sansBold, fontSize: 11, color: '#795B22' },
-  title: { fontFamily: Fonts.serif, fontSize: 27, color: Colors.ink, marginTop: 8 },
-  maker: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted, marginTop: 3 },
+  starText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight },
+  title: { fontFamily: Fonts.serif, fontSize: 27, color: Burgundy.cream, marginTop: 8 },
+  maker: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft, marginTop: 3 },
   priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginVertical: 14 },
-  price: { fontFamily: Fonts.serif, fontSize: 25, color: Colors.ink },
-  demoNote: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
-  sizeHeading: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink, marginBottom: 8 },
-  sizeRow: { flexDirection: 'row', gap: 10 },
+  price: { fontFamily: Fonts.serif, fontSize: 26, color: Burgundy.cream },
+  demoNote: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
+  sizeHeading: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream, marginBottom: 8 },
+  sizeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   sizeBtn: {
     minWidth: 78,
     height: 42,
-    borderRadius: 10,
+    borderRadius: Radii.pill,
     borderWidth: 1,
-    borderColor: Colors.line,
-    backgroundColor: Colors.white,
+    borderColor: Burgundy.glassBorder,
+    backgroundColor: Burgundy.glass,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 14,
   },
   sizeBtnActive: {
-    borderWidth: 2,
-    borderColor: Colors.primaryGreen,
-    backgroundColor: Colors.paleGreen,
+    borderWidth: 1.5,
+    borderColor: Burgundy.goldLight,
+    backgroundColor: Burgundy.chilliRed,
   },
-  sizeText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Colors.ink },
-  sizeTextActive: { fontFamily: Fonts.sansBold, color: Colors.primaryGreen },
+  sizeText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Burgundy.creamSoft },
+  sizeTextActive: { fontFamily: Fonts.sansBold, color: '#FFFFFF' },
   deliveryBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: Colors.paleGreen,
-    borderRadius: Radii.md,
-    padding: 12,
+    backgroundColor: Burgundy.glass,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
+    borderRadius: Radii.lg,
+    padding: 13,
     marginVertical: 18,
+    overflow: 'hidden',
+    position: 'relative',
   },
   deliveryCopy: { flex: 1, gap: 2 },
-  deliveryTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.primaryGreen },
-  deliverySub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  deliveryTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.goldLight },
+  deliverySub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
   section: {
     paddingVertical: 16,
     borderTopWidth: 1,
-    borderTopColor: Colors.line,
+    borderTopColor: Burgundy.glassBorder,
   },
-  sectionTitle: { fontFamily: Fonts.serif, fontSize: 19, color: Colors.ink, marginBottom: 8 },
-  sectionBody: { fontFamily: Fonts.sans, fontSize: 12, lineHeight: 19, color: Colors.muted },
-  accordionItem: { borderTopWidth: 1, borderTopColor: Colors.line },
+  sectionTitle: { fontFamily: Fonts.serif, fontSize: 19, color: Burgundy.cream, marginBottom: 8 },
+  sectionBody: { fontFamily: Fonts.sans, fontSize: 12, lineHeight: 19, color: Burgundy.creamSoft },
+  accordionItem: { borderTopWidth: 1, borderTopColor: Burgundy.glassBorder },
   accordionHeader: {
     minHeight: 46,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  accordionTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink },
+  accordionTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream },
   accordionBody: {
     fontFamily: Fonts.sans,
     fontSize: 12,
     lineHeight: 18,
-    color: Colors.muted,
+    color: Burgundy.creamSoft,
     paddingBottom: 12,
   },
   cautionRow: {
@@ -360,17 +401,23 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 10,
   },
-  cautionText: { flex: 1, fontFamily: Fonts.sans, fontSize: 11, color: Colors.primaryGreen },
+  cautionText: { flex: 1, fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.mintText },
   stickyFooter: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(255,255,255,0.96)',
+    backgroundColor: Burgundy.glassCapsule,
     borderTopWidth: 1,
-    borderTopColor: Colors.line,
+    borderTopColor: Burgundy.glassBorderBright,
     paddingHorizontal: 18,
     paddingTop: 12,
+    alignItems: 'center',
+    overflow: 'hidden',
+  },
+  stickyFooterInner: {
+    width: '100%',
+    maxWidth: 460,
     flexDirection: 'row',
     gap: 10,
     alignItems: 'center',
@@ -378,10 +425,10 @@ const styles = StyleSheet.create({
   wishBtn: {
     width: 48,
     height: 48,
-    borderRadius: Radii.md,
+    borderRadius: 24,
     borderWidth: 1,
-    borderColor: Colors.softGreenBorder,
-    backgroundColor: Colors.white,
+    borderColor: Burgundy.glassBorderStrong,
+    backgroundColor: Burgundy.glass,
     alignItems: 'center',
     justifyContent: 'center',
   },

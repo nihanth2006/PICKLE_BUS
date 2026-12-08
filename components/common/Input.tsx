@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   StyleProp,
   StyleSheet,
@@ -8,7 +8,8 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { FrostedBackdrop } from './FrostedBackdrop';
 
 interface InputProps extends TextInputProps {
   label?: string;
@@ -26,8 +27,12 @@ export function Input({
   containerStyle,
   style,
   multiline,
+  onFocus,
+  onBlur,
   ...rest
 }: InputProps) {
+  const [focused, setFocused] = useState(false);
+
   return (
     <View style={[styles.wrapper, containerStyle]}>
       {label ? <Text style={styles.label}>{label}</Text> : null}
@@ -35,12 +40,27 @@ export function Input({
         style={[
           styles.fieldBox,
           multiline && styles.multilineBox,
+          focused && styles.fieldFocused,
           !!error && styles.fieldError,
+          WebGlassStyle.input(18),
         ]}
       >
+        <FrostedBackdrop
+          intensity={20}
+          variant="input"
+          highlightOpacity={focused ? 0.22 : 0.14}
+        />
         <TextInput
-          placeholderTextColor={Colors.muted}
+          placeholderTextColor={Burgundy.creamMuted}
           multiline={multiline}
+          onFocus={(e) => {
+            setFocused(true);
+            onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setFocused(false);
+            onBlur?.(e);
+          }}
           style={[
             styles.input,
             multiline && styles.multilineInput,
@@ -66,31 +86,37 @@ const styles = StyleSheet.create({
   label: {
     fontFamily: Fonts.sansBold,
     fontSize: 12,
-    color: Colors.ink,
+    color: Burgundy.cream,
   },
   fieldBox: {
     minHeight: 46,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glassInput,
     paddingHorizontal: 13,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    overflow: 'hidden',
+    position: 'relative',
   },
   multilineBox: {
     alignItems: 'flex-start',
     paddingVertical: 10,
   },
+  fieldFocused: {
+    borderColor: Burgundy.glassBorderStrong,
+    backgroundColor: 'rgba(116, 24, 20, 0.36)',
+  },
   fieldError: {
-    borderColor: Colors.chiliRed,
+    borderColor: Burgundy.redText,
   },
   input: {
     flex: 1,
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Colors.ink,
+    color: Burgundy.cream,
     paddingVertical: 0,
   },
   multilineInput: {
@@ -100,11 +126,11 @@ const styles = StyleSheet.create({
   errorText: {
     fontFamily: Fonts.sans,
     fontSize: 11,
-    color: Colors.chiliRed,
+    color: Burgundy.redText,
   },
   helperText: {
     fontFamily: Fonts.sans,
     fontSize: 11,
-    color: Colors.muted,
+    color: Burgundy.creamMuted,
   },
 });

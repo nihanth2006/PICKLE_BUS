@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { FilterChips } from '@/components/common/FilterChips';
 import { MiniBarChart } from '@/components/charts/MiniBarChart';
@@ -19,9 +21,10 @@ export default function SupplierAnalyticsScreen() {
   const [period, setPeriod] = useState('6 months');
 
   return (
-    <View style={styles.root}>
-      <TopBar title="Business Analytics" showBack avatarText="GS" />
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+    <BurgundyCanvas>
+      <View style={styles.root}>
+        <TopBar title="Business Analytics" showBack avatarText="GS" />
+        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={{ marginTop: 12 }}>
           <FilterChips
             options={['This month', '3 months', '6 months']}
@@ -31,6 +34,7 @@ export default function SupplierAnalyticsScreen() {
         </View>
 
         <View style={styles.heroCard}>
+          <FrostedBackdrop variant="elevated" intensity={28} />
           <Text style={styles.kicker}>RECORDED REVENUE · {period.toUpperCase()}</Text>
           <Text style={styles.heroVal}>₹18.46L</Text>
           <Text style={styles.heroSub}>↑ 18.4% vs prior period · 62 fulfilled POs</Text>
@@ -45,6 +49,7 @@ export default function SupplierAnalyticsScreen() {
             ['QUOTE CONVERSION', '68%', '19 of 28 RFQs won'],
           ].map(([k, v, sub]) => (
             <View key={k} style={styles.kpiCard}>
+              <FrostedBackdrop intensity={20} />
               <Text style={styles.kpiKicker}>{k}</Text>
               <Text style={styles.kpiVal}>{v}</Text>
               <Text style={styles.kpiSub}>{sub}</Text>
@@ -54,6 +59,7 @@ export default function SupplierAnalyticsScreen() {
 
         <SectionTitle title="Ingredient demand ranking" />
         <View style={styles.rankCard}>
+          <FrostedBackdrop intensity={22} />
           {[
             { name: 'Raw Mango (Totapuri)', qty: '8,400 kg', share: 88 },
             { name: 'Seedless Lemon', qty: '4,250 kg', share: 64 },
@@ -75,54 +81,72 @@ export default function SupplierAnalyticsScreen() {
         <Text style={styles.disclaimer}>
           Based on recorded FPO dispatch logs and settled purchase orders in this workspace. Figures exclude seasonal projections.
         </Text>
-      </ScrollView>
-    </View>
+        </ScrollView>
+      </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 32 },
+  root: { flex: 1 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 32,
+  },
   heroCard: {
     marginTop: 10,
-    backgroundColor: Colors.darkGreen,
+    backgroundColor: Burgundy.glassElevated,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.xl,
     padding: 18,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.elevated(24),
   },
-  kicker: { fontFamily: Fonts.sansBold, fontSize: 9, letterSpacing: 1, color: Colors.goldLight },
-  heroVal: { fontFamily: Fonts.serif, fontSize: 32, color: Colors.white, marginTop: 4 },
-  heroSub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.mintText, marginTop: 2 },
+  kicker: { fontFamily: Fonts.sansBold, fontSize: 9, letterSpacing: 1, color: Burgundy.goldLight },
+  heroVal: { fontFamily: Fonts.serif, fontSize: 32, color: Burgundy.cream, marginTop: 4 },
+  heroSub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft, marginTop: 2 },
   kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 14 },
   kpiCard: {
     width: '48.4%',
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 13,
     gap: 3,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(18),
   },
-  kpiKicker: { fontFamily: Fonts.sansBold, fontSize: 9, color: Colors.muted, letterSpacing: 0.6 },
-  kpiVal: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.darkGreen },
-  kpiSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  kpiKicker: { fontFamily: Fonts.sansBold, fontSize: 9, color: Burgundy.creamMuted, letterSpacing: 0.6 },
+  kpiVal: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.goldLight },
+  kpiSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
   rankCard: {
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 15,
     gap: 14,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(18),
   },
   rankRow: { gap: 6 },
   rankTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  rankName: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink },
-  rankQty: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.primaryGreen },
-  track: { height: 7, borderRadius: 4, backgroundColor: Colors.creamDark, overflow: 'hidden' },
-  fill: { height: '100%', backgroundColor: Colors.primaryGreen, borderRadius: 4 },
+  rankName: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
+  rankQty: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.goldLight },
+  track: { height: 7, borderRadius: 4, backgroundColor: Burgundy.glassDark, overflow: 'hidden' },
+  fill: { height: '100%', backgroundColor: Burgundy.gold, borderRadius: 4 },
   disclaimer: {
     fontFamily: Fonts.sans,
     fontSize: 11,
-    color: Colors.muted,
+    color: Burgundy.creamMuted,
     lineHeight: 16,
     marginTop: 14,
   },

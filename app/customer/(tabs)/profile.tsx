@@ -2,7 +2,9 @@ import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { useAppStore } from '@/store/useAppStore';
 
@@ -37,9 +39,9 @@ export default function CustomerProfileScreen() {
   ];
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas themeKey="profile">
       <TopBar title="Profile" showCart />
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>{initials}</Text>
@@ -52,7 +54,8 @@ export default function CustomerProfileScreen() {
           </Text>
         </View>
 
-        <View style={styles.menu}>
+        <View style={[styles.menu, WebGlassStyle.card(24)]}>
+          <FrostedBackdrop intensity={26} variant="default" highlightOpacity={0.22} />
           {menuItems.map((item, idx) => (
             <Pressable
               key={item.title}
@@ -64,7 +67,7 @@ export default function CustomerProfileScreen() {
               ]}
             >
               <View style={styles.menuIcon}>
-                <Ionicons name={item.icon} size={18} color={Colors.primaryGreen} />
+                <Ionicons name={item.icon} size={18} color={Burgundy.goldLight} />
               </View>
               <View style={styles.menuCopy}>
                 <Text style={styles.menuTitle}>{item.title}</Text>
@@ -72,58 +75,66 @@ export default function CustomerProfileScreen() {
                   {item.sub}
                 </Text>
               </View>
-              <Ionicons name="chevron-forward" size={16} color={Colors.muted} />
+              <Ionicons name="chevron-forward" size={16} color={Burgundy.creamMuted} />
             </Pressable>
           ))}
         </View>
       </ScrollView>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 30 },
+  scroll: { paddingHorizontal: 18, paddingBottom: 118 },
   header: { alignItems: 'center', paddingVertical: 20 },
   avatar: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: Colors.turmericYellow,
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: Burgundy.chilliRed,
+    borderWidth: 2,
+    borderColor: Burgundy.glassBorderStrong,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 10,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.35,
+    shadowRadius: 10,
   },
-  avatarText: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.darkGreen },
-  name: { fontFamily: Fonts.serif, fontSize: 24, color: Colors.ink },
-  sub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted, marginTop: 3 },
+  avatarText: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.cream },
+  name: { fontFamily: Fonts.serif, fontSize: 24, color: Burgundy.cream },
+  sub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft, marginTop: 3 },
   menu: {
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
-    borderRadius: Radii.lg,
+    borderColor: Burgundy.glassBorderBright,
+    borderRadius: 22,
     overflow: 'hidden',
+    position: 'relative',
   },
   menuRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingHorizontal: 13,
-    paddingVertical: 13,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.line,
+    borderBottomColor: Burgundy.glassBorder,
   },
   menuRowLast: { borderBottomWidth: 0 },
-  pressed: { backgroundColor: Colors.creamWarm },
+  pressed: { backgroundColor: 'rgba(168, 22, 26, 0.32)' },
   menuIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: '#F0EEE7',
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: 'rgba(242, 181, 58, 0.16)',
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   menuCopy: { flex: 1, gap: 2 },
-  menuTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink },
-  menuSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  menuTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
+  menuSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
 });

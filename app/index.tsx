@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { Redirect } from 'expo-router';
-import { Colors } from '@/constants/theme';
+import { Burgundy } from '@/constants/theme';
 import { useAppStore } from '@/store/useAppStore';
 
 export default function EntryIndex() {
@@ -54,7 +54,7 @@ export default function EntryIndex() {
   }, [passwordRecoveryActive]);
 
   if (!checkedWebCallback) {
-    return <View style={{ flex: 1, backgroundColor: Colors.cream }} />;
+    return <View style={{ flex: 1, backgroundColor: Burgundy.wineDark }} />;
   }
 
   return <Redirect href="/onboarding/splash" />;

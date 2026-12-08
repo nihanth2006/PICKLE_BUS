@@ -2,7 +2,9 @@ import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { SectionTitle } from '@/components/common/SectionTitle';
@@ -37,6 +39,18 @@ export default function ManufacturerMoreScreen() {
     sub: string;
     route: string;
   }[] = [
+    {
+      icon: 'trending-up-outline',
+      title: 'Demand forecasting & batch plan',
+      sub: '2-month statistical forecast from approved ledgers & shop orders',
+      route: '/manufacturer/demand-forecasting',
+    },
+    {
+      icon: 'cube-outline',
+      title: 'Slow-moving stock & redistribution',
+      sub: 'Surplus inventory ageing, packet calculator & small shop offers',
+      route: '/manufacturer/slow-moving-stock',
+    },
     {
       icon: 'pricetags-outline',
       title: 'Manufacturer product catalog',
@@ -114,8 +128,8 @@ export default function ManufacturerMoreScreen() {
     {
       icon: 'journal-outline',
       title: 'Notebook digitization',
-      sub: 'Convert paper floor logs into records',
-      route: '/manufacturer/tools/notebook-digitization',
+      sub: 'Gemini Vision OCR & Excel ledger export',
+      route: '/manufacturer/notebook-digitization',
     },
   ];
 
@@ -176,6 +190,7 @@ export default function ManufacturerMoreScreen() {
     }[]
   ) => (
     <View style={styles.menu}>
+      <FrostedBackdrop />
       {items.map((item, idx) => (
         <Pressable
           key={item.title}
@@ -187,26 +202,27 @@ export default function ManufacturerMoreScreen() {
           ]}
         >
           <View style={styles.iconBox}>
-            <Ionicons name={item.icon} size={18} color={Colors.primaryGreen} />
+            <Ionicons name={item.icon} size={18} color={Burgundy.goldLight} />
           </View>
           <View style={styles.copy}>
             <Text style={styles.rowTitle}>{item.title}</Text>
             <Text style={styles.rowSub}>{item.sub}</Text>
           </View>
-          <Ionicons name="chevron-forward" size={16} color={Colors.muted} />
+          <Ionicons name="chevron-forward" size={16} color={Burgundy.creamMuted} />
         </Pressable>
       ))}
     </View>
   );
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas style={styles.root}>
       <TopBar title="Operations & Tools" avatarText={avatarInitials} />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <Pressable
           onPress={() => router.push('/manufacturer/profile')}
           style={({ pressed }) => [styles.orgCard, pressed && styles.pressed]}
         >
+          <FrostedBackdrop variant="elevated" intensity={28} />
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>{avatarInitials}</Text>
           </View>
@@ -232,43 +248,51 @@ export default function ManufacturerMoreScreen() {
         {renderGroup(accountItems)}
 
       </ScrollView>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 32 },
+  root: { flex: 1 },
+  scroll: { paddingHorizontal: 18, paddingBottom: 116 },
   orgCard: {
+    position: 'relative',
+    overflow: 'hidden',
     marginTop: 14,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glassElevated,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.lg,
     padding: 14,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    ...Shadows.card,
+    ...WebGlassStyle.elevated(Radii.lg),
   },
   pressed: { opacity: 0.9 },
   avatar: {
     width: 48,
     height: 48,
     borderRadius: 14,
-    backgroundColor: Colors.primaryGreen,
+    backgroundColor: Burgundy.chilliRed,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  avatarText: { fontFamily: Fonts.serif, fontSize: 18, color: Colors.white },
-  orgCopy: { flex: 1, gap: 2 },
-  orgName: { fontFamily: Fonts.serif, fontSize: 19, color: Colors.ink },
-  orgMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
-  menu: {
-    backgroundColor: Colors.white,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorderStrong,
+  },
+  avatarText: { fontFamily: Fonts.serif, fontSize: 18, color: Burgundy.cream },
+  orgCopy: { flex: 1, gap: 2 },
+  orgName: { fontFamily: Fonts.serif, fontSize: 19, color: Burgundy.cream },
+  orgMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
+  menu: {
+    position: 'relative',
+    backgroundColor: Burgundy.glass,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     overflow: 'hidden',
+    ...WebGlassStyle.card(Radii.lg),
   },
   row: {
     flexDirection: 'row',
@@ -277,19 +301,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 13,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.line,
+    borderBottomColor: Burgundy.glassBorder,
   },
   rowLast: { borderBottomWidth: 0 },
-  pressedRow: { backgroundColor: Colors.creamWarm },
+  pressedRow: { backgroundColor: Burgundy.creamSubtle },
   iconBox: {
     width: 36,
     height: 36,
     borderRadius: 10,
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.goldSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
   copy: { flex: 1, gap: 2 },
-  rowTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink },
-  rowSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  rowTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
+  rowSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
 });

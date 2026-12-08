@@ -2,7 +2,9 @@ import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -19,16 +21,18 @@ export default function SupplierQualityCertificateScreen() {
 
   if (!rec) {
     return (
-      <View style={styles.root}>
-        <TopBar title="Quality Certificate" showBack avatarText="GS" />
-        <EmptyState
-          icon="shield-checkmark-outline"
-          title="Certificate not found"
-          description="Unable to locate this lot inspection certificate."
-          actionLabel="Go back"
-          onAction={() => router.back()}
-        />
-      </View>
+      <BurgundyCanvas>
+        <View style={styles.root}>
+          <TopBar title="Quality Certificate" showBack avatarText="GS" />
+          <EmptyState
+            icon="shield-checkmark-outline"
+            title="Certificate not found"
+            description="Unable to locate this lot inspection certificate."
+            actionLabel="Go back"
+            onAction={() => router.back()}
+          />
+        </View>
+      </BurgundyCanvas>
     );
   }
 
@@ -36,22 +40,25 @@ export default function SupplierQualityCertificateScreen() {
     rec.status === 'ACCEPTED' ? 'green' : rec.status === 'REVIEW DUE' ? 'amber' : 'red';
 
   return (
-    <View style={styles.root}>
-      <TopBar title="Lot Certificate" showBack avatarText="GS" />
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <View style={styles.certCard}>
-          <View style={styles.certTop}>
-            <View style={styles.sealIcon}>
-              <Ionicons name="shield-checkmark" size={24} color={Colors.darkGreen} />
+    <BurgundyCanvas>
+      <View style={styles.root}>
+        <TopBar title="Lot Certificate" showBack avatarText="GS" />
+        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+          <View style={styles.certCard}>
+            <FrostedBackdrop variant="elevated" intensity={28} />
+            <View style={styles.certTop}>
+              <View style={styles.sealIcon}>
+                <Ionicons name="shield-checkmark" size={24} color={Burgundy.creamBtnText} />
+              </View>
+              <StatusBadge label={rec.status} tone={tone} />
             </View>
-            <StatusBadge label={rec.status} tone={tone} />
+            <Text style={styles.certNo}>{rec.certificateNo}</Text>
+            <Text style={styles.certTitle}>{rec.ingredientName}</Text>
+            <Text style={styles.certSub}>Lot {rec.lotId} · {rec.origin}</Text>
           </View>
-          <Text style={styles.certNo}>{rec.certificateNo}</Text>
-          <Text style={styles.certTitle}>{rec.ingredientName}</Text>
-          <Text style={styles.certSub}>Lot {rec.lotId} · {rec.origin}</Text>
-        </View>
 
         <View style={styles.card}>
+          <FrostedBackdrop intensity={22} />
           <Text style={styles.cardHeading}>Inspection measurements</Text>
           {[
             ['Inspection date', rec.inspectionDate],
@@ -68,16 +75,17 @@ export default function SupplierQualityCertificateScreen() {
         </View>
 
         <View style={styles.card}>
+          <FrostedBackdrop intensity={22} />
           <Text style={styles.cardHeading}>Traceability & QA notes</Text>
           <Text style={styles.notes}>{rec.notes}</Text>
           <View style={styles.traceItem}>
-            <Ionicons name="leaf-outline" size={16} color={Colors.primaryGreen} />
+            <Ionicons name="leaf-outline" size={16} color={Burgundy.mintText} />
             <Text style={styles.traceText}>
               Farm-gate harvest logged in Chittoor cluster & tagged with FPO lot barcode.
             </Text>
           </View>
           <View style={styles.traceItem}>
-            <Ionicons name="cube-outline" size={16} color={Colors.primaryGreen} />
+            <Ionicons name="cube-outline" size={16} color={Burgundy.mintText} />
             <Text style={styles.traceText}>
               Crate sample inspection completed before dispatch allocation.
             </Text>
@@ -87,65 +95,82 @@ export default function SupplierQualityCertificateScreen() {
         <Button
           title="Share certificate with buyer"
           fullWidth
-          leftIcon={<Ionicons name="share-outline" size={17} color={Colors.white} />}
+          leftIcon={<Ionicons name="share-outline" size={17} color={Burgundy.creamBtnText} />}
           onPress={() => showToast(`Certificate ${rec.certificateNo} shared in buyer chat`)}
           style={{ marginTop: 6 }}
         />
-      </ScrollView>
-    </View>
+        </ScrollView>
+      </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 32 },
+  root: { flex: 1 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 32,
+  },
   certCard: {
     marginTop: 14,
-    backgroundColor: Colors.darkGreen,
+    backgroundColor: Burgundy.glassElevated,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.xl,
     padding: 18,
     gap: 6,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.elevated(24),
   },
   certTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   sealIcon: {
     width: 42,
     height: 42,
     borderRadius: 12,
-    backgroundColor: Colors.turmericYellow,
+    backgroundColor: Burgundy.gold,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  certNo: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.goldLight, marginTop: 6 },
-  certTitle: { fontFamily: Fonts.serif, fontSize: 25, color: Colors.white },
-  certSub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.mintText },
+  certNo: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight, marginTop: 6 },
+  certTitle: { fontFamily: Fonts.serif, fontSize: 25, color: Burgundy.cream },
+  certSub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft },
   card: {
     marginTop: 14,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 15,
     gap: 8,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(18),
   },
-  cardHeading: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink, marginBottom: 2 },
+  cardHeading: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream, marginBottom: 2 },
   row: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     paddingVertical: 6,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.line,
+    borderBottomColor: Burgundy.glassBorder,
   },
   rowLast: { borderBottomWidth: 0, paddingBottom: 0 },
-  lbl: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted },
-  val: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.ink, textAlign: 'right', flex: 1, marginLeft: 12 },
-  notes: { fontFamily: Fonts.sans, fontSize: 13, lineHeight: 20, color: Colors.ink },
+  lbl: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted },
+  val: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.cream, textAlign: 'right', flex: 1, marginLeft: 12 },
+  notes: { fontFamily: Fonts.sans, fontSize: 13, lineHeight: 20, color: Burgundy.creamSoft },
   traceItem: {
     flexDirection: 'row',
     gap: 8,
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.mintBg,
+    borderWidth: 1,
+    borderColor: 'rgba(167, 227, 184, 0.28)',
     padding: 10,
     borderRadius: Radii.sm,
     alignItems: 'center',
   },
-  traceText: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Colors.darkGreen, flex: 1 },
+  traceText: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Burgundy.mintText, flex: 1 },
 });

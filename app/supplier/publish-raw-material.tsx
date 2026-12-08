@@ -12,7 +12,9 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
 import { StatusBadge } from '@/components/common/StatusBadge';
@@ -369,48 +371,54 @@ export default function PublishRawMaterialScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.root}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <TopBar title="Publish Raw Materials" showBack avatarText={avatarInitials} />
-      <ScrollView
-        contentContainerStyle={styles.scroll}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
+    <BurgundyCanvas>
+      <KeyboardAvoidingView
+        style={styles.root}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={styles.heroCard}>
-          <Text style={styles.heroKicker}>SUPPLIER TO MANUFACTURER MARKETPLACE</Text>
-          <Text style={styles.heroTitle}>Broadcast Available FPO Supply</Text>
-          <Text style={styles.heroSub}>
-            Published listings are saved in Supabase, shown in the Manufacturer Marketplace, and automatically alert matching buyers.
-          </Text>
-        </View>
-
-        {marketplaceMigrationPending && (
-          <View style={styles.warnBanner}>
-            <Ionicons name="server-outline" size={18} color={Colors.turmericText} />
-            <Text style={styles.warnBannerText}>
-              Run <Text style={{ fontFamily: Fonts.sansBold }}>supabase/two_way_marketplace_migration.sql</Text> in Supabase SQL Editor to activate live listing publishing, media uploads, and real-time notifications.
+        <TopBar title="Publish Raw Materials" showBack avatarText={avatarInitials} />
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.heroCard}>
+            <FrostedBackdrop variant="elevated" intensity={28} />
+            <Text style={styles.heroKicker}>SUPPLIER TO MANUFACTURER MARKETPLACE</Text>
+            <Text style={styles.heroTitle}>Broadcast Available FPO Supply</Text>
+            <Text style={styles.heroSub}>
+              Published listings are saved in Supabase, shown in the Manufacturer Marketplace, and automatically alert matching buyers.
             </Text>
           </View>
-        )}
 
-        {publishResultBanner && (
-          <View style={styles.successBanner}>
-            <Ionicons name="checkmark-circle" size={18} color={Colors.primaryGreen} />
-            <Text style={styles.successBannerText}>{publishResultBanner}</Text>
-          </View>
-        )}
+          {marketplaceMigrationPending && (
+            <View style={styles.warnBanner}>
+              <FrostedBackdrop intensity={20} />
+              <Ionicons name="server-outline" size={18} color={Burgundy.goldLight} />
+              <Text style={styles.warnBannerText}>
+                Run <Text style={{ fontFamily: Fonts.sansBold }}>supabase/two_way_marketplace_migration.sql</Text> in Supabase SQL Editor to activate live listing publishing, media uploads, and real-time notifications.
+              </Text>
+            </View>
+          )}
 
-        {errorMsg && (
-          <View style={styles.errBanner}>
-            <Ionicons name="alert-circle" size={18} color={Colors.chiliRedDark} />
-            <Text style={styles.errText}>{errorMsg}</Text>
-          </View>
-        )}
+          {publishResultBanner && (
+            <View style={styles.successBanner}>
+              <FrostedBackdrop intensity={20} />
+              <Ionicons name="checkmark-circle" size={18} color={Burgundy.mintText} />
+              <Text style={styles.successBannerText}>{publishResultBanner}</Text>
+            </View>
+          )}
+
+          {errorMsg && (
+            <View style={styles.errBanner}>
+              <FrostedBackdrop intensity={20} />
+              <Ionicons name="alert-circle" size={18} color={Burgundy.redText} />
+              <Text style={styles.errText}>{errorMsg}</Text>
+            </View>
+          )}
 
         <View style={styles.formCard}>
+          <FrostedBackdrop intensity={22} />
           <View style={styles.formHeaderRow}>
             <Text style={styles.formTitle}>
               {editingId ? 'Update Published Listing' : 'New Raw Material Offer'}
@@ -445,6 +453,7 @@ export default function PublishRawMaterialScreen() {
             value={rawMaterial}
             onChangeText={setRawMaterial}
             placeholder="e.g. Raw Mango, Guntur Red Chilli"
+            placeholderTextColor={Burgundy.creamMuted}
             style={styles.input}
           />
 
@@ -475,6 +484,7 @@ export default function PublishRawMaterialScreen() {
             value={qualityGrade}
             onChangeText={setQualityGrade}
             placeholder="e.g. Totapuri · Grade A"
+            placeholderTextColor={Burgundy.creamMuted}
             style={styles.input}
           />
 
@@ -540,6 +550,7 @@ export default function PublishRawMaterialScreen() {
                 value={harvestDate}
                 onChangeText={setHarvestDate}
                 placeholder="YYYY-MM-DD"
+                placeholderTextColor={Burgundy.creamMuted}
                 style={[styles.input, styles.tabular]}
               />
             </View>
@@ -549,6 +560,7 @@ export default function PublishRawMaterialScreen() {
                 value={expiresAt}
                 onChangeText={setExpiresAt}
                 placeholder="YYYY-MM-DD"
+                placeholderTextColor={Burgundy.creamMuted}
                 style={[styles.input, styles.tabular]}
               />
             </View>
@@ -561,17 +573,28 @@ export default function PublishRawMaterialScreen() {
                 value={deliveryLabel}
                 onChangeText={setDeliveryLabel}
                 placeholder="e.g. 2–3 working days"
+                placeholderTextColor={Burgundy.creamMuted}
                 style={styles.input}
               />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.label}>Lot ID</Text>
-              <TextInput value={lotId} onChangeText={setLotId} style={styles.input} />
+              <TextInput
+                value={lotId}
+                onChangeText={setLotId}
+                placeholderTextColor={Burgundy.creamMuted}
+                style={styles.input}
+              />
             </View>
           </View>
 
           <Text style={styles.label}>Farm cluster / pickup origin *</Text>
-          <TextInput value={origin} onChangeText={setOrigin} style={styles.input} />
+          <TextInput
+            value={origin}
+            onChangeText={setOrigin}
+            placeholderTextColor={Burgundy.creamMuted}
+            style={styles.input}
+          />
 
           <Text style={styles.label}>Pickup / delivery serviceable locations *</Text>
           <View style={styles.tagsWrap}>
@@ -586,7 +609,7 @@ export default function PublishRawMaterialScreen() {
                   <Ionicons
                     name={selected ? 'checkmark-circle' : 'add-circle-outline'}
                     size={13}
-                    color={selected ? Colors.white : Colors.primaryGreen}
+                    color={selected ? Burgundy.cream : Burgundy.goldLight}
                   />
                   <Text style={[styles.locTagText, selected && styles.locTagTextActive]}>
                     {loc}
@@ -600,6 +623,7 @@ export default function PublishRawMaterialScreen() {
               value={customLocation}
               onChangeText={setCustomLocation}
               placeholder="Add custom city, district or pin code"
+              placeholderTextColor={Burgundy.creamMuted}
               style={[styles.input, { flex: 1 }]}
             />
             <Button title="Add" compact variant="secondary" onPress={addCustomLocation} />
@@ -625,12 +649,14 @@ export default function PublishRawMaterialScreen() {
             value={description}
             onChangeText={setDescription}
             placeholder="Brix, moisture percentage, aflatoxin compliance, packaging type"
+            placeholderTextColor={Burgundy.creamMuted}
             multiline
             style={[styles.input, { minHeight: 72, textAlignVertical: 'top', paddingTop: 10 }]}
           />
 
           {/* Product Photos Uploader */}
           <View style={styles.uploadSection}>
+            <FrostedBackdrop variant="dark" intensity={18} />
             <View style={styles.uploadHeader}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.uploadTitle}>Product photos ({productImages.length})</Text>
@@ -643,9 +669,9 @@ export default function PublishRawMaterialScreen() {
                 disabled={uploadingPhoto}
                 leftIcon={
                   uploadingPhoto ? (
-                    <ActivityIndicator size="small" color={Colors.primaryGreen} />
+                    <ActivityIndicator size="small" color={Burgundy.cream} />
                   ) : (
-                    <Ionicons name="image-outline" size={15} color={Colors.primaryGreen} />
+                    <Ionicons name="image-outline" size={15} color={Burgundy.cream} />
                   )
                 }
                 onPress={handlePickProductPhoto}
@@ -666,7 +692,7 @@ export default function PublishRawMaterialScreen() {
                       }
                       style={styles.removeChip}
                     >
-                      <Ionicons name="close" size={12} color={Colors.white} />
+                      <Ionicons name="close" size={12} color={Burgundy.cream} />
                     </Pressable>
                   </View>
                 ))}
@@ -676,6 +702,7 @@ export default function PublishRawMaterialScreen() {
 
           {/* Quality Certificates Uploader */}
           <View style={styles.uploadSection}>
+            <FrostedBackdrop variant="dark" intensity={18} />
             <View style={styles.uploadHeader}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.uploadTitle}>
@@ -690,9 +717,9 @@ export default function PublishRawMaterialScreen() {
                 disabled={uploadingCert}
                 leftIcon={
                   uploadingCert ? (
-                    <ActivityIndicator size="small" color={Colors.primaryGreen} />
+                    <ActivityIndicator size="small" color={Burgundy.cream} />
                   ) : (
-                    <Ionicons name="document-attach-outline" size={15} color={Colors.primaryGreen} />
+                    <Ionicons name="document-attach-outline" size={15} color={Burgundy.cream} />
                   )
                 }
                 onPress={handlePickCertificate}
@@ -700,7 +727,7 @@ export default function PublishRawMaterialScreen() {
             </View>
             {qualityCertificates.map((cert, idx) => (
               <View key={`${cert.path}-${idx}`} style={styles.certPill}>
-                <Ionicons name="shield-checkmark" size={16} color={Colors.primaryGreen} />
+                <Ionicons name="shield-checkmark" size={16} color={Burgundy.mintText} />
                 <Text style={styles.certName} numberOfLines={1}>
                   {cert.name}
                 </Text>
@@ -709,7 +736,7 @@ export default function PublishRawMaterialScreen() {
                     setQualityCertificates((prev) => prev.filter((_, i) => i !== idx))
                   }
                 >
-                  <Ionicons name="trash-outline" size={15} color={Colors.chiliRedDark} />
+                  <Ionicons name="trash-outline" size={15} color={Burgundy.redText} />
                 </Pressable>
               </View>
             ))}
@@ -717,8 +744,9 @@ export default function PublishRawMaterialScreen() {
 
           {/* Auto-Match Preview Box */}
           <View style={styles.matchPreviewBox}>
+            <FrostedBackdrop variant="dark" intensity={18} />
             <View style={styles.matchPreviewHead}>
-              <Ionicons name="sparkles" size={16} color={Colors.primaryGreen} />
+              <Ionicons name="sparkles" size={16} color={Burgundy.goldLight} />
               <Text style={styles.matchPreviewTitle}>
                 {predictedMatches.length > 0
                   ? `${predictedMatches.length} active manufacturer request${predictedMatches.length === 1 ? '' : 's'} will be notified immediately`
@@ -743,7 +771,7 @@ export default function PublishRawMaterialScreen() {
             loading={submitting}
             disabled={submitting}
             fullWidth
-            leftIcon={<Ionicons name="megaphone-outline" size={17} color={Colors.white} />}
+            leftIcon={<Ionicons name="megaphone-outline" size={17} color={Burgundy.creamBtnText} />}
             onPress={handlePublish}
           />
         </View>
@@ -751,7 +779,8 @@ export default function PublishRawMaterialScreen() {
         <SectionTitle title={`Your published listings (${myFpoListings.length})`} />
         {myFpoListings.length === 0 ? (
           <View style={styles.emptyBox}>
-            <Ionicons name="leaf-outline" size={28} color={Colors.muted} />
+            <FrostedBackdrop intensity={22} />
+            <Ionicons name="leaf-outline" size={28} color={Burgundy.creamMuted} />
             <Text style={styles.emptyTitle}>No marketplace listings published yet</Text>
             <Text style={styles.emptySub}>
               Publish your first raw material offer above to showcase verified supply to manufacturers.
@@ -762,6 +791,7 @@ export default function PublishRawMaterialScreen() {
             const active = isListingActiveAndUnexpired(item);
             return (
               <View key={item.id} style={styles.listingCard}>
+                <FrostedBackdrop intensity={22} />
                 <View style={styles.listingTop}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.listingTitle}>
@@ -804,91 +834,118 @@ export default function PublishRawMaterialScreen() {
             );
           })
         )}
-      </ScrollView>
-    </KeyboardAvoidingView>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 40 },
+  root: { flex: 1 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 40,
+  },
   heroCard: {
     marginTop: 14,
-    backgroundColor: Colors.darkGreen,
+    backgroundColor: Burgundy.glassElevated,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.xl,
     padding: 16,
     gap: 5,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.elevated(24),
   },
-  heroKicker: { fontFamily: Fonts.sansBold, fontSize: 9, letterSpacing: 1, color: Colors.goldLight },
-  heroTitle: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.white },
-  heroSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.mintText, lineHeight: 16 },
+  heroKicker: { fontFamily: Fonts.sansBold, fontSize: 9, letterSpacing: 1, color: Burgundy.goldLight },
+  heroTitle: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.cream },
+  heroSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft, lineHeight: 16 },
   warnBanner: {
     marginTop: 12,
     flexDirection: 'row',
     gap: 8,
-    backgroundColor: Colors.turmericBanner,
+    backgroundColor: Burgundy.goldSoft,
     borderWidth: 1,
-    borderColor: '#EAD5A1',
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.md,
     padding: 11,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(16),
   },
-  warnBannerText: { flex: 1, fontFamily: Fonts.sans, fontSize: 11, color: Colors.turmericText, lineHeight: 16 },
+  warnBannerText: { flex: 1, fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.goldLight, lineHeight: 16 },
   successBanner: {
     marginTop: 12,
     flexDirection: 'row',
     gap: 8,
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.mintBg,
     borderWidth: 1,
-    borderColor: Colors.softGreenBorder,
+    borderColor: 'rgba(167, 227, 184, 0.35)',
     borderRadius: Radii.md,
     padding: 11,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(16),
   },
-  successBannerText: { flex: 1, fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.darkGreen, lineHeight: 17 },
+  successBannerText: { flex: 1, fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.mintText, lineHeight: 17 },
   errBanner: {
     marginTop: 12,
     flexDirection: 'row',
     gap: 8,
-    backgroundColor: Colors.chiliRedSoft,
+    backgroundColor: Burgundy.redBg,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 180, 172, 0.30)',
     borderRadius: Radii.md,
     padding: 11,
     alignItems: 'center',
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(16),
   },
-  errText: { flex: 1, fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.chiliRedDark },
+  errText: { flex: 1, fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.redText },
   formCard: {
     marginTop: 14,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 15,
     gap: 8,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(20),
   },
   formHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  formTitle: { fontFamily: Fonts.serif, fontSize: 19, color: Colors.ink },
-  clearLink: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.primaryGreen },
-  label: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.muted, marginTop: 4 },
+  formTitle: { fontFamily: Fonts.serif, fontSize: 19, color: Burgundy.cream },
+  clearLink: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.goldLight },
+  label: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.creamSoft, marginTop: 4 },
   presetRow: { gap: 7, paddingVertical: 2 },
   chip: {
     paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: Radii.pill,
     borderWidth: 1,
-    borderColor: Colors.line,
-    backgroundColor: Colors.creamWarm,
+    borderColor: Burgundy.glassBorder,
+    backgroundColor: Burgundy.glassDark,
   },
-  chipActive: { backgroundColor: Colors.darkGreen, borderColor: Colors.darkGreen },
-  chipText: { fontFamily: Fonts.sansSemiBold, fontSize: 11, color: Colors.ink },
-  chipTextActive: { color: Colors.white },
+  chipActive: { backgroundColor: Burgundy.chilliRed, borderColor: Burgundy.gold },
+  chipText: { fontFamily: Fonts.sansSemiBold, fontSize: 11, color: Burgundy.creamSoft },
+  chipTextActive: { color: Burgundy.cream },
   input: {
     minHeight: 42,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
     paddingHorizontal: 11,
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassInput,
     fontFamily: Fonts.sansMedium,
     fontSize: 13,
-    color: Colors.ink,
+    color: Burgundy.cream,
+    ...WebGlassStyle.input(14),
   },
   tabular: { fontVariant: ['tabular-nums'] },
   row2: { flexDirection: 'row', gap: 10 },
@@ -898,13 +955,14 @@ const styles = StyleSheet.create({
     height: 38,
     borderRadius: Radii.md,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
+    backgroundColor: Burgundy.glassDark,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  unitBtnActive: { backgroundColor: Colors.primaryGreen, borderColor: Colors.primaryGreen },
-  unitText: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink },
-  unitTextActive: { color: Colors.white },
+  unitBtnActive: { backgroundColor: Burgundy.chilliRed, borderColor: Burgundy.gold },
+  unitText: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.creamSoft },
+  unitTextActive: { color: Burgundy.cream },
   tagsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 2 },
   locTag: {
     flexDirection: 'row',
@@ -914,28 +972,31 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: Radii.pill,
     borderWidth: 1,
-    borderColor: Colors.softGreenBorder,
-    backgroundColor: Colors.paleGreen,
+    borderColor: Burgundy.glassBorder,
+    backgroundColor: Burgundy.glassDark,
   },
-  locTagActive: { backgroundColor: Colors.primaryGreen, borderColor: Colors.primaryGreen },
-  locTagText: { fontFamily: Fonts.sansSemiBold, fontSize: 11, color: Colors.primaryGreen },
-  locTagTextActive: { color: Colors.white },
+  locTagActive: { backgroundColor: Burgundy.chilliRed, borderColor: Burgundy.gold },
+  locTagText: { fontFamily: Fonts.sansSemiBold, fontSize: 11, color: Burgundy.goldLight },
+  locTagTextActive: { color: Burgundy.cream },
   customLocRow: { flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: 4 },
   uploadSection: {
     marginTop: 6,
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassDark,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
     padding: 11,
     gap: 8,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(16),
   },
   uploadHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  uploadTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink },
-  uploadSub: { fontFamily: Fonts.sans, fontSize: 10, color: Colors.muted },
+  uploadTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream },
+  uploadSub: { fontFamily: Fonts.sans, fontSize: 10, color: Burgundy.creamMuted },
   thumbRow: { gap: 8 },
   thumbCard: { position: 'relative' },
-  thumbImg: { width: 64, height: 64, borderRadius: Radii.md, backgroundColor: Colors.line },
+  thumbImg: { width: 64, height: 64, borderRadius: Radii.md, backgroundColor: Burgundy.glassDark },
   removeChip: {
     position: 'absolute',
     top: -4,
@@ -943,7 +1004,7 @@ const styles = StyleSheet.create({
     width: 20,
     height: 20,
     borderRadius: 10,
-    backgroundColor: Colors.chiliRed,
+    backgroundColor: Burgundy.chilliRed,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -951,61 +1012,72 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glassDark,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.sm,
     paddingHorizontal: 10,
     paddingVertical: 7,
   },
-  certName: { flex: 1, fontFamily: Fonts.sansMedium, fontSize: 11, color: Colors.ink },
+  certName: { flex: 1, fontFamily: Fonts.sansMedium, fontSize: 11, color: Burgundy.cream },
   matchPreviewBox: {
     marginTop: 4,
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.glassDark,
     borderWidth: 1,
-    borderColor: Colors.softGreenBorder,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.md,
     padding: 11,
     gap: 4,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(16),
   },
   matchPreviewHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  matchPreviewTitle: { flex: 1, fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.darkGreen },
-  matchPreviewItem: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.primaryGreen },
+  matchPreviewTitle: { flex: 1, fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.goldLight },
+  matchPreviewItem: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
   emptyBox: {
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 20,
     alignItems: 'center',
     gap: 6,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(18),
   },
-  emptyTitle: { fontFamily: Fonts.sansBold, fontSize: 14, color: Colors.ink },
-  emptySub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted, textAlign: 'center' },
+  emptyTitle: { fontFamily: Fonts.sansBold, fontSize: 14, color: Burgundy.cream },
+  emptySub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted, textAlign: 'center' },
   listingCard: {
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 14,
     marginBottom: 10,
     gap: 8,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(18),
   },
   listingTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
-  listingTitle: { fontFamily: Fonts.sansBold, fontSize: 14, color: Colors.ink },
-  listingMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted, marginTop: 2 },
+  listingTitle: { fontFamily: Fonts.sansBold, fontSize: 14, color: Burgundy.cream },
+  listingMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted, marginTop: 2 },
   listingStats: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassDark,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.sm,
     paddingHorizontal: 10,
     paddingVertical: 7,
   },
-  statText: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink, fontVariant: ['tabular-nums'] },
-  statPrice: { fontFamily: Fonts.serif, fontSize: 17, color: Colors.darkGreen, fontVariant: ['tabular-nums'] },
-  statMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  statText: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream, fontVariant: ['tabular-nums'] },
+  statPrice: { fontFamily: Fonts.serif, fontSize: 17, color: Burgundy.goldLight, fontVariant: ['tabular-nums'] },
+  statMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
   listingFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  locSummary: { flex: 1, fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  locSummary: { flex: 1, fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
 });

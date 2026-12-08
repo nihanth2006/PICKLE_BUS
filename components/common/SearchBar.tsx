@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { FrostedBackdrop } from './FrostedBackdrop';
 
 interface SearchBarProps {
   value: string;
@@ -18,19 +19,38 @@ export function SearchBar({
   rightLabel,
   onRightPress,
 }: SearchBarProps) {
+  const [focused, setFocused] = useState(false);
+
   return (
-    <View style={styles.container}>
-      <Ionicons name="search-outline" size={18} color={Colors.muted} />
+    <View
+      style={[
+        styles.container,
+        focused && styles.containerFocused,
+        WebGlassStyle.input(20),
+      ]}
+    >
+      <FrostedBackdrop
+        intensity={22}
+        variant="input"
+        highlightOpacity={focused ? 0.24 : 0.15}
+      />
+      <Ionicons
+        name="search-outline"
+        size={18}
+        color={focused ? Burgundy.goldLight : Burgundy.creamSoft}
+      />
       <TextInput
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
-        placeholderTextColor={Colors.muted}
+        placeholderTextColor={Burgundy.creamMuted}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         style={styles.input}
       />
       {value.length > 0 && (
         <Pressable onPress={() => onChangeText('')} hitSlop={8}>
-          <Ionicons name="close-circle" size={18} color={Colors.mutedLight} />
+          <Ionicons name="close-circle" size={18} color={Burgundy.creamMuted} />
         </Pressable>
       )}
       {rightLabel && onRightPress && (
@@ -46,25 +66,31 @@ const styles = StyleSheet.create({
   container: {
     height: 46,
     borderWidth: 1,
-    borderColor: Colors.line,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.white,
-    paddingHorizontal: 13,
+    borderColor: Burgundy.glassBorderBright,
+    borderRadius: Radii.pill,
+    backgroundColor: Burgundy.glassInput,
+    paddingHorizontal: 15,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 9,
     marginVertical: 10,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  containerFocused: {
+    borderColor: Burgundy.glassBorderStrong,
+    backgroundColor: 'rgba(116, 24, 20, 0.42)',
   },
   input: {
     flex: 1,
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Colors.ink,
+    color: Burgundy.cream,
     paddingVertical: 0,
   },
   rightLabel: {
     fontFamily: Fonts.sansBold,
     fontSize: 11,
-    color: Colors.primaryGreen,
+    color: Burgundy.goldLight,
   },
 });

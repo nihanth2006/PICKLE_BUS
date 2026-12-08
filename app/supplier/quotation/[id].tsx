@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
@@ -43,16 +45,18 @@ export default function SupplierQuotationDetailScreen() {
 
   if (!quote) {
     return (
-      <View style={styles.root}>
-        <TopBar title="Quotation Request" showBack avatarText="GS" />
-        <EmptyState
-          icon="document-text-outline"
-          title="Quotation not found"
-          description="Unable to locate this quotation request."
-          actionLabel="Back to quotations"
-          onAction={() => router.back()}
-        />
-      </View>
+      <BurgundyCanvas>
+        <View style={styles.root}>
+          <TopBar title="Quotation Request" showBack avatarText="GS" />
+          <EmptyState
+            icon="document-text-outline"
+            title="Quotation not found"
+            description="Unable to locate this quotation request."
+            actionLabel="Back to quotations"
+            onAction={() => router.back()}
+          />
+        </View>
+      </BurgundyCanvas>
     );
   }
 
@@ -79,28 +83,31 @@ export default function SupplierQuotationDetailScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.root}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <TopBar title={quote.id} showBack avatarText="GS" />
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <View style={styles.heroCard}>
-          <View style={styles.heroTop}>
-            <Text style={styles.quoteId}>{quote.id}</Text>
-            <StatusBadge label={quote.status} tone={tone} />
+    <BurgundyCanvas>
+      <KeyboardAvoidingView
+        style={styles.root}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <TopBar title={quote.id} showBack avatarText="GS" />
+        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+          <View style={styles.heroCard}>
+            <FrostedBackdrop variant="elevated" intensity={28} />
+            <View style={styles.heroTop}>
+              <Text style={styles.quoteId}>{quote.id}</Text>
+              <StatusBadge label={quote.status} tone={tone} />
+            </View>
+            <Text style={styles.buyer}>{quote.manufacturerName}</Text>
+            <Text style={styles.loc}>{quote.location}</Text>
+            <View style={styles.deadlinePill}>
+              <Ionicons name="time-outline" size={13} color={Burgundy.creamBtnText} />
+              <Text style={styles.deadlineText}>
+                Respond by {quote.deadline} ({quote.timeRemaining})
+              </Text>
+            </View>
           </View>
-          <Text style={styles.buyer}>{quote.manufacturerName}</Text>
-          <Text style={styles.loc}>{quote.location}</Text>
-          <View style={styles.deadlinePill}>
-            <Ionicons name="time-outline" size={13} color={Colors.darkGreen} />
-            <Text style={styles.deadlineText}>
-              Respond by {quote.deadline} ({quote.timeRemaining})
-            </Text>
-          </View>
-        </View>
 
         <View style={styles.card}>
+          <FrostedBackdrop intensity={22} />
           <Text style={styles.cardTitle}>Requirement specifications</Text>
           {[
             ['Ingredient', quote.ingredientName],
@@ -117,10 +124,11 @@ export default function SupplierQuotationDetailScreen() {
         </View>
 
         <View style={styles.card}>
+          <FrostedBackdrop intensity={22} />
           <Text style={styles.cardTitle}>Quality requirements</Text>
           {quote.qualityRequirements.map((req) => (
             <View key={req} style={styles.reqRow}>
-              <Ionicons name="checkmark-circle" size={16} color={Colors.primaryGreen} />
+              <Ionicons name="checkmark-circle" size={16} color={Burgundy.mintText} />
               <Text style={styles.reqText}>{req}</Text>
             </View>
           ))}
@@ -129,6 +137,7 @@ export default function SupplierQuotationDetailScreen() {
 
         {quote.status !== 'DECLINED' && (
           <View style={styles.card}>
+            <FrostedBackdrop intensity={22} />
             <Text style={styles.cardTitle}>Your quotation offer</Text>
             <View style={styles.formRow}>
               <View style={styles.formCol}>
@@ -137,6 +146,8 @@ export default function SupplierQuotationDetailScreen() {
                   value={priceStr}
                   onChangeText={setPriceStr}
                   keyboardType="numeric"
+                  placeholder="0"
+                  placeholderTextColor={Burgundy.creamMuted}
                   style={styles.input}
                 />
               </View>
@@ -146,15 +157,24 @@ export default function SupplierQuotationDetailScreen() {
                   value={freightStr}
                   onChangeText={setFreightStr}
                   keyboardType="numeric"
+                  placeholder="0"
+                  placeholderTextColor={Burgundy.creamMuted}
                   style={styles.input}
                 />
               </View>
             </View>
 
             <Text style={styles.inputLabel}>Payment terms</Text>
-            <TextInput value={terms} onChangeText={setTerms} style={styles.input} />
+            <TextInput
+              value={terms}
+              onChangeText={setTerms}
+              placeholder="Payment terms"
+              placeholderTextColor={Burgundy.creamMuted}
+              style={styles.input}
+            />
 
             <View style={styles.totalBanner}>
+              <FrostedBackdrop variant="elevated" intensity={24} />
               <Text style={styles.totalLbl}>Estimated total quotation value</Text>
               <Text style={styles.totalVal}>{formatINR(totalOffer)}</Text>
             </View>
@@ -210,28 +230,40 @@ export default function SupplierQuotationDetailScreen() {
         }}
         onCancel={() => setDeclineModal(false)}
       />
-    </KeyboardAvoidingView>
+      </KeyboardAvoidingView>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 32 },
+  root: { flex: 1 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 32,
+  },
   heroCard: {
     marginTop: 14,
-    backgroundColor: Colors.darkGreen,
+    backgroundColor: Burgundy.glassElevated,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.xl,
     padding: 18,
     gap: 4,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.elevated(24),
   },
   heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  quoteId: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.goldLight },
-  buyer: { fontFamily: Fonts.serif, fontSize: 23, color: Colors.white, marginTop: 4 },
-  loc: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.mintText },
+  quoteId: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.goldLight },
+  buyer: { fontFamily: Fonts.serif, fontSize: 23, color: Burgundy.cream, marginTop: 4 },
+  loc: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft },
   deadlinePill: {
     marginTop: 8,
     alignSelf: 'flex-start',
-    backgroundColor: Colors.turmericYellow,
+    backgroundColor: Burgundy.gold,
     borderRadius: Radii.pill,
     paddingHorizontal: 10,
     paddingVertical: 4,
@@ -239,62 +271,74 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
   },
-  deadlineText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.darkGreen },
+  deadlineText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.creamBtnText },
   card: {
     marginTop: 14,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 15,
     gap: 10,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(18),
   },
-  cardTitle: { fontFamily: Fonts.sansBold, fontSize: 14, color: Colors.ink },
+  cardTitle: { fontFamily: Fonts.sansBold, fontSize: 14, color: Burgundy.cream },
   specRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     paddingVertical: 6,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.line,
+    borderBottomColor: Burgundy.glassBorder,
   },
   specRowLast: { borderBottomWidth: 0, paddingBottom: 0 },
-  specKey: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted },
-  specVal: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.ink },
+  specKey: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted },
+  specVal: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.cream },
   reqRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  reqText: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.ink, flex: 1 },
+  reqText: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft, flex: 1 },
   noteBox: {
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassDark,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
     padding: 10,
     borderRadius: Radii.sm,
     fontFamily: Fonts.sans,
     fontSize: 12,
-    color: Colors.muted,
+    color: Burgundy.creamSoft,
     lineHeight: 18,
+    overflow: 'hidden',
   },
   formRow: { flexDirection: 'row', gap: 10 },
   formCol: { flex: 1, gap: 5 },
-  inputLabel: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.muted },
+  inputLabel: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.creamSoft },
   input: {
     height: 44,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
     paddingHorizontal: 12,
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassInput,
     fontFamily: Fonts.sansSemiBold,
     fontSize: 13,
-    color: Colors.ink,
+    color: Burgundy.cream,
+    ...WebGlassStyle.input(14),
   },
   totalBanner: {
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.glassElevated,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.md,
     padding: 12,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.elevated(20),
   },
-  totalLbl: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.primaryGreen },
-  totalVal: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.darkGreen },
+  totalLbl: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight },
+  totalVal: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.cream },
   btnStack: { gap: 10, marginTop: 4 },
   btnRow: { flexDirection: 'row', gap: 10 },
 });

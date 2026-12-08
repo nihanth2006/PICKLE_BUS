@@ -2,7 +2,9 @@ import React, { useEffect } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { SectionTitle } from '@/components/common/SectionTitle';
@@ -70,7 +72,7 @@ export default function SupplierDashboardScreen() {
     .reduce((sum, i) => sum + i.amount, 0);
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas>
       <TopBar avatarText={avatarInitials} />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         {/* Org Header */}
@@ -98,9 +100,10 @@ export default function SupplierDashboardScreen() {
         {!isVerified && (
           <Pressable
             onPress={() => router.push('/supplier/profile')}
-            style={({ pressed }) => [styles.verifyNotice, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.verifyNotice, WebGlassStyle.card(20), pressed && styles.pressed]}
           >
-            <Ionicons name="shield-half-outline" size={18} color={Colors.turmericText} />
+            <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
+            <Ionicons name="shield-half-outline" size={18} color={Burgundy.goldLight} />
             <View style={{ flex: 1 }}>
               <Text style={styles.verifyTitle}>
                 FPO Verification: {verificationStatus}
@@ -115,8 +118,9 @@ export default function SupplierDashboardScreen() {
         {/* Revenue Hero */}
         <Pressable
           onPress={() => router.push('/supplier/analytics')}
-          style={({ pressed }) => [styles.heroCard, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.heroCard, WebGlassStyle.elevated(24), pressed && styles.pressed]}
         >
+          <FrostedBackdrop intensity={30} variant="elevated" highlightOpacity={0.26} />
           <View style={styles.heroLeft}>
             <Text style={styles.heroKicker}>SUPPLIER MARKETPLACE OVERVIEW</Text>
             <Text style={styles.heroValue}>₹4.82L</Text>
@@ -135,10 +139,11 @@ export default function SupplierDashboardScreen() {
 
         {/* Dedicated Marketplace Cards (Direction 2 + Direction 1) */}
         <SectionTitle title="Two-way marketplace" />
-        <View style={styles.mktCard}>
+        <View style={[styles.mktCard, WebGlassStyle.card(22)]}>
+          <FrostedBackdrop intensity={24} variant="default" highlightOpacity={0.22} />
           <View style={styles.mktCardTop}>
             <View style={styles.mktIconWrap}>
-              <Ionicons name="megaphone-outline" size={20} color={Colors.primaryGreen} />
+              <Ionicons name="megaphone-outline" size={20} color={Burgundy.goldLight} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.mktTitle}>Publish Raw Materials</Text>
@@ -158,7 +163,7 @@ export default function SupplierDashboardScreen() {
               <Button
                 title="Publish New Raw Material"
                 compact
-                leftIcon={<Ionicons name="add-circle-outline" size={16} color={Colors.white} />}
+                leftIcon={<Ionicons name="add-circle-outline" size={16} color={Burgundy.creamBtnText} />}
                 onPress={() => router.push('/supplier/publish-raw-material')}
               />
             </View>
@@ -167,11 +172,12 @@ export default function SupplierDashboardScreen() {
 
         <Pressable
           onPress={() => router.push('/supplier/incoming-requests')}
-          style={({ pressed }) => [styles.mktCard, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.mktCard, WebGlassStyle.card(22), pressed && styles.pressed]}
         >
+          <FrostedBackdrop intensity={24} variant="default" highlightOpacity={0.22} />
           <View style={styles.mktCardTop}>
-            <View style={[styles.mktIconWrap, { backgroundColor: Colors.turmericBanner }]}>
-              <Ionicons name="git-compare-outline" size={20} color={Colors.turmericText} />
+            <View style={styles.mktIconWrap}>
+              <Ionicons name="git-compare-outline" size={20} color={Burgundy.goldLight} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.mktTitle}>Incoming Manufacturer Requests</Text>
@@ -205,14 +211,15 @@ export default function SupplierDashboardScreen() {
 
           <View style={styles.mktLinkFooter}>
             <Text style={styles.mktLinkText}>Open Incoming Requests & Submit Quotations</Text>
-            <Ionicons name="chevron-forward" size={16} color={Colors.primaryGreen} />
+            <Ionicons name="chevron-forward" size={16} color={Burgundy.goldLight} />
           </View>
         </Pressable>
 
         {/* Needs Your Attention */}
-        <View style={styles.attentionCard}>
+        <View style={[styles.attentionCard, WebGlassStyle.card(20)]}>
+          <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
           <View style={styles.attentionHead}>
-            <Ionicons name="alert-circle" size={18} color={Colors.turmericText} />
+            <Ionicons name="alert-circle" size={18} color={Burgundy.goldLight} />
             <Text style={styles.attentionTitle}>Needs your attention</Text>
           </View>
           <Pressable
@@ -222,7 +229,7 @@ export default function SupplierDashboardScreen() {
             <Text style={styles.attentionText}>
               {newIncomingCount + openSupplyInquiries} incoming procurement request{newIncomingCount + openSupplyInquiries === 1 ? '' : 's'} awaiting quote/response
             </Text>
-            <Ionicons name="chevron-forward" size={15} color={Colors.turmericText} />
+            <Ionicons name="chevron-forward" size={15} color={Burgundy.goldLight} />
           </Pressable>
           <Pressable
             onPress={() => router.push('/supplier/(tabs)/orders')}
@@ -231,7 +238,7 @@ export default function SupplierDashboardScreen() {
             <Text style={styles.attentionText}>
               {newOrders} new purchase order awaiting confirmation
             </Text>
-            <Ionicons name="chevron-forward" size={15} color={Colors.turmericText} />
+            <Ionicons name="chevron-forward" size={15} color={Burgundy.goldLight} />
           </Pressable>
           <Pressable
             onPress={() => router.push('/supplier/(tabs)/inventory')}
@@ -240,7 +247,7 @@ export default function SupplierDashboardScreen() {
             <Text style={styles.attentionText}>
               {lowStockItems.length} ingredient lot{lowStockItems.length === 1 ? '' : 's'} low or out of stock
             </Text>
-            <Ionicons name="chevron-forward" size={15} color={Colors.turmericText} />
+            <Ionicons name="chevron-forward" size={15} color={Burgundy.goldLight} />
           </Pressable>
         </View>
 
@@ -276,10 +283,11 @@ export default function SupplierDashboardScreen() {
             <Pressable
               key={act.label}
               onPress={() => router.push(act.route as any)}
-              style={({ pressed }) => [styles.quickCard, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.quickCard, WebGlassStyle.card(20), pressed && styles.pressed]}
             >
+              <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
               <View style={styles.quickIcon}>
-                <Ionicons name={act.icon} size={20} color={Colors.primaryGreen} />
+                <Ionicons name={act.icon} size={20} color={Burgundy.goldLight} />
               </View>
               <Text style={styles.quickLabel}>{act.label}</Text>
               <Text style={styles.quickSub}>{act.sub}</Text>
@@ -290,22 +298,38 @@ export default function SupplierDashboardScreen() {
         {/* 4 KPI Cards */}
         <SectionTitle title="Business overview" actionLabel="Analytics" onActionPress={() => router.push('/supplier/analytics')} />
         <View style={styles.kpiGrid}>
-          <Pressable onPress={() => router.push('/supplier/(tabs)/inventory')} style={styles.kpiCard}>
+          <Pressable
+            onPress={() => router.push('/supplier/(tabs)/inventory')}
+            style={({ pressed }) => [styles.kpiCard, WebGlassStyle.card(20), pressed && styles.pressed]}
+          >
+            <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
             <Text style={styles.kpiKicker}>ACTIVE STOCK</Text>
             <Text style={styles.kpiValue}>{formatWeight(totalAvailableKg)}</Text>
             <Text style={styles.kpiSub}>{ingredients.length} active lots</Text>
           </Pressable>
-          <Pressable onPress={() => router.push('/supplier/(tabs)/orders')} style={styles.kpiCard}>
+          <Pressable
+            onPress={() => router.push('/supplier/(tabs)/orders')}
+            style={({ pressed }) => [styles.kpiCard, WebGlassStyle.card(20), pressed && styles.pressed]}
+          >
+            <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
             <Text style={styles.kpiKicker}>ACTIVE ORDERS</Text>
             <Text style={styles.kpiValue}>{activeOrders}</Text>
             <Text style={styles.kpiSub}>{newOrders} awaiting confirm</Text>
           </Pressable>
-          <Pressable onPress={() => router.push('/supplier/quotations')} style={styles.kpiCard}>
+          <Pressable
+            onPress={() => router.push('/supplier/quotations')}
+            style={({ pressed }) => [styles.kpiCard, WebGlassStyle.card(20), pressed && styles.pressed]}
+          >
+            <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
             <Text style={styles.kpiKicker}>OPEN QUOTES</Text>
             <Text style={styles.kpiValue}>{pendingQuotes}</Text>
             <Text style={styles.kpiSub}>RFQs & inquiries</Text>
           </Pressable>
-          <Pressable onPress={() => router.push('/supplier/quality')} style={styles.kpiCard}>
+          <Pressable
+            onPress={() => router.push('/supplier/quality')}
+            style={({ pressed }) => [styles.kpiCard, WebGlassStyle.card(20), pressed && styles.pressed]}
+          >
+            <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
             <Text style={styles.kpiKicker}>QA PASS RATE</Text>
             <Text style={styles.kpiValue}>98.2%</Text>
             <Text style={styles.kpiSub}>{locationText}</Text>
@@ -322,8 +346,9 @@ export default function SupplierDashboardScreen() {
           <Pressable
             key={shp.id}
             onPress={() => router.push('/supplier/(tabs)/deliveries')}
-            style={({ pressed }) => [styles.listCard, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.listCard, WebGlassStyle.card(20), pressed && styles.pressed]}
           >
+            <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
             <View style={styles.listTop}>
               <Text style={styles.listId}>{shp.id} · {shp.orderId}</Text>
               <StatusBadge
@@ -348,8 +373,9 @@ export default function SupplierDashboardScreen() {
           <Pressable
             key={item.id}
             onPress={() => router.push(`/supplier/stock-update/${item.id}` as any)}
-            style={({ pressed }) => [styles.listCard, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.listCard, WebGlassStyle.card(20), pressed && styles.pressed]}
           >
+            <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
             <View style={styles.listTop}>
               <Text style={styles.listTitle}>{item.name}</Text>
               <StatusBadge
@@ -363,30 +389,40 @@ export default function SupplierDashboardScreen() {
           </Pressable>
         ))}
       </ScrollView>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 28 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 116,
+  },
   orgHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: 14,
     marginBottom: 14,
+    gap: 8,
   },
   orgCopy: { flex: 1, gap: 2 },
-  orgTitle: { fontFamily: Fonts.serif, fontSize: 24, color: Colors.ink },
-  orgSub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted },
+  orgTitle: { fontFamily: Fonts.serif, fontSize: 24, color: Burgundy.cream },
+  orgSub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted },
   heroCard: {
-    backgroundColor: Colors.darkGreen,
+    backgroundColor: Burgundy.glassElevated,
     borderRadius: Radii.xl,
     padding: 18,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
+    overflow: 'hidden',
+    position: 'relative',
   },
   pressed: { opacity: 0.88 },
   heroLeft: { flex: 1, gap: 4 },
@@ -394,143 +430,159 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sansBold,
     fontSize: 9,
     letterSpacing: 1,
-    color: Colors.goldLight,
+    color: Burgundy.goldLight,
   },
-  heroValue: { fontFamily: Fonts.serif, fontSize: 32, color: Colors.white },
-  heroTrend: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Colors.mintText },
+  heroValue: { fontFamily: Fonts.serif, fontSize: 32, color: Burgundy.cream },
+  heroTrend: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Burgundy.creamSoft },
   ringWrap: { alignItems: 'center', justifyContent: 'center' },
   ringCircle: {
     width: 72,
     height: 72,
     borderRadius: 36,
-    borderWidth: 4,
-    borderColor: Colors.turmericYellow,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 3.5,
+    borderColor: Burgundy.gold,
+    backgroundColor: Burgundy.glassDark,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  ringPct: { fontFamily: Fonts.sansBold, fontSize: 16, color: Colors.white },
-  ringLbl: { fontFamily: Fonts.sans, fontSize: 9, color: Colors.mintText },
+  ringPct: { fontFamily: Fonts.sansBold, fontSize: 16, color: Burgundy.cream },
+  ringLbl: { fontFamily: Fonts.sans, fontSize: 9, color: Burgundy.creamSoft },
   attentionCard: {
     marginTop: 14,
-    backgroundColor: Colors.turmericBanner,
+    backgroundColor: Burgundy.goldSoft,
     borderWidth: 1,
-    borderColor: '#EAD5A1',
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.lg,
     padding: 14,
+    overflow: 'hidden',
+    position: 'relative',
   },
   attentionHead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
-  attentionTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.turmericText },
+  attentionTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.goldLight },
   attentionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: 7,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#EBD9AD',
+    borderBottomColor: Burgundy.glassBorder,
   },
   attentionRowLast: { borderBottomWidth: 0, paddingBottom: 2 },
-  attentionText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Colors.ink, flex: 1 },
+  attentionText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Burgundy.cream, flex: 1 },
   quickGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   quickCard: {
     width: '48.4%',
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorderBright,
     borderRadius: Radii.lg,
     padding: 13,
     gap: 4,
+    overflow: 'hidden',
+    position: 'relative',
   },
   quickIcon: {
     width: 36,
     height: 36,
     borderRadius: 10,
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.goldSoft,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 4,
   },
-  quickLabel: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink },
-  quickSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  quickLabel: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
+  quickSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
   kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   kpiCard: {
     width: '48.4%',
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorderBright,
     borderRadius: Radii.lg,
     padding: 14,
     gap: 3,
+    overflow: 'hidden',
+    position: 'relative',
   },
-  kpiKicker: { fontFamily: Fonts.sansBold, fontSize: 9, letterSpacing: 0.7, color: Colors.muted },
-  kpiValue: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.darkGreen },
-  kpiSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  kpiKicker: { fontFamily: Fonts.sansBold, fontSize: 9, color: Burgundy.goldLight, letterSpacing: 0.7 },
+  kpiValue: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.cream },
+  kpiSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
   listCard: {
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorderBright,
     borderRadius: Radii.lg,
     padding: 14,
     marginBottom: 10,
     gap: 4,
+    overflow: 'hidden',
+    position: 'relative',
   },
   listTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  listId: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.primaryGreen },
-  listTitle: { fontFamily: Fonts.sansBold, fontSize: 14, color: Colors.ink },
-  listMeta: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted },
+  listId: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight },
+  listTitle: { fontFamily: Fonts.sansBold, fontSize: 14, color: Burgundy.cream },
+  listMeta: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted },
   verifyNotice: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 10,
-    backgroundColor: Colors.turmericBanner,
+    backgroundColor: Burgundy.goldSoft,
     borderWidth: 1,
-    borderColor: '#EAD5A1',
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.lg,
     padding: 12,
     marginBottom: 12,
+    overflow: 'hidden',
+    position: 'relative',
   },
-  verifyTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.turmericText },
-  verifyBody: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.ink, lineHeight: 16, marginTop: 2 },
+  verifyTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.goldLight },
+  verifyBody: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft, lineHeight: 16, marginTop: 2 },
   mktCard: {
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorderBright,
     borderRadius: Radii.lg,
     padding: 14,
     marginBottom: 10,
     gap: 10,
+    overflow: 'hidden',
+    position: 'relative',
   },
   mktCardTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   mktIconWrap: {
     width: 38,
     height: 38,
     borderRadius: 11,
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.goldSoft,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  mktTitle: { fontFamily: Fonts.sansBold, fontSize: 14, color: Colors.ink },
-  mktSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted, lineHeight: 16, marginTop: 2 },
+  mktTitle: { fontFamily: Fonts.sansBold, fontSize: 14, color: Burgundy.cream },
+  mktSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted, lineHeight: 16, marginTop: 2 },
   mktBtnsRow: { flexDirection: 'row', gap: 8 },
   latestReqPreview: {
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassDark,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
     padding: 10,
     gap: 3,
   },
   latestReqTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  latestReqTitle: { flex: 1, fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.darkGreen },
-  latestReqScore: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.primaryGreen },
-  latestReqMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  latestReqTitle: { flex: 1, fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream },
+  latestReqScore: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight },
+  latestReqMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
   mktLinkFooter: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingTop: 6,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Colors.line,
+    borderTopColor: Burgundy.glassBorder,
   },
-  mktLinkText: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.primaryGreen },
+  mktLinkText: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.goldLight },
 });

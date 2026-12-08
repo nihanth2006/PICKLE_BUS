@@ -9,7 +9,8 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { Button } from '@/components/common/Button';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { formatINR, formatWeight } from '@/utils/format';
@@ -46,6 +47,7 @@ export function FpoProfileModal({
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Pressable style={styles.sheetLarge} onPress={(e) => e.stopPropagation()}>
+          <FrostedBackdrop variant="elevated" intensity={38} />
           <View style={styles.modalHeader}>
             <View style={{ flex: 1 }}>
               <Text style={styles.modalKicker}>REGISTERED FPO PROFILE</Text>
@@ -55,7 +57,7 @@ export function FpoProfileModal({
               </Text>
             </View>
             <Pressable onPress={onClose} style={styles.closeBtn}>
-              <Ionicons name="close" size={20} color={Colors.ink} />
+              <Ionicons name="close" size={20} color={Burgundy.cream} />
             </Pressable>
           </View>
 
@@ -91,6 +93,7 @@ export function FpoProfileModal({
             </View>
 
             <View style={styles.sectionBlock}>
+              <FrostedBackdrop />
               <Text style={styles.blockTitle}>Serviceable Delivery Locations</Text>
               <Text style={styles.blockBody}>
                 {fpoRecord.serviceableLocations.length > 0
@@ -100,6 +103,7 @@ export function FpoProfileModal({
             </View>
 
             <View style={styles.sectionBlock}>
+              <FrostedBackdrop />
               <Text style={styles.blockTitle}>
                 Active Raw Material Inventory ({fpoRecord.inventory.length})
               </Text>
@@ -125,6 +129,7 @@ export function FpoProfileModal({
             </View>
 
             <View style={styles.sectionBlock}>
+              <FrostedBackdrop />
               <Text style={styles.blockTitle}>
                 Quality Inspection History ({fpoRecord.qualityRecords.length})
               </Text>
@@ -151,6 +156,7 @@ export function FpoProfileModal({
             </View>
 
             <View style={styles.sectionBlock}>
+              <FrostedBackdrop />
               <Text style={styles.blockTitle}>
                 Delivery & Shipment Track Record ({fpoRecord.shipments.length})
               </Text>
@@ -233,6 +239,7 @@ export function CompareFposModal({
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Pressable style={styles.sheetLarge} onPress={(e) => e.stopPropagation()}>
+          <FrostedBackdrop variant="elevated" intensity={38} />
           <View style={styles.modalHeader}>
             <View style={{ flex: 1 }}>
               <Text style={styles.modalKicker}>SIDE-BY-SIDE COMPARISON</Text>
@@ -241,7 +248,7 @@ export function CompareFposModal({
               </Text>
             </View>
             <Pressable onPress={onClose} style={styles.closeBtn}>
-              <Ionicons name="close" size={20} color={Colors.ink} />
+              <Ionicons name="close" size={20} color={Burgundy.cream} />
             </Pressable>
           </View>
 
@@ -250,6 +257,7 @@ export function CompareFposModal({
               <View style={styles.compareRow}>
                 {items.map((item) => (
                   <View key={item.id} style={styles.compareCol}>
+                    <FrostedBackdrop />
                     <View style={styles.compareHead}>
                       <Text style={styles.compareRank}>Rank #{item.rankPosition}</Text>
                       <Text style={styles.compareName} numberOfLines={2}>
@@ -348,6 +356,7 @@ export function IssuePoModal({
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+          <FrostedBackdrop variant="elevated" intensity={38} />
           <View style={styles.modalHeader}>
             <View style={{ flex: 1 }}>
               <Text style={styles.modalKicker}>CONFIRM PURCHASE ORDER</Text>
@@ -357,13 +366,13 @@ export function IssuePoModal({
               </Text>
             </View>
             <Pressable onPress={onClose} style={styles.closeBtn}>
-              <Ionicons name="close" size={20} color={Colors.ink} />
+              <Ionicons name="close" size={20} color={Burgundy.cream} />
             </Pressable>
           </View>
 
           {errorText ? (
             <View style={styles.errBox}>
-              <Ionicons name="alert-circle" size={16} color={Colors.chiliRedDark} />
+              <Ionicons name="alert-circle" size={16} color={Burgundy.redText} />
               <Text style={styles.errText}>{errorText}</Text>
             </View>
           ) : null}
@@ -411,6 +420,7 @@ export function IssuePoModal({
           </View>
 
           <View style={styles.summaryStrip}>
+            <FrostedBackdrop variant="elevated" intensity={24} />
             <View>
               <Text style={styles.summaryLabel}>TOTAL PO VALUE</Text>
               <Text style={styles.summaryNote}>Deliver to: {requirement.deliveryAddress}</Text>
@@ -470,6 +480,7 @@ export function RequestQuoteModal({
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+          <FrostedBackdrop variant="elevated" intensity={38} />
           <View style={styles.modalHeader}>
             <View style={{ flex: 1 }}>
               <Text style={styles.modalKicker}>REQUEST QUOTATION (RFQ)</Text>
@@ -480,13 +491,13 @@ export function RequestQuoteModal({
               </Text>
             </View>
             <Pressable onPress={onClose} style={styles.closeBtn}>
-              <Ionicons name="close" size={20} color={Colors.ink} />
+              <Ionicons name="close" size={20} color={Burgundy.cream} />
             </Pressable>
           </View>
 
           {errorText ? (
             <View style={styles.errBox}>
-              <Ionicons name="alert-circle" size={16} color={Colors.chiliRedDark} />
+              <Ionicons name="alert-circle" size={16} color={Burgundy.redText} />
               <Text style={styles.errText}>{errorText}</Text>
             </View>
           ) : null}
@@ -606,6 +617,7 @@ export function SplitProcurementModal({
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Pressable style={styles.sheetLarge} onPress={(e) => e.stopPropagation()}>
+          <FrostedBackdrop variant="elevated" intensity={38} />
           <View style={styles.modalHeader}>
             <View style={{ flex: 1 }}>
               <Text style={styles.modalKicker}>MULTI-FPO SPLIT PROCUREMENT</Text>
@@ -617,13 +629,13 @@ export function SplitProcurementModal({
               </Text>
             </View>
             <Pressable onPress={onClose} style={styles.closeBtn}>
-              <Ionicons name="close" size={20} color={Colors.ink} />
+              <Ionicons name="close" size={20} color={Burgundy.cream} />
             </Pressable>
           </View>
 
           {errorText ? (
             <View style={styles.errBox}>
-              <Ionicons name="alert-circle" size={16} color={Colors.chiliRedDark} />
+              <Ionicons name="alert-circle" size={16} color={Burgundy.redText} />
               <Text style={styles.errText}>{errorText}</Text>
             </View>
           ) : null}
@@ -634,6 +646,7 @@ export function SplitProcurementModal({
               const overStock = qtyVal > r.availableQuantity;
               return (
                 <View key={r.fpoId} style={styles.splitCard}>
+                  <FrostedBackdrop />
                   <View style={styles.splitTop}>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.miniTitle}>
@@ -685,6 +698,7 @@ export function SplitProcurementModal({
           </ScrollView>
 
           <View style={styles.summaryStrip}>
+            <FrostedBackdrop variant="elevated" intensity={24} />
             <View>
               <Text style={styles.summaryLabel}>
                 ALLOCATED {totalAllocated} / {requirement.requiredQuantity} {requirement.unit}
@@ -718,24 +732,39 @@ export function SplitProcurementModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(23,62,41,0.48)',
+    backgroundColor: 'rgba(18, 3, 3, 0.72)',
     justifyContent: 'flex-end',
+    alignItems: 'center',
   },
   sheet: {
-    backgroundColor: Colors.white,
+    width: '100%',
+    maxWidth: 460,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: 'rgba(66, 14, 13, 0.78)',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderBright,
     padding: 20,
     gap: 12,
     maxHeight: '88%',
+    ...WebGlassStyle.elevated(28),
   },
   sheetLarge: {
-    backgroundColor: Colors.white,
+    width: '100%',
+    maxWidth: 460,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: 'rgba(66, 14, 13, 0.78)',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderBright,
     padding: 20,
     gap: 12,
     maxHeight: '90%',
+    ...WebGlassStyle.elevated(28),
   },
   modalHeader: {
     flexDirection: 'row',
@@ -746,15 +775,17 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sansBold,
     fontSize: 10,
     letterSpacing: 0.9,
-    color: Colors.primaryGreen,
+    color: Burgundy.goldLight,
   },
-  modalTitle: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.ink, marginTop: 2 },
-  modalSub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted, marginTop: 2 },
+  modalTitle: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.cream, marginTop: 2 },
+  modalSub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted, marginTop: 2 },
   closeBtn: {
     width: 34,
     height: 34,
     borderRadius: 10,
-    backgroundColor: Colors.creamDark,
+    backgroundColor: Burgundy.glassDark,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -763,24 +794,29 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 10,
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassDark,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
     padding: 12,
   },
   metaCell: { width: '47%', gap: 3 },
-  metaLabel: { fontFamily: Fonts.sansBold, fontSize: 9, color: Colors.muted, letterSpacing: 0.6 },
-  metaVal: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.ink },
+  metaLabel: { fontFamily: Fonts.sansBold, fontSize: 9, color: Burgundy.creamMuted, letterSpacing: 0.6 },
+  metaVal: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.cream },
   sectionBlock: {
-    backgroundColor: Colors.cream,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
     padding: 12,
     gap: 8,
+    ...WebGlassStyle.card(18),
   },
-  blockTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.darkGreen },
-  blockBody: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.ink, lineHeight: 18 },
-  emptySmall: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted },
+  blockTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.goldLight },
+  blockBody: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft, lineHeight: 18 },
+  emptySmall: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted },
   miniRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -788,106 +824,122 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingTop: 6,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Colors.line,
+    borderTopColor: Burgundy.glassBorder,
   },
-  miniTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink },
-  miniSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted, marginTop: 1 },
-  miniPrice: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.primaryGreen },
+  miniTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream },
+  miniSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted, marginTop: 1 },
+  miniPrice: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.goldLight },
   modalActions: { flexDirection: 'row', gap: 10, paddingTop: 4 },
   compareRow: { flexDirection: 'row', gap: 12, paddingBottom: 10 },
   compareCol: {
     width: 210,
-    backgroundColor: Colors.cream,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 12,
     gap: 6,
+    ...WebGlassStyle.card(18),
   },
   compareHead: {
-    backgroundColor: Colors.darkGreen,
+    backgroundColor: Burgundy.glassElevated,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.md,
     padding: 10,
     gap: 3,
     marginBottom: 4,
   },
-  compareRank: { fontFamily: Fonts.sansBold, fontSize: 10, color: Colors.goldLight },
-  compareName: { fontFamily: Fonts.sansBold, fontSize: 14, color: Colors.white },
-  compareLoc: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.mintText },
+  compareRank: { fontFamily: Fonts.sansBold, fontSize: 10, color: Burgundy.goldLight },
+  compareName: { fontFamily: Fonts.sansBold, fontSize: 14, color: Burgundy.cream },
+  compareLoc: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.mintText },
   compareScoreBox: {
     marginTop: 4,
     alignSelf: 'flex-start',
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: Burgundy.goldSoft,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: Radii.sm,
   },
-  compareScore: { fontFamily: Fonts.serif, fontSize: 15, color: Colors.goldLight },
+  compareScore: { fontFamily: Fonts.serif, fontSize: 15, color: Burgundy.goldLight },
   compareCell: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingVertical: 4,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.line,
+    borderBottomColor: Burgundy.glassBorder,
     gap: 6,
   },
-  compareLbl: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
-  compareVal: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.ink, textAlign: 'right', flexShrink: 1 },
+  compareLbl: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
+  compareVal: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.cream, textAlign: 'right', flexShrink: 1 },
   formField: { gap: 5 },
-  fieldLabel: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.ink },
+  fieldLabel: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.creamSoft },
   input: {
     height: 44,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
     paddingHorizontal: 12,
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Colors.ink,
-    backgroundColor: Colors.white,
+    color: Burgundy.cream,
+    backgroundColor: Burgundy.glassInput,
+    ...WebGlassStyle.input(14),
   },
-  inputError: { borderColor: Colors.chiliRed },
+  inputError: { borderColor: Burgundy.redText },
   readonlyField: {
     height: 44,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
     paddingHorizontal: 12,
     justifyContent: 'center',
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassDark,
   },
-  readonlyVal: { fontFamily: Fonts.sansBold, fontSize: 14, color: Colors.darkGreen },
+  readonlyVal: { fontFamily: Fonts.sansBold, fontSize: 14, color: Burgundy.goldLight },
   row2: { flexDirection: 'row', gap: 10 },
   summaryStrip: {
+    position: 'relative',
+    overflow: 'hidden',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.glassElevated,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderBright,
     borderRadius: Radii.md,
     padding: 12,
     gap: 10,
+    ...WebGlassStyle.elevated(22),
   },
-  summaryLabel: { fontFamily: Fonts.sansBold, fontSize: 10, color: Colors.primaryGreen, letterSpacing: 0.5 },
-  summaryNote: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.darkGreen, marginTop: 2, maxWidth: 220 },
-  summaryVal: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.darkGreen },
+  summaryLabel: { fontFamily: Fonts.sansBold, fontSize: 10, color: Burgundy.goldLight, letterSpacing: 0.5 },
+  summaryNote: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft, marginTop: 2, maxWidth: 220 },
+  summaryVal: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.cream },
   errBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: Colors.chiliRedSoft,
+    backgroundColor: Burgundy.redBg,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 180, 172, 0.35)',
     borderRadius: Radii.md,
     padding: 10,
   },
-  errText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Colors.chiliRedDark, flex: 1 },
-  warnInline: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Colors.chiliRedDark },
+  errText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Burgundy.redText, flex: 1 },
+  warnInline: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Burgundy.redText },
   splitCard: {
-    backgroundColor: Colors.creamWarm,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
     padding: 12,
     gap: 8,
+    ...WebGlassStyle.card(18),
   },
   splitTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
   splitInputRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
@@ -895,13 +947,13 @@ const styles = StyleSheet.create({
     width: 90,
     height: 38,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.sm,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glassInput,
     paddingHorizontal: 10,
     fontFamily: Fonts.sansBold,
     fontSize: 13,
-    color: Colors.ink,
+    color: Burgundy.cream,
     textAlign: 'right',
   },
   splitSubtotal: {
@@ -909,6 +961,6 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     fontFamily: Fonts.sansBold,
     fontSize: 14,
-    color: Colors.darkGreen,
+    color: Burgundy.goldLight,
   },
 });

@@ -1,5 +1,6 @@
 {
   "name": "PicklePro Intelligence",
   "description": "Discover and purchase authentic Indian pickles with personalized recommendations, easy order tracking, and seamless payment options for a delightful shopping experience.",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

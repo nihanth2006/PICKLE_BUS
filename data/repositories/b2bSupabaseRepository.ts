@@ -2,8 +2,15 @@ import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import {
   AppNotification,
   AuditLogEntry,
+  BatchDateHistoryEntry,
+  BatchMaterialReturn,
+  BatchPackagingLine,
+  BatchQualityCheckItem,
+  BatchStatusHistoryEntry,
+  BatchTimelineEvent,
   ChatMessage,
   Conversation,
+  FinishedBatchInventoryLot,
   FinishedGoodSku,
   FpoMarketplaceQuote,
   FpoProductListing,
@@ -12,7 +19,11 @@ import {
   FpoRequestRecipient,
   InvoiceRecord,
   ManufacturerComplaint,
+  ManufacturerInventoryLot,
   ManufacturerListingMatch,
+  NotebookDigitizationRecord,
+  PickleRecipe,
+  PlantEmployee,
   ProcurementNotification,
   ProcurementRequirement,
   ProductionBatch,
@@ -24,6 +35,10 @@ import {
   SplitAllocationPlan,
   SupplierIngredient,
   SupplierOrder,
+  WholesaleShopProspect,
+  RepackagingJob,
+  WholesaleOffer,
+  WholesaleOrder,
 } from '@/types';
 
 export interface B2BSyncPayload {
@@ -34,7 +49,12 @@ export interface B2BSyncPayload {
   qualityRecords?: QualityRecord[];
   invoices?: InvoiceRecord[];
   batches?: ProductionBatch[];
+  pickleRecipes?: PickleRecipe[];
+  inventoryLots?: ManufacturerInventoryLot[];
+  plantEmployees?: PlantEmployee[];
   finishedGoods?: FinishedGoodSku[];
+  finishedInventoryLots?: FinishedBatchInventoryLot[];
+  digitizedNotebooks?: NotebookDigitizationRecord[];
   manufacturerComplaints?: ManufacturerComplaint[];
   auditLogs?: AuditLogEntry[];
   conversations?: Conversation[];
@@ -203,12 +223,106 @@ function mapBatch(r: any): ProductionBatch {
     productName: r.product_name,
     recipeVersion: r.recipe_version,
     targetKg: Number(r.target_kg),
-    actualKg: Number(r.actual_kg),
+    actualKg: Number(r.actual_kg ?? 0),
     operator: r.operator,
     startedAt: r.started_at,
     status: r.status,
     validations: Array.isArray(r.validations) ? r.validations : [],
     lotsUsed: Array.isArray(r.lots_used) ? r.lots_used : [],
+    isDraft: r.is_draft != null ? Boolean(r.is_draft) : undefined,
+    batchType: r.batch_type ?? undefined,
+    productId: r.product_id ?? undefined,
+    recipeId: r.recipe_id ?? undefined,
+    productionLocation: r.production_location ?? undefined,
+    productionNotes: r.production_notes ?? undefined,
+    timezone: r.timezone ?? undefined,
+    team: r.team && typeof r.team === 'object' && Object.keys(r.team).length > 0 ? r.team : undefined,
+    allocations: Array.isArray(r.allocations) && r.allocations.length > 0 ? r.allocations : undefined,
+    stages: Array.isArray(r.stages) && r.stages.length > 0 ? r.stages : undefined,
+    curing: r.curing && typeof r.curing === 'object' && Object.keys(r.curing).length > 0 ? r.curing : undefined,
+    qualityPlan: Array.isArray(r.quality_plan) && r.quality_plan.length > 0 ? r.quality_plan : undefined,
+    packagingPlan:
+      r.packaging_plan && typeof r.packaging_plan === 'object' && Object.keys(r.packaging_plan).length > 0
+        ? r.packaging_plan
+        : undefined,
+    packagingLines: Array.isArray(r.packaging_lines) && r.packaging_lines.length > 0 ? r.packaging_lines : undefined,
+    reconciliation:
+      r.reconciliation && typeof r.reconciliation === 'object' && Object.keys(r.reconciliation).length > 0
+        ? r.reconciliation
+        : undefined,
+    releaseRecord:
+      r.release_record && typeof r.release_record === 'object' && Object.keys(r.release_record).length > 0
+        ? r.release_record
+        : undefined,
+    manufacturingDate: r.manufacturing_date ? String(r.manufacturing_date).slice(0, 10) : undefined,
+    expiryDate: r.expiry_date ? String(r.expiry_date).slice(0, 10) : undefined,
+    releasedAt: r.released_at ?? undefined,
+    releasedBy: r.released_by ?? undefined,
+    publishedToShop: r.published_to_shop != null ? Boolean(r.published_to_shop) : undefined,
+    materialReturns: Array.isArray(r.material_returns) && r.material_returns.length > 0 ? r.material_returns : undefined,
+    timelineEvents: Array.isArray(r.timeline_events) && r.timeline_events.length > 0 ? r.timeline_events : undefined,
+    dates: r.dates && typeof r.dates === 'object' && Object.keys(r.dates).length > 0 ? r.dates : undefined,
+    statusHistory:
+      Array.isArray(r.status_history) && r.status_history.length > 0 ? r.status_history : undefined,
+  };
+}
+
+function mapFinishedInventoryLot(r: any): FinishedBatchInventoryLot {
+  return {
+    id: String(r.id),
+    batchId: String(r.batch_id),
+    productId: String(r.product_id),
+    productName: r.product_name ?? '',
+    jarSize: r.jar_size ?? '500 g',
+    jarGrams: Number(r.jar_grams ?? 500),
+    acceptedJars: Number(r.accepted_jars ?? 0),
+    reservedJars: Number(r.reserved_jars ?? 0),
+    soldJars: Number(r.sold_jars ?? 0),
+    sellingPrice: Number(r.selling_price ?? 249),
+    manufacturingDate: r.manufacturing_date ? String(r.manufacturing_date).slice(0, 10) : '',
+    expiryDate: r.expiry_date ? String(r.expiry_date).slice(0, 10) : '',
+    batchCode: r.batch_code ?? String(r.batch_id),
+    labelVersion: r.label_version ?? '',
+    storageInstructions: r.storage_instructions ?? '',
+    shelfLifeLabel: r.shelf_life_label ?? '',
+    releasedAt: r.released_at ?? new Date().toISOString(),
+    releasedBy: r.released_by ?? '',
+    publishedToShop: Boolean(r.published_to_shop),
+    publishedAt: r.published_at ?? undefined,
+    status: r.status ?? 'Released',
+    statusReason: r.status_reason ?? undefined,
+  };
+}
+
+function mapInventoryLot(r: any): ManufacturerInventoryLot {
+  return {
+    id: String(r.id),
+    materialName: r.material_name,
+    supplierName: r.supplier_name,
+    lotId: r.lot_id,
+    availableQty: Number(r.available_qty ?? 0),
+    reservedQty: Number(r.reserved_qty ?? 0),
+    unit: r.unit ?? 'kg',
+    purchaseDate: r.purchase_date ? String(r.purchase_date).slice(0, 10) : '',
+    dispatchDate: r.dispatch_date ? String(r.dispatch_date).slice(0, 10) : undefined,
+    receivedDate: r.received_date ? String(r.received_date).slice(0, 10) : '',
+    inspectionDate: r.inspection_date ? String(r.inspection_date).slice(0, 10) : '',
+    acceptanceDate: r.acceptance_date ? String(r.acceptance_date).slice(0, 10) : undefined,
+    expiryDate: r.expiry_date ? String(r.expiry_date).slice(0, 10) : undefined,
+    qualityStatus: r.quality_status ?? 'Accepted',
+    storageLocation: r.storage_location ?? 'Jeedimetla Store',
+  };
+}
+
+function mapPlantEmployee(r: any): PlantEmployee {
+  return {
+    id: String(r.id),
+    employeeCode: r.employee_code ?? '',
+    fullName: r.full_name,
+    role: r.role,
+    shift: r.shift ?? 'Morning Shift (06:00 - 14:00)',
+    unitName: r.unit_name ?? 'Jeedimetla Unit A',
+    isActive: r.is_active != null ? Boolean(r.is_active) : true,
   };
 }
 
@@ -477,6 +591,158 @@ export const b2bSupabaseRepository = {
         supabase.from('procurement_requests').select('*').order('created_at', { ascending: false }),
       ]);
 
+      // Optional Phase 1 & Phase 2 production tables (gracefully ignored if migration has not run yet)
+      let pickleRecipes: PickleRecipe[] | undefined;
+      let inventoryLots: ManufacturerInventoryLot[] | undefined;
+      let plantEmployees: PlantEmployee[] | undefined;
+      let finishedInventoryLots: FinishedBatchInventoryLot[] | undefined;
+      let digitizedNotebooks: NotebookDigitizationRecord[] | undefined;
+      let dateHistoryByBatch: Record<string, BatchDateHistoryEntry[]> = {};
+      let timelineByBatch: Record<string, BatchTimelineEvent[]> = {};
+
+      try {
+        const [recRes, recIngRes, recStgRes, lotsRes, empRes, dhRes, finLotsRes, evtRes, nbRes] = await Promise.all([
+          supabase.from('pickle_recipes').select('*').order('created_at', { ascending: true }),
+          supabase.from('recipe_ingredients').select('*').order('sort_order', { ascending: true }),
+          supabase.from('recipe_stages').select('*').order('stage_number', { ascending: true }),
+          supabase.from('manufacturer_inventory_lots').select('*').order('material_name', { ascending: true }),
+          supabase.from('manufacturer_employees').select('*').eq('is_active', true),
+          supabase.from('batch_date_history').select('*').order('recorded_at', { ascending: false }),
+          supabase.from('finished_inventory_lots').select('*').order('expiry_date', { ascending: true }),
+          supabase.from('batch_timeline_events').select('*').order('recorded_at', { ascending: false }),
+          supabase.from('notebook_digitizations').select('*').order('created_at', { ascending: false }),
+        ]);
+
+        if (!recRes.error && Array.isArray(recRes.data) && recRes.data.length > 0) {
+          const ingRows = !recIngRes.error && Array.isArray(recIngRes.data) ? recIngRes.data : [];
+          const stgRows = !recStgRes.error && Array.isArray(recStgRes.data) ? recStgRes.data : [];
+          pickleRecipes = recRes.data.map((r: any) => ({
+            id: String(r.id),
+            productId: r.product_id,
+            productName: r.product_name,
+            recipeName: r.recipe_name,
+            version: r.version,
+            approvalStatus: r.approval_status,
+            baseYieldKg: Number(r.base_yield_kg ?? 50),
+            curingRequired: Boolean(r.curing_required),
+            curingMethod: r.curing_method ?? 'Not Applicable',
+            defaultCuringDays: Number(r.default_curing_days ?? 0),
+            shelfLifeMonths: Number(r.shelf_life_months ?? 12),
+            shelfLifeLabel: r.shelf_life_label ?? `${Number(r.shelf_life_months ?? 12)} months from packaging`,
+            qualityChecks: Array.isArray(r.quality_checks) ? r.quality_checks : [],
+            defaultPackaging: r.default_packaging ?? {},
+            ingredients: ingRows
+              .filter((ri: any) => ri.recipe_id === r.id)
+              .map((ri: any) => ({
+                id: String(ri.id),
+                ingredientName: ri.ingredient_name,
+                quantity: Number(ri.quantity),
+                unit: ri.unit,
+                isOptional: Boolean(ri.is_optional),
+                sortOrder: Number(ri.sort_order ?? 0),
+              })),
+            stages: stgRows
+              .filter((rs: any) => rs.recipe_id === r.id)
+              .map((rs: any) => ({
+                id: String(rs.id),
+                stageNumber: Number(rs.stage_number),
+                title: rs.title,
+                description: rs.description ?? '',
+                defaultDurationHours: Number(rs.default_duration_hours ?? 2),
+                requiresSupervisorVerification: Boolean(rs.requires_supervisor_verification),
+              })),
+            notes: r.notes ?? '',
+          }));
+        }
+
+        if (!lotsRes.error && Array.isArray(lotsRes.data) && lotsRes.data.length > 0) {
+          inventoryLots = lotsRes.data.map(mapInventoryLot);
+        }
+        if (!empRes.error && Array.isArray(empRes.data) && empRes.data.length > 0) {
+          plantEmployees = empRes.data.map(mapPlantEmployee);
+        }
+        if (!dhRes.error && Array.isArray(dhRes.data)) {
+          for (const d of dhRes.data) {
+            const bid = String(d.batch_id);
+            if (!dateHistoryByBatch[bid]) dateHistoryByBatch[bid] = [];
+            dateHistoryByBatch[bid].push({
+              id: String(d.id),
+              domain: d.domain,
+              eventLabel: d.event_label,
+              dateKind: d.date_kind,
+              recordedAt: d.recorded_at,
+              actorName: d.actor_name ?? '',
+              note: d.note ?? undefined,
+            });
+          }
+        }
+        if (!finLotsRes.error && Array.isArray(finLotsRes.data)) {
+          finishedInventoryLots = finLotsRes.data.map(mapFinishedInventoryLot);
+        }
+        if (!evtRes.error && Array.isArray(evtRes.data)) {
+          for (const ev of evtRes.data) {
+            const bid = String(ev.batch_id);
+            if (!timelineByBatch[bid]) timelineByBatch[bid] = [];
+            timelineByBatch[bid].push({
+              id: String(ev.id),
+              batchId: bid,
+              eventType: ev.event_type ?? '',
+              actorName: ev.actor_name ?? '',
+              actorRole: ev.actor_role ?? '',
+              recordedAt: ev.recorded_at ?? new Date().toISOString(),
+              previousValue: ev.previous_value ?? '',
+              newValue: ev.new_value ?? '',
+              reason: ev.reason ?? '',
+            });
+          }
+        }
+        if (!nbRes.error && Array.isArray(nbRes.data)) {
+          digitizedNotebooks = nbRes.data.map((r: any) => {
+            const rawStatus = r.approval_status;
+            const approvalStatus =
+              rawStatus === 'Approved' || rawStatus === 'Rejected'
+                ? rawStatus
+                : 'Pending Approval';
+            return {
+              id: String(r.id),
+              title: String(r.title ?? 'Handwritten Sales Register'),
+              sourceFileName: String(r.source_file_name ?? ''),
+              mimeType: String(r.mime_type ?? 'image/jpeg'),
+              detectedColumns: Array.isArray(r.detected_columns) ? r.detected_columns : [],
+              entries: Array.isArray(r.entries) ? r.entries : [],
+              reportedTotalQty: r.reported_total_qty ?? '',
+              reportedTotalSales: r.reported_total_sales ?? '',
+              calculatedTotalQty: Number(r.calculated_total_qty ?? 0),
+              calculatedTotalSales: Number(r.calculated_total_sales ?? 0),
+              confirmedBy: String(r.confirmed_by ?? ''),
+              createdAt: String(r.created_at ?? new Date().toISOString()),
+              approvalStatus,
+              approvedBy: r.approved_by ?? undefined,
+              approvedAt: r.approved_at ?? undefined,
+              approvalNote: r.approval_note ?? undefined,
+              approvalHistory: Array.isArray(r.approval_history) ? r.approval_history : [],
+              sourceFingerprint: r.source_fingerprint ?? undefined,
+            };
+          });
+        }
+      } catch {
+        // Optional Phase 1/2 tables not migrated yet; client seed defaults remain active
+      }
+
+      const mappedBatches =
+        !batRes.error && batRes.data && batRes.data.length > 0
+          ? batRes.data.map((r: any) => {
+              const b = mapBatch(r);
+              if (dateHistoryByBatch[b.id]?.length) {
+                b.dateHistory = dateHistoryByBatch[b.id];
+              }
+              if (timelineByBatch[b.id]?.length) {
+                b.timelineEvents = timelineByBatch[b.id];
+              }
+              return b;
+            })
+          : undefined;
+
       return {
         supplierIngredients: !ingRes.error && ingRes.data && ingRes.data.length > 0 ? ingRes.data.map(mapIngredient) : undefined,
         quotations: !qtRes.error && qtRes.data && qtRes.data.length > 0 ? qtRes.data.map(mapQuotation) : undefined,
@@ -484,8 +750,13 @@ export const b2bSupabaseRepository = {
         shipments: !shpRes.error && shpRes.data && shpRes.data.length > 0 ? shpRes.data.map(mapShipment) : undefined,
         qualityRecords: !qcRes.error && qcRes.data && qcRes.data.length > 0 ? qcRes.data.map(mapQuality) : undefined,
         invoices: !invRes.error && invRes.data && invRes.data.length > 0 ? invRes.data.map(mapInvoice) : undefined,
-        batches: !batRes.error && batRes.data && batRes.data.length > 0 ? batRes.data.map(mapBatch) : undefined,
+        batches: mappedBatches,
+        pickleRecipes,
+        inventoryLots,
+        plantEmployees,
         finishedGoods: !fgRes.error && fgRes.data && fgRes.data.length > 0 ? fgRes.data.map(mapFinishedGood) : undefined,
+        finishedInventoryLots,
+        digitizedNotebooks,
         manufacturerComplaints: !cmpRes.error && cmpRes.data && cmpRes.data.length > 0 ? cmpRes.data.map(mapMfgComplaint) : undefined,
         auditLogs: !audRes.error && audRes.data && audRes.data.length > 0 ? audRes.data.map(mapAuditLog) : undefined,
         conversations: !convRes.error && convRes.data && convRes.data.length > 0 ? convRes.data.map(mapConversation) : undefined,
@@ -630,7 +901,7 @@ export const b2bSupabaseRepository = {
     if (!supabase) return;
     const { data: userRes } = await supabase.auth.getUser();
     if (!userRes.user) return;
-    await supabase.from('production_batches').upsert({
+    const basePayload = {
       id: batch.id,
       owner_id: userRes.user.id,
       product_name: batch.productName,
@@ -642,7 +913,49 @@ export const b2bSupabaseRepository = {
       status: batch.status,
       validations: batch.validations,
       lots_used: batch.lotsUsed,
+    };
+
+    const phase1Payload = {
+      ...basePayload,
+      is_draft: Boolean(batch.isDraft),
+      batch_type: batch.batchType ?? 'Regular',
+      product_id: batch.productId ?? null,
+      recipe_id: batch.recipeId ?? null,
+      production_location: batch.productionLocation ?? 'Jeedimetla Plant · Unit A',
+      production_notes: batch.productionNotes ?? '',
+      timezone: batch.timezone ?? 'Asia/Kolkata',
+      team: batch.team ?? {},
+      allocations: batch.allocations ?? [],
+      stages: batch.stages ?? [],
+      curing: batch.curing ?? {},
+      quality_plan: batch.qualityPlan ?? [],
+      packaging_plan: batch.packagingPlan ?? {},
+      dates: batch.dates ?? {},
+      status_history: batch.statusHistory ?? [],
+      updated_at: new Date().toISOString(),
+    };
+
+    const phase2Res = await supabase.from('production_batches').upsert({
+      ...phase1Payload,
+      packaging_lines: batch.packagingLines ?? [],
+      reconciliation: batch.reconciliation ?? {},
+      release_record: batch.releaseRecord ?? {},
+      manufacturing_date: batch.manufacturingDate ?? null,
+      expiry_date: batch.expiryDate ?? null,
+      released_at: batch.releasedAt ?? null,
+      released_by: batch.releasedBy ?? null,
+      published_to_shop: Boolean(batch.publishedToShop),
+      material_returns: batch.materialReturns ?? [],
+      timeline_events: batch.timelineEvents ?? [],
     });
+
+    if (phase2Res.error) {
+      const phase1Res = await supabase.from('production_batches').upsert(phase1Payload);
+      if (phase1Res.error) {
+        await supabase.from('production_batches').upsert(basePayload);
+      }
+    }
+
     if (audit) {
       await supabase.from('audit_logs').insert({
         id: audit.id,
@@ -652,6 +965,357 @@ export const b2bSupabaseRepository = {
         target_id: audit.targetId,
         timestamp_label: audit.timestamp,
       });
+    }
+  },
+
+  async saveStructuredProductionBatch(
+    batch: ProductionBatch,
+    audit: AuditLogEntry,
+    newDateEntries: BatchDateHistoryEntry[] = [],
+    newStatusEntry?: BatchStatusHistoryEntry,
+    updatedLots: ManufacturerInventoryLot[] = [],
+    newTimelineEvent?: BatchTimelineEvent,
+    newMaterialReturn?: BatchMaterialReturn
+  ): Promise<{ persistedToDb: boolean; error?: string }> {
+    if (!supabase) return { persistedToDb: false };
+    try {
+      const { data: userRes } = await supabase.auth.getUser();
+      if (!userRes.user) return { persistedToDb: false };
+      const ownerId = userRes.user.id;
+
+      await this.upsertProductionBatch(batch, audit);
+
+      if (batch.allocations && batch.allocations.length > 0) {
+        await supabase.from('batch_allocations').upsert(
+          batch.allocations.map((a) => ({
+            id: `${batch.id}-${a.id}`,
+            batch_id: batch.id,
+            owner_id: ownerId,
+            ingredient_name: a.ingredientName,
+            required_qty: a.requiredQty,
+            planned_qty: a.plannedQty,
+            allocated_qty: a.allocatedQty,
+            actual_consumed_qty: a.actualConsumedQty ?? null,
+            unit: a.unit,
+            lot_record_id: a.selectedLots[0]?.lotRecordId ?? null,
+            lot_code: a.selectedLots.map((l) => l.lotId).join(', '),
+            available_qty_snapshot: a.selectedLots.reduce((s, l) => s + l.availableSnapshot, 0),
+            variance_qty: a.varianceQty,
+            allocation_status: a.allocationStatus,
+            deviation_reason: a.deviationReason,
+            deviation_approved: a.deviationApproved,
+            deviation_approved_by: a.deviationApprovedBy,
+            allocated_at: batch.isDraft ? null : new Date().toISOString(),
+          }))
+        );
+      }
+
+      if (batch.stages && batch.stages.length > 0) {
+        await supabase.from('batch_process_stages').upsert(
+          batch.stages.map((st) => ({
+            id: `${batch.id}-${st.id}`,
+            batch_id: batch.id,
+            owner_id: ownerId,
+            stage_number: st.stageNumber,
+            title: st.title,
+            assigned_operator: st.assignedOperator,
+            planned_start_at: st.plannedStartAt,
+            actual_start_at: st.actualStartAt ?? null,
+            expected_completion_at: st.expectedCompletionAt,
+            actual_completion_at: st.actualCompletionAt ?? null,
+            actual_quantity_kg: st.actualQuantityKg ?? null,
+            rejected_quantity_kg: st.rejectedQuantityKg ?? null,
+            wastage_quantity_kg: st.wastageQuantityKg ?? null,
+            equipment_used: st.equipmentUsed ?? '',
+            status: st.status,
+            observations: st.observations,
+            photo_uri: st.photoUri ?? '',
+            supervisor_verified: st.supervisorVerified,
+            verified_by: st.verifiedBy ?? '',
+            verified_at: st.verifiedAt ?? null,
+          }))
+        );
+      }
+
+      if (batch.curing) {
+        await supabase.from('batch_curing_plans').upsert({
+          batch_id: batch.id,
+          owner_id: ownerId,
+          curing_required: batch.curing.curingRequired,
+          method: batch.curing.method,
+          vessel_id: batch.curing.vesselId,
+          start_at: batch.curing.startDateTime || null,
+          expected_duration_days: batch.curing.expectedDurationDays,
+          expected_completion_at: batch.curing.expectedCompletionDate || null,
+          planned_inspection_dates: batch.curing.plannedInspectionDates,
+          actual_inspection_dates: batch.curing.actualInspectionDates,
+          revised_completion_at: batch.curing.revisedCompletionDate ?? null,
+          extension_reason: batch.curing.extensionReason ?? '',
+          extended_by: batch.curing.extendedBy ?? '',
+          extended_at: batch.curing.extendedAt ?? null,
+          actual_completion_at: batch.curing.actualCompletionDate ?? null,
+          final_approval_at: batch.curing.finalApprovalDate ?? null,
+          approved_by: batch.curing.approvedBy ?? '',
+          status: batch.curing.status,
+        });
+      }
+
+      if (batch.qualityPlan && batch.qualityPlan.length > 0) {
+        await supabase.from('batch_quality_checks').upsert(
+          batch.qualityPlan.map((q: BatchQualityCheckItem) => ({
+            id: `${batch.id}-${q.id}`,
+            batch_id: batch.id,
+            owner_id: ownerId,
+            name: q.name,
+            applicable: q.applicable,
+            expected_criteria: q.expectedCriteria || q.acceptanceCriteria,
+            actual_result: q.actualResult ?? '',
+            status: q.status,
+            inspector_name: q.checkedBy ?? '',
+            inspected_at: q.checkedAt ?? null,
+            observations: q.notes ?? '',
+            evidence_uri: q.evidenceUri ?? '',
+            corrective_action: q.correctiveAction ?? '',
+            reinspection_result: q.reinspectionResult ?? '',
+            reinspected_at: q.reinspectedAt ?? null,
+            approval_status: q.approvalStatus ?? 'Pending',
+          }))
+        );
+      }
+
+      if (batch.packagingPlan) {
+        await supabase.from('batch_packaging_plans').upsert({
+          batch_id: batch.id,
+          owner_id: ownerId,
+          packaging_type: batch.packagingPlan.packagingType,
+          jar_material: batch.packagingPlan.jarMaterial,
+          jar_size: batch.packagingPlan.jarSize,
+          planned_jars: batch.packagingPlan.plannedJars,
+          packaging_material_lot: batch.packagingPlan.packagingMaterialLot,
+          label_version: batch.packagingPlan.labelVersion,
+          batch_code: batch.packagingPlan.batchCode,
+          storage_instructions: batch.packagingPlan.storageInstructions,
+          planned_date: batch.packagingPlan.plannedDate || null,
+          start_date: batch.packagingPlan.startDate ?? null,
+          completion_date: batch.packagingPlan.completionDate ?? null,
+          filling_date: batch.packagingPlan.fillingDate ?? null,
+          final_inspection_date: batch.packagingPlan.finalInspectionDate ?? null,
+        });
+      }
+
+      if (batch.packagingLines && batch.packagingLines.length > 0) {
+        await supabase.from('batch_packaging_lines').upsert(
+          batch.packagingLines.map((line: BatchPackagingLine) => ({
+            id: `${batch.id}-${line.id}`,
+            batch_id: batch.id,
+            owner_id: ownerId,
+            jar_size: line.jarSize,
+            jar_grams: line.jarGrams,
+            jars_filled: line.jarsFilled,
+            accepted_jars: line.acceptedJars,
+            rejected_jars: line.rejectedJars,
+            packaging_wastage_kg: line.packagingWastageKg,
+            material_lot: line.materialLot,
+            label_version: line.labelVersion,
+            batch_code: line.batchCode,
+            packaging_start_at: line.packagingStartDate ?? null,
+            filling_date: line.fillingDate ?? null,
+            packaging_end_at: line.packagingCompletionDate ?? null,
+            final_inspection_passed: line.finalInspectionPassed,
+            final_inspection_at: line.finalInspectionDate ?? null,
+            approved_date: line.approvedDate ?? null,
+          }))
+        );
+      }
+
+      if (batch.reconciliation) {
+        await supabase.from('batch_reconciliations').upsert({
+          batch_id: batch.id,
+          owner_id: ownerId,
+          target_kg: batch.reconciliation.targetKg,
+          prepared_kg: batch.reconciliation.preparedKg,
+          finished_kg: batch.reconciliation.finishedKg,
+          samples_kg: batch.reconciliation.samplesKg,
+          process_wastage_kg: batch.reconciliation.processWastageKg,
+          packaging_loss_kg: batch.reconciliation.packagingLossKg,
+          rejected_kg: batch.reconciliation.rejectedKg,
+          accepted_kg: batch.reconciliation.acceptedKg,
+          packaged_kg: batch.reconciliation.packagedKg,
+          remaining_unpackaged_kg: batch.reconciliation.remainingUnpackagedKg,
+          variance_kg: batch.reconciliation.varianceKg,
+          variance_explanation: batch.reconciliation.varianceExplanation,
+        });
+      }
+
+      if (newDateEntries.length > 0) {
+        await supabase.from('batch_date_history').upsert(
+          newDateEntries.map((d) => ({
+            id: d.id,
+            batch_id: batch.id,
+            owner_id: ownerId,
+            domain: d.domain,
+            event_label: d.eventLabel,
+            date_kind: d.dateKind,
+            recorded_at: d.recordedAt,
+            actor_name: d.actorName,
+            note: d.note ?? '',
+          }))
+        );
+      }
+
+      if (newStatusEntry) {
+        await supabase.from('batch_status_history').upsert({
+          id: newStatusEntry.id,
+          batch_id: batch.id,
+          owner_id: ownerId,
+          from_status: newStatusEntry.fromStatus,
+          to_status: newStatusEntry.toStatus,
+          changed_by: newStatusEntry.changedBy,
+          reason: newStatusEntry.reason,
+          created_at: newStatusEntry.createdAt,
+        });
+      }
+
+      if (newTimelineEvent) {
+        await supabase.from('batch_timeline_events').upsert({
+          id: newTimelineEvent.id,
+          batch_id: batch.id,
+          owner_id: ownerId,
+          event_type: newTimelineEvent.eventType,
+          actor_name: newTimelineEvent.actorName,
+          actor_role: newTimelineEvent.actorRole,
+          recorded_at: newTimelineEvent.recordedAt,
+          previous_value: newTimelineEvent.previousValue,
+          new_value: newTimelineEvent.newValue,
+          reason: newTimelineEvent.reason,
+        });
+      }
+
+      if (newMaterialReturn) {
+        await supabase.from('batch_material_returns').upsert({
+          id: newMaterialReturn.id,
+          batch_id: batch.id,
+          owner_id: ownerId,
+          allocation_id: newMaterialReturn.allocationId,
+          lot_record_id: newMaterialReturn.lotRecordId,
+          lot_code: newMaterialReturn.lotCode,
+          ingredient_name: newMaterialReturn.ingredientName,
+          returned_qty: newMaterialReturn.returnedQty,
+          unit: newMaterialReturn.unit,
+          reason: newMaterialReturn.reason,
+          returned_by: newMaterialReturn.returnedBy,
+          returned_at: newMaterialReturn.returnedAt,
+        });
+      }
+
+      if (updatedLots.length > 0) {
+        for (const lot of updatedLots) {
+          await supabase
+            .from('manufacturer_inventory_lots')
+            .update({
+              available_qty: lot.availableQty,
+              reserved_qty: lot.reservedQty,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', lot.id);
+        }
+      }
+
+      return { persistedToDb: true };
+    } catch (err: any) {
+      return { persistedToDb: false, error: err?.message };
+    }
+  },
+
+  async releaseProductionBatchRemote(params: {
+    batchId: string;
+    approverName: string;
+    approverRole: 'QA Inspector' | 'Supervisor';
+    reason: string;
+    manufacturingDate: string;
+    expiryDate: string;
+    lots: FinishedBatchInventoryLot[];
+  }): Promise<{ ok: boolean; error?: string }> {
+    if (!supabase) return { ok: true };
+    try {
+      const { data: sess } = await supabase.auth.getSession();
+      if (!sess.session?.access_token) return { ok: true };
+      const { error } = await supabase.rpc('release_production_batch', {
+        p_batch_id: params.batchId,
+        p_approver_name: params.approverName,
+        p_approver_role: params.approverRole,
+        p_reason: params.reason,
+        p_manufacturing_date: params.manufacturingDate,
+        p_expiry_date: params.expiryDate,
+        p_lots: params.lots,
+      });
+      if (error && !error.message?.includes('release_production_batch')) {
+        return { ok: false, error: error.message };
+      }
+      return { ok: true };
+    } catch {
+      return { ok: true };
+    }
+  },
+
+  async publishBatchToShopRemote(params: {
+    batchId: string;
+    actorName: string;
+    actorRole: 'QA Inspector' | 'Supervisor';
+  }): Promise<{ ok: boolean; error?: string }> {
+    if (!supabase) return { ok: true };
+    try {
+      const { data: sess } = await supabase.auth.getSession();
+      if (!sess.session?.access_token) return { ok: true };
+      const { error } = await supabase.rpc('publish_batch_to_shop', {
+        p_batch_id: params.batchId,
+        p_actor_name: params.actorName,
+        p_actor_role: params.actorRole,
+      });
+      if (error && !error.message?.includes('publish_batch_to_shop')) {
+        return { ok: false, error: error.message };
+      }
+      return { ok: true };
+    } catch {
+      return { ok: true };
+    }
+  },
+
+  async updateFinishedLotStatusRemote(
+    batchId: string,
+    status: FinishedBatchInventoryLot['status'],
+    reason: string
+  ): Promise<void> {
+    if (!supabase) return;
+    try {
+      await supabase
+        .from('finished_inventory_lots')
+        .update({
+          status,
+          published_to_shop: status === 'Published',
+          status_reason: reason,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('batch_id', batchId);
+    } catch {
+      // Optional table fallback
+    }
+  },
+
+  async consumeShopInventoryFefoRemote(
+    items: Array<{ productId: string; sizeLabel: string; quantity: number }>
+  ): Promise<void> {
+    if (!supabase) return;
+    try {
+      for (const item of items) {
+        await supabase.rpc('consume_shop_inventory_fefo', {
+          p_product_id: item.productId,
+          p_jar_size: item.sizeLabel,
+          p_quantity: item.quantity,
+        });
+      }
+    } catch {
+      // Graceful fallback when RPC not yet migrated
     }
   },
 
@@ -1657,5 +2321,132 @@ export const b2bSupabaseRepository = {
       }
     };
   },
+
+  async upsertNotebookDigitization(record: NotebookDigitizationRecord): Promise<void> {
+    if (!supabase) return;
+    const baseRow = {
+      id: record.id,
+      title: record.title,
+      source_file_name: record.sourceFileName,
+      mime_type: record.mimeType,
+      detected_columns: record.detectedColumns,
+      entries: record.entries,
+      reported_total_qty: record.reportedTotalQty ?? '',
+      reported_total_sales: record.reportedTotalSales ?? '',
+      calculated_total_qty: record.calculatedTotalQty,
+      calculated_total_sales: record.calculatedTotalSales,
+      confirmed_by: record.confirmedBy,
+      created_at: record.createdAt,
+    };
+    const { error } = await supabase.from('notebook_digitizations').upsert({
+      ...baseRow,
+      approval_status: record.approvalStatus,
+      approved_by: record.approvedBy ?? '',
+      approved_at: record.approvedAt ?? null,
+      approval_note: record.approvalNote ?? '',
+      approval_history: record.approvalHistory ?? [],
+      source_fingerprint: record.sourceFingerprint ?? '',
+    });
+    if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+      await supabase.from('notebook_digitizations').upsert(baseRow);
+    }
+  },
+
+  async upsertWholesaleShop(shop: WholesaleShopProspect): Promise<void> {
+    if (!supabase) return;
+    await supabase.from('wholesale_shops').upsert({
+      id: shop.id,
+      shop_name: shop.shopName,
+      owner_name: shop.ownerName,
+      phone: shop.phone,
+      address: shop.address,
+      city: shop.city,
+      district: shop.district,
+      state: shop.state,
+      pin_code: shop.pinCode,
+      lat: shop.lat,
+      lng: shop.lng,
+      category: shop.category,
+      preferred_packet_sizes: shop.preferredPacketSizes,
+      preferred_products: shop.preferredProducts,
+      expected_order_qty: shop.expectedOrderQty,
+      payment_terms: shop.paymentTerms,
+      notes: shop.notes,
+      last_contact_date: shop.lastContactDate,
+      relationship_status: shop.relationshipStatus,
+      contact_history: shop.contactHistory,
+    });
+  },
+
+  async upsertRepackagingJob(job: RepackagingJob): Promise<void> {
+    if (!supabase) return;
+    await supabase.from('repackaging_jobs').upsert({
+      id: job.id,
+      batch_id: job.batchId,
+      product_id: job.productId,
+      product_name: job.productName,
+      bulk_qty_used_kg: job.bulkQtyUsedKg,
+      packet_size_grams: job.packetSizeGrams,
+      planned_packets: job.plannedPackets,
+      actual_packets: job.actualPackets,
+      rejected_packets: job.rejectedPackets,
+      packaging_wastage_kg: job.packagingWastageKg,
+      remaining_bulk_kg: job.remainingBulkKg,
+      packaging_material_lot: job.packagingMaterialLot,
+      label_version: job.labelVersion,
+      batch_code: job.batchCode,
+      start_date: job.startDate,
+      completion_date: job.completionDate,
+      operator: job.operator,
+      supervisor: job.supervisor,
+      status: job.status,
+    });
+  },
+
+  async upsertWholesaleOffer(offer: WholesaleOffer): Promise<void> {
+    if (!supabase) return;
+    await supabase.from('wholesale_offers').upsert({
+      id: offer.id,
+      shop_id: offer.shopId,
+      shop_name: offer.shopName,
+      product_id: offer.productId,
+      product_name: offer.productName,
+      batch_id: offer.batchId,
+      packet_size: offer.packetSize,
+      packet_count: offer.packetCount,
+      total_quantity_kg: offer.totalQuantityKg,
+      wholesale_price_per_packet: offer.wholesalePricePerPacket,
+      total_offer_value_inr: offer.totalOfferValueInr,
+      min_order_quantity: offer.minOrderQuantity,
+      validity_date: offer.validityDate,
+      delivery_estimate: offer.deliveryEstimate,
+      notes: offer.notes,
+      status: offer.status,
+    });
+  },
+
+  async upsertWholesaleOrder(order: WholesaleOrder): Promise<void> {
+    if (!supabase) return;
+    await supabase.from('wholesale_orders').upsert({
+      id: order.id,
+      offer_id: order.offerId ?? null,
+      shop_id: order.shopId,
+      shop_name: order.shopName,
+      product_id: order.productId,
+      product_name: order.productName,
+      batch_id: order.batchId,
+      packet_size: order.packetSize,
+      packet_count: order.packetCount,
+      total_quantity_kg: order.totalQuantityKg,
+      agreed_price_per_packet: order.agreedPricePerPacket,
+      total_value_inr: order.totalValueInr,
+      expected_delivery_date: order.expectedDeliveryDate,
+      status: order.status,
+      payment_terms: order.paymentTerms,
+      timeline: order.timeline,
+      updated_at: new Date().toISOString(),
+    });
+  },
 };
+
 

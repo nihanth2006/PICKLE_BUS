@@ -130,6 +130,11 @@ export interface CustomerProduct {
   isAvailable: boolean;
   tasteAttributes?: ProductTasteAttributes;
   galleryImages?: ProductImageRecord[];
+  activeBatchStockJars?: number;
+  sizeStockMap?: Record<string, number>;
+  shelfLifeInfo?: string;
+  nextBestBefore?: string;
+  activeBatchRef?: string;
 }
 
 export interface CartItem {
@@ -328,17 +333,475 @@ export interface BatchLotUsage {
   quantityLabel: string;
 }
 
+export type CanonicalIngredientUnit = 'kg' | 'g' | 'L' | 'ml';
+
+export type BatchType = 'Regular' | 'Trial' | 'Rework';
+
+export type RecipeApprovalStatus = 'Approved' | 'Draft' | 'Archived';
+
+export type LotQualityStatus =
+  | 'Accepted'
+  | 'Pending Inspection'
+  | 'Quarantined'
+  | 'Rejected'
+  | 'Expired';
+
+export type CuringStatus =
+  | 'Not Applicable'
+  | 'Not Started'
+  | 'In Progress'
+  | 'Inspection Due'
+  | 'Expected Completion Reached'
+  | 'Extended'
+  | 'Completed'
+  | 'Quality Review Required';
+
+export type StageExecutionStatus =
+  | 'Not Started'
+  | 'In Progress'
+  | 'Completed'
+  | 'Verified'
+  | 'Blocked';
+
+export interface RecipeIngredientRequirement {
+  id: string;
+  ingredientName: string;
+  quantity: number;
+  unit: CanonicalIngredientUnit;
+  isOptional: boolean;
+  sortOrder: number;
+}
+
+export interface RecipeStageTemplate {
+  id: string;
+  stageNumber: number;
+  title: string;
+  description: string;
+  defaultDurationHours: number;
+  requiresSupervisorVerification: boolean;
+}
+
+export interface PickleRecipe {
+  id: string;
+  productId: string;
+  productName: string;
+  recipeName: string;
+  version: string;
+  approvalStatus: RecipeApprovalStatus;
+  baseYieldKg: number;
+  curingRequired: boolean;
+  curingMethod: string;
+  defaultCuringDays: number;
+  shelfLifeMonths: number;
+  shelfLifeLabel: string;
+  qualityChecks: string[];
+  defaultPackaging: {
+    packagingType: string;
+    jarMaterial: string;
+    jarSize: string;
+    labelVersion: string;
+    storageInstructions: string;
+  };
+  ingredients: RecipeIngredientRequirement[];
+  stages: RecipeStageTemplate[];
+  notes: string;
+}
+
+export interface ManufacturerInventoryLot {
+  id: string;
+  materialName: string;
+  supplierName: string;
+  lotId: string;
+  availableQty: number;
+  reservedQty: number;
+  unit: CanonicalIngredientUnit;
+  purchaseDate: string;
+  dispatchDate?: string;
+  receivedDate: string;
+  inspectionDate: string;
+  acceptanceDate?: string;
+  expiryDate?: string;
+  qualityStatus: LotQualityStatus;
+  storageLocation: string;
+}
+
+export interface PlantEmployee {
+  id: string;
+  employeeCode: string;
+  fullName: string;
+  role: 'Supervisor' | 'Lead Operator' | 'Operator' | 'QA Inspector';
+  shift: string;
+  unitName: string;
+  isActive: boolean;
+}
+
+export interface SelectedLotAllocation {
+  lotRecordId: string;
+  lotId: string;
+  supplierName: string;
+  allocatedQty: number;
+  unit: CanonicalIngredientUnit;
+  availableSnapshot: number;
+  purchaseDate: string;
+  dispatchDate?: string;
+  receivedDate: string;
+  inspectionDate: string;
+  acceptanceDate?: string;
+  expiryDate?: string;
+  qualityStatus: LotQualityStatus;
+  allocatedAt?: string;
+  consumedAt?: string;
+}
+
+export interface BatchIngredientAllocation {
+  id: string;
+  ingredientName: string;
+  requiredQty: number;
+  plannedQty: number;
+  allocatedQty: number;
+  actualConsumedQty?: number;
+  returnedQty?: number;
+  returnReason?: string;
+  returnedAt?: string;
+  returnedBy?: string;
+  unit: CanonicalIngredientUnit;
+  selectedLots: SelectedLotAllocation[];
+  varianceQty: number;
+  allocationStatus: 'Exact' | 'Pending' | 'Insufficient' | 'Deviated' | 'Consumed';
+  deviationReason: string;
+  deviationApproved: boolean;
+  deviationApprovedBy: string;
+}
+
+export interface BatchMaterialReturn {
+  id: string;
+  batchId: string;
+  allocationId: string;
+  lotRecordId: string;
+  lotCode: string;
+  ingredientName: string;
+  returnedQty: number;
+  unit: CanonicalIngredientUnit;
+  reason: string;
+  returnedBy: string;
+  returnedAt: string;
+}
+
+export interface BatchTeamAssignment {
+  supervisor: string;
+  leadOperator: string;
+  supportingOperators: string[];
+  qualityInspector: string;
+  productionShift: string;
+  productionUnit: string;
+  mixingVesselId: string;
+}
+
+export interface BatchProcessStage {
+  id: string;
+  stageNumber: number;
+  title: string;
+  assignedOperator: string;
+  plannedStartAt: string;
+  actualStartAt?: string;
+  expectedCompletionAt: string;
+  actualCompletionAt?: string;
+  actualQuantityKg?: number;
+  rejectedQuantityKg?: number;
+  wastageQuantityKg?: number;
+  equipmentUsed?: string;
+  status: StageExecutionStatus;
+  observations: string;
+  photoUri?: string;
+  supervisorVerified: boolean;
+  verifiedBy?: string;
+  verifiedAt?: string;
+  requiresSupervisorVerification?: boolean;
+}
+
+export type QualityCheckResultStatus = 'Pending' | 'Pass' | 'Fail' | 'Warning';
+
+export type QualityCheckApprovalStatus =
+  | 'Pending'
+  | 'Approved'
+  | 'Rejected'
+  | 'Reinspection Requested';
+
+export interface BatchQualityCheckItem {
+  id: string;
+  name: string;
+  applicable: boolean;
+  acceptanceCriteria: string;
+  expectedCriteria?: string;
+  actualResult?: string;
+  status: QualityCheckResultStatus;
+  checkedBy?: string;
+  checkedAt?: string;
+  notes?: string;
+  evidenceUri?: string;
+  correctiveAction?: string;
+  reinspectionResult?: string;
+  reinspectedAt?: string;
+  approvalStatus?: QualityCheckApprovalStatus;
+}
+
+export interface CuringObservationEntry {
+  id: string;
+  recordedAt: string;
+  observerName: string;
+  eventKind: 'Observation' | 'Inspection' | 'Extension' | 'Completion' | 'QA Approval';
+  observation: string;
+  photoUri?: string;
+}
+
+export interface BatchCuringPlan {
+  curingRequired: boolean;
+  method: string;
+  vesselId: string;
+  startDateTime: string;
+  expectedDurationDays: number;
+  expectedCompletionDate: string;
+  plannedInspectionDates: string[];
+  actualInspectionDates: string[];
+  revisedCompletionDate?: string;
+  extensionReason?: string;
+  extendedBy?: string;
+  extendedAt?: string;
+  actualCompletionDate?: string;
+  finalApprovalDate?: string;
+  approvedBy?: string;
+  status: CuringStatus;
+  observationLogs?: CuringObservationEntry[];
+}
+
+export interface BatchPackagingPlan {
+  packagingType: string;
+  jarMaterial: string;
+  jarSize: string;
+  plannedJars: number;
+  packagingMaterialLot: string;
+  labelVersion: string;
+  batchCode: string;
+  storageInstructions: string;
+  plannedDate: string;
+  startDate?: string;
+  completionDate?: string;
+  fillingDate?: string;
+  finalInspectionDate?: string;
+}
+
+export interface BatchDateHistoryEntry {
+  id: string;
+  domain: 'batch' | 'raw_material' | 'stage' | 'curing' | 'packaging';
+  eventLabel: string;
+  dateKind: 'planned' | 'actual' | 'extended';
+  recordedAt: string;
+  actorName: string;
+  note?: string;
+}
+
+export interface BatchStatusHistoryEntry {
+  id: string;
+  fromStatus: string | null;
+  toStatus: string;
+  changedBy: string;
+  reason: string;
+  createdAt: string;
+}
+
+export interface BatchPackagingLine {
+  id: string;
+  jarSize: string;
+  jarGrams: number;
+  jarsFilled: number;
+  acceptedJars: number;
+  rejectedJars: number;
+  packagingWastageKg: number;
+  materialLot: string;
+  labelVersion: string;
+  batchCode: string;
+  packagingStartDate?: string;
+  fillingDate?: string;
+  packagingCompletionDate?: string;
+  finalInspectionPassed: boolean;
+  finalInspectionDate?: string;
+  approvedDate?: string;
+  inspectorName?: string;
+}
+
+export interface BatchReconciliationRecord {
+  targetKg: number;
+  preparedKg: number;
+  finishedKg: number;
+  samplesKg: number;
+  processWastageKg: number;
+  packagingLossKg: number;
+  rejectedKg: number;
+  acceptedKg: number;
+  packagedKg: number;
+  remainingUnpackagedKg: number;
+  varianceKg: number;
+  variancePct: number;
+  requiresExplanation: boolean;
+  varianceExplanation: string;
+  updatedAt?: string;
+}
+
+export type BatchReleaseDecision = 'Approve & Release' | 'Reject Batch' | 'Place on Hold';
+
+export interface BatchReleaseDecisionRecord {
+  decision: BatchReleaseDecision;
+  approverName: string;
+  approverRole: 'Supervisor' | 'QA Inspector';
+  approvedAt: string;
+  reason: string;
+  releasedKg: number;
+  releasedJars: number;
+  manufacturingDate?: string;
+  expiryDate?: string;
+}
+
+export type FinishedInventoryLotStatus =
+  | 'Released'
+  | 'Published'
+  | 'On Hold'
+  | 'Blocked'
+  | 'Recalled'
+  | 'Withdrawn'
+  | 'Expired';
+
+export interface FinishedBatchInventoryLot {
+  id: string;
+  batchId: string;
+  productId: string;
+  productName: string;
+  jarSize: string;
+  jarGrams: number;
+  acceptedJars: number;
+  reservedJars: number;
+  soldJars: number;
+  sellingPrice: number;
+  manufacturingDate: string;
+  expiryDate: string;
+  batchCode: string;
+  labelVersion: string;
+  storageInstructions: string;
+  shelfLifeLabel: string;
+  releasedAt: string;
+  releasedBy: string;
+  publishedToShop: boolean;
+  publishedAt?: string;
+  status: FinishedInventoryLotStatus;
+  statusReason?: string;
+}
+
+export interface BatchTimelineEvent {
+  id: string;
+  batchId: string;
+  eventType: string;
+  actorName: string;
+  actorRole: string;
+  recordedAt: string;
+  previousValue: string;
+  newValue: string;
+  reason: string;
+}
+
+export interface ReleaseReadinessBlocker {
+  code: string;
+  title: string;
+  detail: string;
+}
+
+export interface ReleaseReadinessResult {
+  canRelease: boolean;
+  blockers: ReleaseReadinessBlocker[];
+  checksPassed: number;
+  checksTotal: number;
+}
+
+export interface BatchCompleteDates {
+  createdAt: string;
+  plannedStartDate: string;
+  actualStartDate?: string;
+  expectedCompletionDate: string;
+  actualCompletionDate?: string;
+  productionCompletionDate?: string;
+  curingCompletionDate?: string;
+  finalQualityApprovalDate?: string;
+  packagingDate?: string;
+  manufacturingDate?: string;
+  expiryDate?: string;
+  batchReleaseDate?: string;
+}
+
+export interface BatchCreationDraft {
+  currentStep: number;
+  batchId: string;
+  createdAt: string;
+  productId: string;
+  productName: string;
+  recipeId: string;
+  recipeVersion: string;
+  targetKg: number;
+  batchType: BatchType;
+  productionLocation: string;
+  productionNotes: string;
+  plannedStartDate: string;
+  expectedCompletionDate: string;
+  timezone: string;
+  lotPicksByIngredient: Record<string, SelectedLotAllocation[]>;
+  allocations: BatchIngredientAllocation[];
+  team: BatchTeamAssignment;
+  stages: BatchProcessStage[];
+  qualityChecks: BatchQualityCheckItem[];
+  curing: BatchCuringPlan;
+  packaging: BatchPackagingPlan;
+  lastSavedAt?: string;
+}
+
 export interface ProductionBatch {
   id: string;
   productName: string;
   recipeVersion: string;
   targetKg: number;
   actualKg: number;
+  preparedKg?: number;
+  samplesKg?: number;
+  wastageKg?: number;
+  rejectedKg?: number;
+  packagedKg?: number;
   operator: string;
   startedAt: string;
-  status: 'QUALITY REVIEW' | 'IN PROGRESS' | 'PLANNED' | 'AWAITING APPROVAL' | 'COMPLETED' | 'BLOCKED';
+  status: 'QUALITY REVIEW' | 'IN PROGRESS' | 'PLANNED' | 'AWAITING APPROVAL' | 'COMPLETED' | 'BLOCKED' | 'REJECTED';
   validations: ValidationCheck[];
   lotsUsed: BatchLotUsage[];
+  isDraft?: boolean;
+  batchType?: BatchType;
+  productId?: string;
+  recipeId?: string;
+  productionLocation?: string;
+  productionNotes?: string;
+  timezone?: string;
+  team?: BatchTeamAssignment;
+  allocations?: BatchIngredientAllocation[];
+  stages?: BatchProcessStage[];
+  curing?: BatchCuringPlan;
+  qualityPlan?: BatchQualityCheckItem[];
+  packagingPlan?: BatchPackagingPlan;
+  packagingLines?: BatchPackagingLine[];
+  reconciliation?: BatchReconciliationRecord;
+  releaseRecord?: BatchReleaseDecisionRecord;
+  manufacturingDate?: string;
+  expiryDate?: string;
+  releasedAt?: string;
+  releasedBy?: string;
+  publishedToShop?: boolean;
+  materialReturns?: BatchMaterialReturn[];
+  timelineEvents?: BatchTimelineEvent[];
+  dates?: BatchCompleteDates;
+  dateHistory?: BatchDateHistoryEntry[];
+  statusHistory?: BatchStatusHistoryEntry[];
 }
 
 export interface FinishedGoodSku {
@@ -913,3 +1376,215 @@ export interface TasteFeedbackSubmission {
   completedAt?: string;
   createdAt: string;
 }
+
+export interface NotebookExtraField {
+  label: string;
+  value: string;
+}
+
+export interface NotebookExtractedEntry {
+  id: string;
+  serialNo: string;
+  date: string;
+  month: string;
+  productName: string;
+  quantity: number;
+  unit: string;
+  unitPrice: number;
+  totalAmount: number;
+  customerName: string;
+  remarks: string;
+  confidence: 'High' | 'Medium' | 'Low';
+  extraFields?: NotebookExtraField[];
+}
+
+export type NotebookApprovalStatus = 'Pending Approval' | 'Approved' | 'Rejected';
+
+export interface NotebookApprovalEvent {
+  id: string;
+  status: NotebookApprovalStatus;
+  actorName: string;
+  note: string;
+  recordedAt: string;
+}
+
+export interface NotebookDigitizationRecord {
+  id: string;
+  title: string;
+  sourceFileName: string;
+  mimeType: string;
+  detectedColumns: string[];
+  entries: NotebookExtractedEntry[];
+  reportedTotalQty?: string;
+  reportedTotalSales?: string;
+  calculatedTotalQty: number;
+  calculatedTotalSales: number;
+  confirmedBy: string;
+  createdAt: string;
+  approvalStatus: NotebookApprovalStatus;
+  approvedBy?: string;
+  approvedAt?: string;
+  approvalNote?: string;
+  approvalHistory?: NotebookApprovalEvent[];
+  sourceFingerprint?: string;
+}
+
+export type SlowStockClassification =
+  | 'Normal Moving'
+  | 'Slow Moving'
+  | 'Very Slow Moving'
+  | 'No Recent Sales'
+  | 'Nearing Expiry'
+  | 'On Hold'
+  | 'Expired';
+
+export interface SlowStockAssessmentRecord {
+  batchId: string;
+  productId: string;
+  productName: string;
+  category: string;
+  originalProducedKg: number;
+  releasedQuantityKg: number;
+  soldQuantityKg: number;
+  reservedQuantityKg: number;
+  availableUnsoldKg: number;
+  salesPercentage: number;
+  remainingPercentage: number;
+  manufacturingDate: string;
+  expiryDate: string;
+  batchReleaseDate: string;
+  lastSaleDate: string | null;
+  stockAgeDays: number;
+  daysSinceLastSale: number;
+  avgDailySalesKg: number;
+  stockTurnover: number;
+  classification: SlowStockClassification;
+  classificationReason: string;
+  estimatedStockValueInr: number;
+  isEligibleForRedistribution: boolean;
+}
+
+export interface WholesaleShopContactLog {
+  id: string;
+  date: string;
+  actor: string;
+  action: string;
+  note: string;
+}
+
+export type WholesaleShopRelationshipStatus =
+  | 'New Prospect'
+  | 'Contacted'
+  | 'Interested'
+  | 'Sample Requested'
+  | 'Quotation Sent'
+  | 'Negotiation'
+  | 'Order Confirmed'
+  | 'Not Interested';
+
+export interface WholesaleShopProspect {
+  id: string;
+  shopName: string;
+  ownerName: string;
+  phone: string;
+  address: string;
+  city: string;
+  district: string;
+  state: string;
+  pinCode: string;
+  lat: number;
+  lng: number;
+  category:
+    | 'Kirana Store'
+    | 'Grocery Store'
+    | 'Provision Store'
+    | 'Small Supermarket'
+    | 'Local Food Store'
+    | 'General Store';
+  preferredPacketSizes: string[];
+  preferredProducts: string[];
+  expectedOrderQty: number;
+  paymentTerms: string;
+  notes: string;
+  lastContactDate: string;
+  relationshipStatus: WholesaleShopRelationshipStatus;
+  contactHistory: WholesaleShopContactLog[];
+}
+
+export interface RepackagingJob {
+  id: string;
+  batchId: string;
+  productId: string;
+  productName: string;
+  bulkQtyUsedKg: number;
+  packetSizeGrams: number;
+  plannedPackets: number;
+  actualPackets: number;
+  rejectedPackets: number;
+  packagingWastageKg: number;
+  remainingBulkKg: number;
+  packagingMaterialLot: string;
+  labelVersion: string;
+  batchCode: string;
+  startDate: string;
+  completionDate: string;
+  operator: string;
+  supervisor: string;
+  status: 'Planned' | 'In Progress' | 'Completed' | 'Cancelled';
+  createdAt: string;
+}
+
+export interface WholesaleOffer {
+  id: string;
+  shopId: string;
+  shopName: string;
+  productId: string;
+  productName: string;
+  batchId: string;
+  packetSize: string;
+  packetCount: number;
+  totalQuantityKg: number;
+  wholesalePricePerPacket: number;
+  totalOfferValueInr: number;
+  minOrderQuantity: number;
+  validityDate: string;
+  deliveryEstimate: string;
+  notes: string;
+  status: 'Draft' | 'Offer Sent' | 'Interested' | 'Accepted' | 'Declined' | 'Converted to Order';
+  createdAt: string;
+}
+
+export type WholesaleOrderStatus =
+  | 'Draft'
+  | 'Offer Sent'
+  | 'Interested'
+  | 'Quotation Accepted'
+  | 'Order Confirmed'
+  | 'Packing'
+  | 'Ready for Dispatch'
+  | 'Dispatched'
+  | 'Delivered'
+  | 'Cancelled';
+
+export interface WholesaleOrder {
+  id: string;
+  offerId?: string;
+  shopId: string;
+  shopName: string;
+  productId: string;
+  productName: string;
+  batchId: string;
+  packetSize: string;
+  packetCount: number;
+  totalQuantityKg: number;
+  agreedPricePerPacket: number;
+  totalValueInr: number;
+  expectedDeliveryDate: string;
+  status: WholesaleOrderStatus;
+  paymentTerms: string;
+  createdAt: string;
+  updatedAt: string;
+  timeline: OrderTimelineStep[];
+}
+
+

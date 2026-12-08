@@ -2,7 +2,9 @@ import React, { useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
 import { FilterChips } from '@/components/common/FilterChips';
@@ -97,76 +99,84 @@ export default function AddSupplierIngredientScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.root}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <TopBar title="Add Ingredient" showBack avatarText="GS" />
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        {/* Progress */}
-        <View style={styles.stepRow}>
-          {[1, 2, 3].map((n) => (
-            <View key={n} style={[styles.stepBar, n <= step && styles.stepBarActive]} />
-          ))}
-        </View>
-        <Text style={styles.stepLabel}>
-          Step {step} of 3 ·{' '}
-          {step === 1
-            ? 'Ingredient & variety'
-            : step === 2
-            ? 'Quantity & pricing'
-            : 'Origin & lot traceability'}
-        </Text>
-
-        {duplicateMatch && (
-          <View style={styles.warnBox}>
-            <Ionicons name="warning-outline" size={18} color={Colors.turmericText} />
-            <Text style={styles.warnText}>
-              Similar listing found: {duplicateMatch.name} ({duplicateMatch.lotId}). Verify you are not creating a duplicate lot.
-            </Text>
+    <BurgundyCanvas>
+      <KeyboardAvoidingView
+        style={styles.root}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <TopBar title="Add Ingredient" showBack avatarText="GS" />
+        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+          {/* Progress */}
+          <View style={styles.stepRow}>
+            {[1, 2, 3].map((n) => (
+              <View key={n} style={[styles.stepBar, n <= step && styles.stepBarActive]} />
+            ))}
           </View>
-        )}
+          <Text style={styles.stepLabel}>
+            Step {step} of 3 ·{' '}
+            {step === 1
+              ? 'Ingredient & variety'
+              : step === 2
+              ? 'Quantity & pricing'
+              : 'Origin & lot traceability'}
+          </Text>
 
-        {errorMsg && (
-          <View style={styles.errBox}>
-            <Text style={styles.errText}>{errorMsg}</Text>
-          </View>
-        )}
+          {duplicateMatch && (
+            <View style={styles.warnBox}>
+              <FrostedBackdrop intensity={20} />
+              <Ionicons name="warning-outline" size={18} color={Burgundy.goldLight} />
+              <Text style={styles.warnText}>
+                Similar listing found: {duplicateMatch.name} ({duplicateMatch.lotId}). Verify you are not creating a duplicate lot.
+              </Text>
+            </View>
+          )}
 
-        {step === 1 && (
-          <View style={styles.card}>
-            <Text style={styles.label}>Ingredient name *</Text>
-            <TextInput
-              value={name}
-              onChangeText={setName}
-              placeholder="e.g. Raw Mango, Mustard Seeds"
-              style={styles.input}
-            />
+          {errorMsg && (
+            <View style={styles.errBox}>
+              <FrostedBackdrop intensity={20} />
+              <Text style={styles.errText}>{errorMsg}</Text>
+            </View>
+          )}
 
-            <Text style={styles.label}>Category</Text>
-            <FilterChips options={CATEGORIES} selected={category} onSelect={setCategory} />
+          {step === 1 && (
+            <View style={styles.card}>
+              <FrostedBackdrop intensity={22} />
+              <Text style={styles.label}>Ingredient name *</Text>
+              <TextInput
+                value={name}
+                onChangeText={setName}
+                placeholder="e.g. Raw Mango, Mustard Seeds"
+                placeholderTextColor={Burgundy.creamMuted}
+                style={styles.input}
+              />
 
-            <Text style={styles.label}>Variety / Grade *</Text>
-            <TextInput
-              value={grade}
-              onChangeText={setGrade}
-              placeholder="e.g. Totapuri · Grade A"
-              style={styles.input}
-            />
+              <Text style={styles.label}>Category</Text>
+              <FilterChips options={CATEGORIES} selected={category} onSelect={setCategory} />
 
-            <Text style={styles.label}>Harvest & quality notes</Text>
-            <TextInput
-              value={description}
-              onChangeText={setDescription}
-              placeholder="Size, firmness, moisture or harvest details"
-              multiline
-              style={[styles.input, { minHeight: 74, textAlignVertical: 'top', paddingTop: 10 }]}
-            />
-          </View>
-        )}
+              <Text style={styles.label}>Variety / Grade *</Text>
+              <TextInput
+                value={grade}
+                onChangeText={setGrade}
+                placeholder="e.g. Totapuri · Grade A"
+                placeholderTextColor={Burgundy.creamMuted}
+                style={styles.input}
+              />
+
+              <Text style={styles.label}>Harvest & quality notes</Text>
+              <TextInput
+                value={description}
+                onChangeText={setDescription}
+                placeholder="Size, firmness, moisture or harvest details"
+                placeholderTextColor={Burgundy.creamMuted}
+                multiline
+                style={[styles.input, { minHeight: 74, textAlignVertical: 'top', paddingTop: 10 }]}
+              />
+            </View>
+          )}
 
         {step === 2 && (
           <View style={styles.card}>
+            <FrostedBackdrop intensity={22} />
             <Text style={styles.label}>Measurement unit</Text>
             <View style={styles.unitRow}>
               {UNITS.map((u) => (
@@ -185,6 +195,8 @@ export default function AddSupplierIngredientScreen() {
               value={availableKg}
               onChangeText={setAvailableKg}
               keyboardType="numeric"
+              placeholder="500"
+              placeholderTextColor={Burgundy.creamMuted}
               style={styles.input}
             />
 
@@ -193,6 +205,8 @@ export default function AddSupplierIngredientScreen() {
               value={minOrderKg}
               onChangeText={setMinOrderKg}
               keyboardType="numeric"
+              placeholder="50"
+              placeholderTextColor={Burgundy.creamMuted}
               style={styles.input}
             />
 
@@ -201,6 +215,8 @@ export default function AddSupplierIngredientScreen() {
               value={pricePerKg}
               onChangeText={setPricePerKg}
               keyboardType="numeric"
+              placeholder="45"
+              placeholderTextColor={Burgundy.creamMuted}
               style={styles.input}
             />
           </View>
@@ -208,14 +224,33 @@ export default function AddSupplierIngredientScreen() {
 
         {step === 3 && (
           <View style={styles.card}>
+            <FrostedBackdrop intensity={22} />
             <Text style={styles.label}>Farm cluster / origin *</Text>
-            <TextInput value={origin} onChangeText={setOrigin} style={styles.input} />
+            <TextInput
+              value={origin}
+              onChangeText={setOrigin}
+              placeholder="District, State"
+              placeholderTextColor={Burgundy.creamMuted}
+              style={styles.input}
+            />
 
             <Text style={styles.label}>Lot / Batch ID *</Text>
-            <TextInput value={lotId} onChangeText={setLotId} style={styles.input} />
+            <TextInput
+              value={lotId}
+              onChangeText={setLotId}
+              placeholder="LOT-FPO-..."
+              placeholderTextColor={Burgundy.creamMuted}
+              style={styles.input}
+            />
 
             <Text style={styles.label}>Dispatch lead time</Text>
-            <TextInput value={leadTime} onChangeText={setLeadTime} style={styles.input} />
+            <TextInput
+              value={leadTime}
+              onChangeText={setLeadTime}
+              placeholder="2–3 working days"
+              placeholderTextColor={Burgundy.creamMuted}
+              style={styles.input}
+            />
           </View>
         )}
 
@@ -233,57 +268,76 @@ export default function AddSupplierIngredientScreen() {
             )}
           </View>
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 32 },
+  root: { flex: 1 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 32,
+  },
   stepRow: { flexDirection: 'row', gap: 6, marginTop: 16 },
-  stepBar: { flex: 1, height: 4, borderRadius: 2, backgroundColor: Colors.line },
-  stepBarActive: { backgroundColor: Colors.primaryGreen },
-  stepLabel: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.primaryGreen, marginTop: 8, marginBottom: 12 },
+  stepBar: { flex: 1, height: 4, borderRadius: 2, backgroundColor: Burgundy.glassBorder },
+  stepBarActive: { backgroundColor: Burgundy.gold },
+  stepLabel: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.goldLight, marginTop: 8, marginBottom: 12 },
   warnBox: {
     flexDirection: 'row',
     gap: 8,
-    backgroundColor: Colors.turmericBanner,
+    backgroundColor: Burgundy.goldSoft,
     borderWidth: 1,
-    borderColor: '#EAD5A1',
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.md,
     padding: 11,
     marginBottom: 12,
     alignItems: 'center',
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(16),
   },
-  warnText: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Colors.turmericText, flex: 1 },
+  warnText: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Burgundy.goldLight, flex: 1 },
   errBox: {
-    backgroundColor: Colors.chiliRedSoft,
+    backgroundColor: Burgundy.redBg,
+    borderWidth: 1,
+    borderColor: 'rgba(255,180,172,0.30)',
     borderRadius: Radii.md,
     padding: 10,
     marginBottom: 12,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(16),
   },
-  errText: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.chiliRedDark },
+  errText: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.redText },
   card: {
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 15,
     gap: 8,
     marginBottom: 18,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(18),
   },
-  label: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.muted, marginTop: 4 },
+  label: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.creamSoft, marginTop: 4 },
   input: {
     minHeight: 44,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
     paddingHorizontal: 12,
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassInput,
     fontFamily: Fonts.sansMedium,
     fontSize: 13,
-    color: Colors.ink,
+    color: Burgundy.cream,
+    ...WebGlassStyle.input(14),
   },
   unitRow: { flexDirection: 'row', gap: 8 },
   unitBtn: {
@@ -291,12 +345,13 @@ const styles = StyleSheet.create({
     height: 38,
     borderRadius: Radii.md,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
+    backgroundColor: Burgundy.glassDark,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  unitBtnActive: { backgroundColor: Colors.primaryGreen, borderColor: Colors.primaryGreen },
-  unitText: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink },
-  unitTextActive: { color: Colors.white },
+  unitBtnActive: { backgroundColor: Burgundy.chilliRed, borderColor: Burgundy.gold },
+  unitText: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.creamSoft },
+  unitTextActive: { color: Burgundy.cream },
   navRow: { flexDirection: 'row', gap: 10 },
 });

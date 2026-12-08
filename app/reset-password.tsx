@@ -13,8 +13,10 @@ import {
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
+import { Burgundy, Colors, Fonts, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
 import { BrandMark } from '@/components/common/BrandMark';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { Button } from '@/components/common/Button';
 import { supabase } from '@/lib/supabase';
 import { customerSupabaseRepository } from '@/data/repositories/customerSupabaseRepository';
@@ -315,206 +317,211 @@ export default function ResetPasswordScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <ScrollView
-        style={styles.root}
-        contentContainerStyle={[
-          styles.scroll,
-          { paddingTop: Math.max(insets.top, 24) + 16, paddingBottom: Math.max(insets.bottom, 28) },
-        ]}
-        keyboardShouldPersistTaps="handled"
+    <BurgundyCanvas style={styles.flex}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={styles.brandWrap}>
-          <BrandMark />
-        </View>
-
-        {status === 'verifying' && (
-          <View style={styles.card}>
-            <View style={styles.verifyingBox}>
-              <ActivityIndicator size="large" color={Colors.primaryGreen} />
-              <Text style={styles.titleCenter}>Verifying reset link...</Text>
-              <Text style={styles.subtitleCenter}>
-                Validating your Supabase password recovery session. Please wait a moment.
-              </Text>
-            </View>
+        <ScrollView
+          style={styles.root}
+          contentContainerStyle={[
+            styles.scroll,
+            { paddingTop: Math.max(insets.top, 24) + 16, paddingBottom: Math.max(insets.bottom, 28) },
+          ]}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.brandWrap}>
+            <BrandMark />
           </View>
-        )}
 
-        {status === 'ready' && (
-          <>
-            <View style={styles.titleBlock}>
-              <Text style={styles.kicker}>PASSWORD RECOVERY</Text>
-              <Text style={styles.title}>Create a new password</Text>
-              <Text style={styles.subtitle}>
-                {accountEmail
-                  ? `Enter a new password for ${accountEmail}. After saving, you will sign in with your updated credentials.`
-                  : 'Enter and confirm your new password below. After saving, you will be redirected to Sign In.'}
-              </Text>
-            </View>
-
-            {formError && (
-              <View style={styles.errorBanner}>
-                <Ionicons name="alert-circle" size={18} color={Colors.chiliRedDark} />
-                <Text style={styles.errorBannerText}>{formError}</Text>
-              </View>
-            )}
-
+          {status === 'verifying' && (
             <View style={styles.card}>
-              <View style={styles.fieldGroup}>
-                <Text style={styles.label}>New password (min. 8 characters)</Text>
-                <View style={styles.passwordBox}>
-                  <TextInput
-                    value={newPassword}
-                    onChangeText={(text) => {
-                      if (formError) setFormError(null);
-                      setNewPassword(text);
-                    }}
-                    placeholder="Enter new password"
-                    placeholderTextColor={Colors.muted}
-                    secureTextEntry={!showNewPassword}
-                    autoComplete="new-password"
-                    style={styles.passwordInput}
-                  />
-                  <Pressable
-                    onPress={() => setShowNewPassword((v) => !v)}
-                    hitSlop={8}
-                    accessibilityLabel={showNewPassword ? 'Hide password' : 'Show password'}
-                  >
-                    <View style={styles.showBtnRow}>
-                      <Ionicons
-                        name={showNewPassword ? 'eye-off-outline' : 'eye-outline'}
-                        size={16}
-                        color={Colors.primaryGreen}
-                      />
-                      <Text style={styles.showBtn}>{showNewPassword ? 'Hide' : 'Show'}</Text>
-                    </View>
-                  </Pressable>
-                </View>
-              </View>
-
-              <View style={styles.fieldGroup}>
-                <Text style={styles.label}>Confirm new password</Text>
-                <View style={styles.passwordBox}>
-                  <TextInput
-                    value={confirmPassword}
-                    onChangeText={(text) => {
-                      if (formError) setFormError(null);
-                      setConfirmPassword(text);
-                    }}
-                    placeholder="Re-enter new password"
-                    placeholderTextColor={Colors.muted}
-                    secureTextEntry={!showConfirmPassword}
-                    autoComplete="new-password"
-                    style={styles.passwordInput}
-                  />
-                  <Pressable
-                    onPress={() => setShowConfirmPassword((v) => !v)}
-                    hitSlop={8}
-                    accessibilityLabel={
-                      showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'
-                    }
-                  >
-                    <View style={styles.showBtnRow}>
-                      <Ionicons
-                        name={showConfirmPassword ? 'eye-off-outline' : 'eye-outline'}
-                        size={16}
-                        color={Colors.primaryGreen}
-                      />
-                      <Text style={styles.showBtn}>{showConfirmPassword ? 'Hide' : 'Show'}</Text>
-                    </View>
-                  </Pressable>
-                </View>
-              </View>
-
-              <View style={styles.actionsWrap}>
-                <Button
-                  title="Update Password"
-                  fullWidth
-                  loading={submitting}
-                  onPress={handleUpdatePassword}
-                />
+              <FrostedBackdrop variant="elevated" intensity={28} />
+              <View style={styles.verifyingBox}>
+                <ActivityIndicator size="large" color={Burgundy.gold} />
+                <Text style={styles.titleCenter}>Verifying reset link...</Text>
+                <Text style={styles.subtitleCenter}>
+                  Validating your Supabase password recovery session. Please wait a moment.
+                </Text>
               </View>
             </View>
-          </>
-        )}
+          )}
 
-        {status === 'error' && (
-          <>
-            <View style={styles.titleBlock}>
-              <Text style={styles.kicker}>LINK EXPIRED OR INVALID</Text>
-              <Text style={styles.title}>Reset link cannot be used</Text>
-              <Text style={styles.subtitle}>
-                For security, password reset links work only once and expire quickly. Request a fresh link below.
-              </Text>
-            </View>
-
-            {statusError && (
-              <View style={styles.errorBanner}>
-                <Ionicons name="alert-circle" size={18} color={Colors.chiliRedDark} />
-                <Text style={styles.errorBannerText}>{statusError}</Text>
-              </View>
-            )}
-
-            <View style={styles.card}>
-              <View style={styles.fieldGroup}>
-                <Text style={styles.label}>Registered email address</Text>
-                <TextInput
-                  value={requestEmail}
-                  onChangeText={(txt) => {
-                    if (requestFeedback) setRequestFeedback(null);
-                    setRequestEmail(txt);
-                  }}
-                  placeholder="name@company.in"
-                  placeholderTextColor={Colors.muted}
-                  autoCapitalize="none"
-                  keyboardType="email-address"
-                  autoComplete="email"
-                  style={styles.input}
-                />
+          {status === 'ready' && (
+            <>
+              <View style={styles.titleBlock}>
+                <Text style={styles.kicker}>PASSWORD RECOVERY</Text>
+                <Text style={styles.title}>Create a new password</Text>
+                <Text style={styles.subtitle}>
+                  {accountEmail
+                    ? `Enter a new password for ${accountEmail}. After saving, you will sign in with your updated credentials.`
+                    : 'Enter and confirm your new password below. After saving, you will be redirected to Sign In.'}
+                </Text>
               </View>
 
-              {requestFeedback && (
-                <View
-                  style={[
-                    styles.feedbackBox,
-                    requestFeedback.ok ? styles.feedbackOk : styles.feedbackErr,
-                  ]}
-                >
-                  <Ionicons
-                    name={requestFeedback.ok ? 'checkmark-circle' : 'alert-circle'}
-                    size={16}
-                    color={requestFeedback.ok ? Colors.primaryGreen : Colors.chiliRedDark}
-                  />
-                  <Text
-                    style={[
-                      styles.feedbackText,
-                      { color: requestFeedback.ok ? Colors.darkGreen : Colors.chiliRedDark },
-                    ]}
-                  >
-                    {requestFeedback.text}
-                  </Text>
+              {formError && (
+                <View style={styles.errorBanner}>
+                  <Ionicons name="alert-circle" size={18} color={Burgundy.redText} />
+                  <Text style={styles.errorBannerText}>{formError}</Text>
                 </View>
               )}
 
-              <Button
-                title="Request New Reset Link"
-                fullWidth
-                loading={requestBusy}
-                onPress={handleRequestNewLink}
-              />
-            </View>
-          </>
-        )}
+              <View style={styles.card}>
+                <FrostedBackdrop variant="elevated" intensity={28} />
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.label}>New password (min. 8 characters)</Text>
+                  <View style={styles.passwordBox}>
+                    <TextInput
+                      value={newPassword}
+                      onChangeText={(text) => {
+                        if (formError) setFormError(null);
+                        setNewPassword(text);
+                      }}
+                      placeholder="Enter new password"
+                      placeholderTextColor={Burgundy.creamMuted}
+                      secureTextEntry={!showNewPassword}
+                      autoComplete="new-password"
+                      style={styles.passwordInput}
+                    />
+                    <Pressable
+                      onPress={() => setShowNewPassword((v) => !v)}
+                      hitSlop={8}
+                      accessibilityLabel={showNewPassword ? 'Hide password' : 'Show password'}
+                    >
+                      <View style={styles.showBtnRow}>
+                        <Ionicons
+                          name={showNewPassword ? 'eye-off-outline' : 'eye-outline'}
+                          size={16}
+                          color={Burgundy.goldLight}
+                        />
+                        <Text style={styles.showBtn}>{showNewPassword ? 'Hide' : 'Show'}</Text>
+                      </View>
+                    </Pressable>
+                  </View>
+                </View>
 
-        <Pressable onPress={() => router.replace('/auth/login')} style={styles.backLinkBtn}>
-          <Ionicons name="arrow-back" size={15} color={Colors.primaryGreen} />
-          <Text style={styles.backLinkText}>Back to Sign In</Text>
-        </Pressable>
-      </ScrollView>
-    </KeyboardAvoidingView>
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.label}>Confirm new password</Text>
+                  <View style={styles.passwordBox}>
+                    <TextInput
+                      value={confirmPassword}
+                      onChangeText={(text) => {
+                        if (formError) setFormError(null);
+                        setConfirmPassword(text);
+                      }}
+                      placeholder="Re-enter new password"
+                      placeholderTextColor={Burgundy.creamMuted}
+                      secureTextEntry={!showConfirmPassword}
+                      autoComplete="new-password"
+                      style={styles.passwordInput}
+                    />
+                    <Pressable
+                      onPress={() => setShowConfirmPassword((v) => !v)}
+                      hitSlop={8}
+                      accessibilityLabel={
+                        showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'
+                      }
+                    >
+                      <View style={styles.showBtnRow}>
+                        <Ionicons
+                          name={showConfirmPassword ? 'eye-off-outline' : 'eye-outline'}
+                          size={16}
+                          color={Burgundy.goldLight}
+                        />
+                        <Text style={styles.showBtn}>{showConfirmPassword ? 'Hide' : 'Show'}</Text>
+                      </View>
+                    </Pressable>
+                  </View>
+                </View>
+
+                <View style={styles.actionsWrap}>
+                  <Button
+                    title="Update Password"
+                    fullWidth
+                    loading={submitting}
+                    onPress={handleUpdatePassword}
+                  />
+                </View>
+              </View>
+            </>
+          )}
+
+          {status === 'error' && (
+            <>
+              <View style={styles.titleBlock}>
+                <Text style={styles.kicker}>LINK EXPIRED OR INVALID</Text>
+                <Text style={styles.title}>Reset link cannot be used</Text>
+                <Text style={styles.subtitle}>
+                  For security, password reset links work only once and expire quickly. Request a fresh link below.
+                </Text>
+              </View>
+
+              {statusError && (
+                <View style={styles.errorBanner}>
+                  <Ionicons name="alert-circle" size={18} color={Burgundy.redText} />
+                  <Text style={styles.errorBannerText}>{statusError}</Text>
+                </View>
+              )}
+
+              <View style={styles.card}>
+                <FrostedBackdrop variant="elevated" intensity={28} />
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.label}>Registered email address</Text>
+                  <TextInput
+                    value={requestEmail}
+                    onChangeText={(txt) => {
+                      if (requestFeedback) setRequestFeedback(null);
+                      setRequestEmail(txt);
+                    }}
+                    placeholder="name@company.in"
+                    placeholderTextColor={Burgundy.creamMuted}
+                    autoCapitalize="none"
+                    keyboardType="email-address"
+                    autoComplete="email"
+                    style={styles.input}
+                  />
+                </View>
+
+                {requestFeedback && (
+                  <View
+                    style={[
+                      styles.feedbackBox,
+                      requestFeedback.ok ? styles.feedbackOk : styles.feedbackErr,
+                    ]}
+                  >
+                    <Ionicons
+                      name={requestFeedback.ok ? 'checkmark-circle' : 'alert-circle'}
+                      size={16}
+                      color={requestFeedback.ok ? Burgundy.mintText : Burgundy.redText}
+                    />
+                    <Text
+                      style={[
+                        styles.feedbackText,
+                        { color: requestFeedback.ok ? Burgundy.mintText : Burgundy.redText },
+                      ]}
+                    >
+                      {requestFeedback.text}
+                    </Text>
+                  </View>
+                )}
+
+                <Button
+                  title="Request New Reset Link"
+                  fullWidth
+                  loading={requestBusy}
+                  onPress={handleRequestNewLink}
+                />
+              </View>
+            </>
+          )}
+
+          <Pressable onPress={() => router.replace('/auth/login')} style={styles.backLinkBtn}>
+            <Ionicons name="arrow-back" size={15} color={Burgundy.goldLight} />
+            <Text style={styles.backLinkText}>Back to Sign In</Text>
+          </Pressable>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </BurgundyCanvas>
   );
 }
 
@@ -522,10 +529,13 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   root: {
     flex: 1,
-    backgroundColor: Colors.cream,
+    backgroundColor: 'transparent',
   },
   scroll: {
     paddingHorizontal: 22,
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
   },
   brandWrap: {
     alignItems: 'center',
@@ -539,13 +549,13 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sansBold,
     fontSize: 10,
     letterSpacing: 1.2,
-    color: Colors.turmericText,
+    color: Burgundy.goldLight,
   },
   title: {
     fontFamily: Fonts.serif,
     fontSize: 30,
     lineHeight: 34,
-    color: Colors.darkGreen,
+    color: Burgundy.cream,
     marginTop: 6,
     marginBottom: 6,
   },
@@ -553,7 +563,7 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sans,
     fontSize: 13,
     lineHeight: 19,
-    color: Colors.muted,
+    color: Burgundy.creamSoft,
   },
   verifyingBox: {
     alignItems: 'center',
@@ -563,14 +573,14 @@ const styles = StyleSheet.create({
   titleCenter: {
     fontFamily: Fonts.serif,
     fontSize: 22,
-    color: Colors.darkGreen,
+    color: Burgundy.cream,
     textAlign: 'center',
   },
   subtitleCenter: {
     fontFamily: Fonts.sans,
     fontSize: 13,
     lineHeight: 19,
-    color: Colors.muted,
+    color: Burgundy.creamSoft,
     textAlign: 'center',
   },
   errorBanner: {
@@ -579,9 +589,9 @@ const styles = StyleSheet.create({
     gap: 8,
     padding: 12,
     borderRadius: Radii.md,
-    backgroundColor: '#FDECEC',
+    backgroundColor: Burgundy.redBg,
     borderWidth: 1,
-    borderColor: '#F3B8B2',
+    borderColor: 'rgba(255, 180, 172, 0.35)',
     marginBottom: 14,
   },
   errorBannerText: {
@@ -589,15 +599,18 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sansMedium,
     fontSize: 12,
     lineHeight: 17,
-    color: Colors.chiliRedDark,
+    color: Burgundy.redText,
   },
   card: {
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorderBright,
     borderRadius: Radii.xl,
     padding: 18,
+    overflow: 'hidden',
+    position: 'relative',
     ...Shadows.card,
+    ...WebGlassStyle.card(24),
   },
   fieldGroup: {
     marginBottom: 14,
@@ -605,35 +618,37 @@ const styles = StyleSheet.create({
   label: {
     fontFamily: Fonts.sansBold,
     fontSize: 12,
-    color: Colors.ink,
+    color: Burgundy.cream,
     marginBottom: 6,
   },
   input: {
     height: 48,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
-    backgroundColor: Colors.cream,
+    backgroundColor: Burgundy.glassInput,
     paddingHorizontal: 13,
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Colors.ink,
+    color: Burgundy.cream,
+    ...WebGlassStyle.input(14),
   },
   passwordBox: {
     height: 48,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
-    backgroundColor: Colors.cream,
+    backgroundColor: Burgundy.glassInput,
     paddingHorizontal: 13,
     flexDirection: 'row',
     alignItems: 'center',
+    ...WebGlassStyle.input(14),
   },
   passwordInput: {
     flex: 1,
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Colors.ink,
+    color: Burgundy.cream,
   },
   showBtnRow: {
     flexDirection: 'row',
@@ -644,7 +659,7 @@ const styles = StyleSheet.create({
   showBtn: {
     fontFamily: Fonts.sansBold,
     fontSize: 12,
-    color: Colors.primaryGreen,
+    color: Burgundy.goldLight,
   },
   actionsWrap: {
     marginTop: 6,
@@ -659,12 +674,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   feedbackOk: {
-    backgroundColor: Colors.paleGreen,
-    borderColor: '#B8D4C2',
+    backgroundColor: Burgundy.mintBg,
+    borderColor: 'rgba(167, 227, 184, 0.35)',
   },
   feedbackErr: {
-    backgroundColor: '#FDECEC',
-    borderColor: '#F3B8B2',
+    backgroundColor: Burgundy.redBg,
+    borderColor: 'rgba(255, 180, 172, 0.35)',
   },
   feedbackText: {
     flex: 1,
@@ -683,6 +698,6 @@ const styles = StyleSheet.create({
   backLinkText: {
     fontFamily: Fonts.sansBold,
     fontSize: 13,
-    color: Colors.primaryGreen,
+    color: Burgundy.goldLight,
   },
 });

@@ -9,7 +9,9 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
 import { StatusBadge } from '@/components/common/StatusBadge';
@@ -169,50 +171,52 @@ export default function IncomingManufacturerRequestsScreen() {
   };
 
   return (
-    <View style={styles.root}>
-      <TopBar title="Incoming Requests" showBack avatarText={avatarInitials} />
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <View style={styles.heroCard}>
-          <View style={styles.heroTop}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.heroKicker}>BIDIRECTIONAL PROCUREMENT INBOX</Text>
-              <Text style={styles.heroTitle}>Manufacturer Requests & Inquiries</Text>
+    <BurgundyCanvas>
+      <View style={styles.root}>
+        <TopBar title="Incoming Requests" showBack avatarText={avatarInitials} />
+        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+          <View style={styles.heroCard}>
+            <FrostedBackdrop variant="elevated" intensity={30} />
+            <View style={styles.heroTop}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.heroKicker}>BIDIRECTIONAL PROCUREMENT INBOX</Text>
+                <Text style={styles.heroTitle}>Manufacturer Requests & Inquiries</Text>
+              </View>
+              <Button
+                title={marketplaceLoading ? 'Syncing' : 'Refresh'}
+                compact
+                variant="secondary"
+                onPress={() => loadMarketplaceData()}
+              />
             </View>
-            <Button
-              title={marketplaceLoading ? 'Syncing' : 'Refresh'}
-              compact
-              variant="secondary"
-              onPress={() => loadMarketplaceData()}
-            />
-          </View>
-          <Text style={styles.heroSub}>
-            Includes auto-matched procurement requirements and direct buyer inquiries from your published raw material listings.
-          </Text>
-        </View>
-
-        {marketplaceMigrationPending && (
-          <View style={styles.warnBanner}>
-            <Ionicons name="server-outline" size={18} color={Colors.turmericText} />
-            <Text style={styles.warnBannerText}>
-              Run <Text style={{ fontFamily: Fonts.sansBold }}>supabase/two_way_marketplace_migration.sql</Text> to receive real-time matched requests from manufacturers.
+            <Text style={styles.heroSub}>
+              Includes auto-matched procurement requirements and direct buyer inquiries from your published raw material listings.
             </Text>
           </View>
-        )}
 
-        {marketplaceDataError && !marketplaceMigrationPending && (
-          <View style={[styles.errBox, { marginTop: 12, justifyContent: 'space-between' }]}>
-            <Ionicons name="alert-circle" size={18} color={Colors.chiliRedDark} />
-            <Text style={styles.errText}>
-              Unable to load incoming requests: {marketplaceDataError}
-            </Text>
-            <Button
-              title="Retry"
-              compact
-              variant="secondary"
-              onPress={() => loadMarketplaceData()}
-            />
-          </View>
-        )}
+          {marketplaceMigrationPending && (
+            <View style={styles.warnBanner}>
+              <Ionicons name="server-outline" size={18} color={Burgundy.goldLight} />
+              <Text style={styles.warnBannerText}>
+                Run <Text style={{ fontFamily: Fonts.sansBold }}>supabase/two_way_marketplace_migration.sql</Text> to receive real-time matched requests from manufacturers.
+              </Text>
+            </View>
+          )}
+
+          {marketplaceDataError && !marketplaceMigrationPending && (
+            <View style={[styles.errBox, { marginTop: 12, justifyContent: 'space-between' }]}>
+              <Ionicons name="alert-circle" size={18} color={Burgundy.redText} />
+              <Text style={styles.errText}>
+                Unable to load incoming requests: {marketplaceDataError}
+              </Text>
+              <Button
+                title="Retry"
+                compact
+                variant="secondary"
+                onPress={() => loadMarketplaceData()}
+              />
+            </View>
+          )}
 
         <ScrollView
           horizontal
@@ -263,6 +267,7 @@ export default function IncomingManufacturerRequestsScreen() {
                       : 'amber';
                   return (
                     <View key={rec.id} style={styles.card}>
+                      <FrostedBackdrop />
                       <View style={styles.cardTop}>
                         <View style={{ flex: 1 }}>
                           <Text style={styles.buyerName}>{rec.manufacturerName}</Text>
@@ -349,6 +354,7 @@ export default function IncomingManufacturerRequestsScreen() {
                       : 'amber';
                   return (
                     <View key={qt.id} style={styles.card}>
+                      <FrostedBackdrop />
                       <View style={styles.cardTop}>
                         <View style={{ flex: 1 }}>
                           <Text style={styles.buyerName}>{qt.manufacturerName}</Text>
@@ -417,6 +423,7 @@ export default function IncomingManufacturerRequestsScreen() {
       >
         <Pressable style={styles.backdrop} onPress={closeModals}>
           <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+            <FrostedBackdrop variant="elevated" intensity={38} />
             <View style={styles.modalHeader}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.modalKicker}>SUPPLIER QUOTATION RESPONSE</Text>
@@ -432,13 +439,13 @@ export default function IncomingManufacturerRequestsScreen() {
                 </Text>
               </View>
               <Pressable onPress={closeModals} style={styles.closeBtn}>
-                <Ionicons name="close" size={20} color={Colors.ink} />
+                <Ionicons name="close" size={20} color={Burgundy.cream} />
               </Pressable>
             </View>
 
             {modalError ? (
               <View style={styles.errBox}>
-                <Ionicons name="alert-circle" size={16} color={Colors.chiliRedDark} />
+                <Ionicons name="alert-circle" size={16} color={Burgundy.redText} />
                 <Text style={styles.errText}>{modalError}</Text>
               </View>
             ) : null}
@@ -452,6 +459,8 @@ export default function IncomingManufacturerRequestsScreen() {
                   value={quotedPriceStr}
                   onChangeText={(t) => setQuotedPriceStr(t.replace(/[^0-9]/g, ''))}
                   keyboardType="numeric"
+                  placeholder="0"
+                  placeholderTextColor={Burgundy.creamMuted}
                   style={styles.input}
                 />
               </View>
@@ -461,6 +470,8 @@ export default function IncomingManufacturerRequestsScreen() {
                   value={freightStr}
                   onChangeText={(t) => setFreightStr(t.replace(/[^0-9]/g, ''))}
                   keyboardType="numeric"
+                  placeholder="0"
+                  placeholderTextColor={Burgundy.creamMuted}
                   style={styles.input}
                 />
               </View>
@@ -468,7 +479,13 @@ export default function IncomingManufacturerRequestsScreen() {
 
             <View style={{ gap: 4 }}>
               <Text style={styles.fieldLabel}>Payment Terms</Text>
-              <TextInput value={paymentTerms} onChangeText={setPaymentTerms} style={styles.input} />
+              <TextInput
+                value={paymentTerms}
+                onChangeText={setPaymentTerms}
+                placeholder="Payment terms"
+                placeholderTextColor={Burgundy.creamMuted}
+                style={styles.input}
+              />
             </View>
 
             <View style={{ gap: 4 }}>
@@ -476,6 +493,8 @@ export default function IncomingManufacturerRequestsScreen() {
               <TextInput
                 value={note}
                 onChangeText={setNote}
+                placeholder="Add dispatch or quality note"
+                placeholderTextColor={Burgundy.creamMuted}
                 multiline
                 style={[styles.input, { height: 74, textAlignVertical: 'top', paddingTop: 10 }]}
               />
@@ -522,93 +541,120 @@ export default function IncomingManufacturerRequestsScreen() {
             </View>
           </Pressable>
         </Pressable>
-      </Modal>
-    </View>
+        </Modal>
+      </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 36 },
+  root: { flex: 1 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 36,
+  },
   heroCard: {
     marginTop: 14,
-    backgroundColor: Colors.darkGreen,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glassElevated,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderBright,
     borderRadius: Radii.xl,
     padding: 16,
     gap: 6,
+    ...WebGlassStyle.elevated(24),
   },
   heroTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
-  heroKicker: { fontFamily: Fonts.sansBold, fontSize: 9, letterSpacing: 1, color: Colors.goldLight },
-  heroTitle: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.white, marginTop: 2 },
-  heroSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.mintText, lineHeight: 16 },
+  heroKicker: { fontFamily: Fonts.sansBold, fontSize: 9, letterSpacing: 1, color: Burgundy.goldLight },
+  heroTitle: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.cream, marginTop: 2 },
+  heroSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft, lineHeight: 16 },
   warnBanner: {
     marginTop: 12,
     flexDirection: 'row',
     gap: 8,
-    backgroundColor: Colors.turmericBanner,
+    backgroundColor: Burgundy.goldSoft,
     borderWidth: 1,
-    borderColor: '#EAD5A1',
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.md,
     padding: 11,
   },
-  warnBannerText: { flex: 1, fontFamily: Fonts.sans, fontSize: 11, color: Colors.turmericText, lineHeight: 16 },
+  warnBannerText: { flex: 1, fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.goldLight, lineHeight: 16 },
   tabsRow: { gap: 8, paddingVertical: 12 },
   tabPill: {
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: Radii.pill,
     borderWidth: 1,
-    borderColor: Colors.line,
-    backgroundColor: Colors.white,
+    borderColor: Burgundy.glassBorder,
+    backgroundColor: Burgundy.glass,
+    ...WebGlassStyle.input(12),
   },
-  tabPillActive: { backgroundColor: Colors.darkGreen, borderColor: Colors.darkGreen },
-  tabText: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.ink },
-  tabTextActive: { color: Colors.white },
+  tabPillActive: { backgroundColor: Burgundy.chilliRed, borderColor: Burgundy.gold },
+  tabText: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.creamSoft },
+  tabTextActive: { color: Burgundy.cream },
   card: {
-    backgroundColor: Colors.white,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 14,
     marginBottom: 12,
     gap: 10,
+    ...WebGlassStyle.card(20),
   },
   cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
-  buyerName: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.primaryGreen },
-  reqTitle: { fontFamily: Fonts.serif, fontSize: 18, color: Colors.ink, marginTop: 1 },
+  buyerName: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight },
+  reqTitle: { fontFamily: Fonts.serif, fontSize: 18, color: Burgundy.cream, marginTop: 1 },
   badgesCol: { alignItems: 'flex-end', gap: 4 },
-  matchScore: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.darkGreen, fontVariant: ['tabular-nums'] },
+  matchScore: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight, fontVariant: ['tabular-nums'] },
   metricsRow: {
     flexDirection: 'row',
     gap: 8,
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassDark,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
     padding: 10,
   },
   metricCell: { flex: 1, gap: 2 },
-  mLbl: { fontFamily: Fonts.sansBold, fontSize: 9, color: Colors.muted, letterSpacing: 0.5 },
-  mVal: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink, fontVariant: ['tabular-nums'] },
-  addrText: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Colors.ink },
-  summaryText: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted, lineHeight: 16 },
+  mLbl: { fontFamily: Fonts.sansBold, fontSize: 9, color: Burgundy.creamMuted, letterSpacing: 0.5 },
+  mVal: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream, fontVariant: ['tabular-nums'] },
+  addrText: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Burgundy.creamSoft },
+  summaryText: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted, lineHeight: 16 },
   actionsRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
-  backdrop: { flex: 1, backgroundColor: 'rgba(23,62,41,0.48)', justifyContent: 'flex-end' },
+  backdrop: { flex: 1, backgroundColor: 'rgba(18,4,3,0.72)', justifyContent: 'flex-end', alignItems: 'center' },
   sheet: {
-    backgroundColor: Colors.white,
+    width: '100%',
+    maxWidth: 460,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: 'rgba(66, 14, 13, 0.78)',
+    borderTopWidth: 1,
+    borderColor: Burgundy.glassBorderBright,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,
     gap: 12,
     maxHeight: '88%',
+    ...WebGlassStyle.elevated(28),
   },
   modalHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  modalKicker: { fontFamily: Fonts.sansBold, fontSize: 10, letterSpacing: 0.8, color: Colors.primaryGreen },
-  modalTitle: { fontFamily: Fonts.serif, fontSize: 21, color: Colors.ink, marginTop: 2 },
-  modalSub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted, marginTop: 2 },
+  modalKicker: { fontFamily: Fonts.sansBold, fontSize: 10, letterSpacing: 0.8, color: Burgundy.goldLight },
+  modalTitle: { fontFamily: Fonts.serif, fontSize: 21, color: Burgundy.cream, marginTop: 2 },
+  modalSub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft, marginTop: 2 },
   closeBtn: {
     width: 34,
     height: 34,
     borderRadius: 10,
-    backgroundColor: Colors.creamDark,
+    backgroundColor: Burgundy.glassDark,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -616,23 +662,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: Colors.chiliRedSoft,
+    backgroundColor: Burgundy.redBg,
+    borderWidth: 1,
+    borderColor: 'rgba(255,180,172,0.30)',
     borderRadius: Radii.md,
     padding: 10,
   },
-  errText: { flex: 1, fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.chiliRedDark },
+  errText: { flex: 1, fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.redText },
   row2: { flexDirection: 'row', gap: 10 },
-  fieldLabel: { fontFamily: Fonts.sansSemiBold, fontSize: 11, color: Colors.ink, marginBottom: 4 },
+  fieldLabel: { fontFamily: Fonts.sansSemiBold, fontSize: 11, color: Burgundy.creamSoft, marginBottom: 4 },
   input: {
     minHeight: 42,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
     paddingHorizontal: 11,
-    backgroundColor: Colors.creamWarm,
+    backgroundColor: Burgundy.glassInput,
     fontFamily: Fonts.sansMedium,
     fontSize: 13,
-    color: Colors.ink,
+    color: Burgundy.cream,
+    ...WebGlassStyle.input(14),
   },
   modalActionsRow: { flexDirection: 'row', gap: 8, paddingTop: 4 },
 });

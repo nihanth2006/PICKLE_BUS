@@ -4,7 +4,9 @@ import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -30,7 +32,8 @@ function ComboCartRow({
   onChangeQuantity,
 }: ComboCartRowProps) {
   return (
-    <View style={styles.comboCartRow}>
+    <View style={[styles.comboCartRow, WebGlassStyle.card(22)]}>
+      <FrostedBackdrop intensity={24} variant="default" highlightOpacity={0.22} />
       <View style={styles.comboCartImages}>
         {offer.items.map((offerItem, index) => {
           const product = products.find((candidate) => candidate.id === offerItem.productId);
@@ -65,7 +68,7 @@ function ComboCartRow({
 
       <View style={styles.comboCartActions}>
         <Pressable onPress={onRemove} hitSlop={8} accessibilityLabel={`Remove ${offer.title}`}>
-          <Ionicons name="trash-outline" size={17} color={Colors.chiliRed} />
+          <Ionicons name="trash-outline" size={17} color={Burgundy.redText} />
         </Pressable>
         <View style={styles.stepper}>
           <Pressable
@@ -113,7 +116,7 @@ export default function CustomerCartScreen() {
   const total = subtotal - discount + tax;
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas style={styles.root}>
       <TopBar title="Your cart" showBack />
       {cart.length === 0 ? (
         <EmptyState
@@ -147,7 +150,8 @@ export default function CustomerCartScreen() {
               }
 
               return (
-                <View key={`${item.productId}-${item.sizeLabel}`} style={styles.cartRow}>
+                <View key={`${item.productId}-${item.sizeLabel}`} style={[styles.cartRow, WebGlassStyle.card(22)]}>
+                  <FrostedBackdrop intensity={24} variant="default" highlightOpacity={0.2} />
                   <Image source={getProductImageSource(item.image)} style={styles.thumb} contentFit="cover" />
                   <View style={styles.itemCopy}>
                     <Text style={styles.itemName}>{item.name}</Text>
@@ -161,7 +165,7 @@ export default function CustomerCartScreen() {
                       onPress={() => removeFromCart(item.productId, item.sizeLabel)}
                       hitSlop={8}
                     >
-                      <Ionicons name="trash-outline" size={16} color={Colors.muted} />
+                      <Ionicons name="trash-outline" size={16} color={Burgundy.creamMuted} />
                     </Pressable>
                     <View style={styles.stepper}>
                       <Pressable
@@ -185,15 +189,16 @@ export default function CustomerCartScreen() {
 
             <Pressable
               onPress={() => setShowPromoBox(!showPromoBox)}
-              style={styles.couponLine}
+              style={[styles.couponLine, WebGlassStyle.card(20)]}
             >
+              <FrostedBackdrop intensity={20} variant="default" highlightOpacity={0.18} />
               <View style={styles.couponBadge}>
                 <Text style={styles.couponPct}>％</Text>
               </View>
               <Text style={styles.couponText}>
                 {promoCode ? `Promo applied: ${promoCode}` : 'Apply a promo code (try AVAKAYA10)'}
               </Text>
-              <Ionicons name="chevron-forward" size={16} color={Colors.muted} />
+              <Ionicons name="chevron-forward" size={16} color={Burgundy.creamMuted} />
             </Pressable>
 
             {showPromoBox && (
@@ -202,7 +207,7 @@ export default function CustomerCartScreen() {
                   value={promoInput}
                   onChangeText={setPromoInput}
                   placeholder="Enter AVAKAYA10"
-                  placeholderTextColor={Colors.muted}
+                  placeholderTextColor={Burgundy.creamMuted}
                   autoCapitalize="characters"
                   style={styles.promoInput}
                 />
@@ -225,7 +230,8 @@ export default function CustomerCartScreen() {
               </View>
             )}
 
-            <View style={styles.summaryCard}>
+            <View style={[styles.summaryCard, WebGlassStyle.elevated(24)]}>
+              <FrostedBackdrop intensity={26} variant="elevated" highlightOpacity={0.22} />
               <Text style={styles.summaryHeading}>Price details</Text>
               <View style={styles.priceRow}>
                 <Text style={styles.priceLabel}>Subtotal</Text>
@@ -254,45 +260,62 @@ export default function CustomerCartScreen() {
             </View>
           </ScrollView>
 
-          <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-            <View>
-              <Text style={styles.footerSmall}>Total</Text>
-              <Text style={styles.footerTotal}>{formatINR(total)}</Text>
-            </View>
-            <View style={styles.checkoutBtn}>
-              <Button
-                title="Proceed to checkout"
-                fullWidth
-                onPress={() => router.push('/customer/checkout')}
-              />
+          <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }, WebGlassStyle.capsule(26)]}>
+            <FrostedBackdrop intensity={36} variant="capsule" highlightOpacity={0.2} />
+            <View style={styles.footerInner}>
+              <View>
+                <Text style={styles.footerSmall}>Total</Text>
+                <Text style={styles.footerTotal}>{formatINR(total)}</Text>
+              </View>
+              <View style={styles.checkoutBtn}>
+                <Button
+                  title="Proceed to checkout"
+                  fullWidth
+                  onPress={() => router.push('/customer/checkout')}
+                />
+              </View>
             </View>
           </View>
         </KeyboardAvoidingView>
       )}
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 110 },
+  root: { flex: 1 },
+  scroll: {
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 112,
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+  },
   cartRow: {
     flexDirection: 'row',
     gap: 12,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.line,
+    padding: 12,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderBright,
+    borderRadius: 18,
+    backgroundColor: Burgundy.glass,
+    overflow: 'hidden',
+    position: 'relative',
   },
   comboCartRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    gap: 8,
     marginBottom: 10,
-    padding: 8,
+    padding: 10,
     borderWidth: 1,
-    borderColor: '#E8DCC2',
-    borderRadius: Radii.md,
-    backgroundColor: Colors.white,
+    borderColor: Burgundy.glassBorderStrong,
+    borderRadius: 18,
+    backgroundColor: Burgundy.glassElevated,
+    overflow: 'hidden',
+    position: 'relative',
   },
   comboCartImages: {
     width: 70,
@@ -305,8 +328,8 @@ const styles = StyleSheet.create({
     top: 5,
     width: 50,
     height: 78,
-    borderRadius: 7,
-    backgroundColor: Colors.cream,
+    borderRadius: 8,
+    backgroundColor: '#2A0807',
   },
   comboCartCopy: { flex: 1, minWidth: 0, gap: 3 },
   comboCartBadges: {
@@ -316,127 +339,142 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   comboCartBadge: {
-    color: Colors.ink,
-    backgroundColor: '#FFE082',
-    paddingHorizontal: 5,
+    color: '#F8D070',
+    backgroundColor: 'rgba(242, 181, 58, 0.22)',
+    paddingHorizontal: 6,
     paddingVertical: 2,
-    borderRadius: 4,
+    borderRadius: 6,
     fontFamily: Fonts.sansBold,
     fontSize: 8,
   },
   comboSavingsBadge: {
-    color: Colors.white,
-    backgroundColor: '#17652E',
-    paddingHorizontal: 5,
+    color: '#A7E3B8',
+    backgroundColor: 'rgba(36, 128, 76, 0.30)',
+    paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 7,
     fontFamily: Fonts.sansBold,
     fontSize: 8,
   },
-  comboCartTitle: { color: Colors.ink, fontFamily: Fonts.sansBold, fontSize: 11 },
-  comboCartDescription: { color: Colors.muted, fontFamily: Fonts.sans, fontSize: 9 },
-  comboCartIncluded: { color: Colors.ink, fontFamily: Fonts.sans, fontSize: 9 },
+  comboCartTitle: { color: '#FFF3DF', fontFamily: Fonts.serif, fontSize: 14 },
+  comboCartDescription: { color: 'rgba(255, 243, 223, 0.78)', fontFamily: Fonts.sans, fontSize: 10 },
+  comboCartIncluded: { color: '#FFF3DF', fontFamily: Fonts.sans, fontSize: 10 },
   comboCartPrices: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
   comboOriginalPrice: {
-    color: Colors.muted,
+    color: 'rgba(255, 243, 223, 0.54)',
     fontFamily: Fonts.sans,
     fontSize: 10,
     textDecorationLine: 'line-through',
   },
-  comboOfferPrice: { color: '#B42318', fontFamily: Fonts.sansBold, fontSize: 14 },
+  comboOfferPrice: { color: '#F8D070', fontFamily: Fonts.sansBold, fontSize: 14 },
   comboCartActions: {
     alignItems: 'flex-end',
     justifyContent: 'space-between',
     height: 78,
   },
-  thumb: { width: 76, height: 84, borderRadius: 10 },
+  thumb: { width: 76, height: 84, borderRadius: 12, backgroundColor: '#2A0807' },
   itemCopy: { flex: 1, justifyContent: 'center', gap: 4 },
-  itemName: { fontFamily: Fonts.serif, fontSize: 16, color: Colors.ink },
-  itemMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
-  itemPrice: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink },
+  itemName: { fontFamily: Fonts.serif, fontSize: 16, color: '#FFF3DF' },
+  itemMeta: { fontFamily: Fonts.sans, fontSize: 11, color: 'rgba(255, 243, 223, 0.74)' },
+  itemPrice: { fontFamily: Fonts.sansBold, fontSize: 14, color: '#F8D070' },
   qtyColumn: { alignItems: 'flex-end', justifyContent: 'space-between' },
   stepper: {
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: Colors.line,
-    borderRadius: 9,
-    backgroundColor: Colors.white,
+    borderColor: 'rgba(255, 224, 190, 0.24)',
+    borderRadius: 12,
+    backgroundColor: 'rgba(42, 8, 7, 0.76)',
     height: 32,
   },
   stepBtn: { width: 28, height: '100%', alignItems: 'center', justifyContent: 'center' },
-  stepSymbol: { fontFamily: Fonts.sansBold, fontSize: 15, color: Colors.ink },
-  qtyText: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink, minWidth: 18, textAlign: 'center' },
+  stepSymbol: { fontFamily: Fonts.sansBold, fontSize: 15, color: '#FFF3DF' },
+  qtyText: { fontFamily: Fonts.sansBold, fontSize: 12, color: '#FFF3DF', minWidth: 18, textAlign: 'center' },
   couponLine: {
     height: 56,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.line,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderBright,
+    backgroundColor: Burgundy.glass,
+    paddingHorizontal: 12,
+    marginTop: 4,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    overflow: 'hidden',
+    position: 'relative',
   },
   couponBadge: {
     width: 34,
     height: 34,
     borderRadius: 10,
-    backgroundColor: '#F2E5C6',
+    backgroundColor: 'rgba(242, 181, 58, 0.22)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  couponPct: { fontFamily: Fonts.sansBold, fontSize: 14, color: '#845D18' },
-  couponText: { flex: 1, fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink },
+  couponPct: { fontFamily: Fonts.sansBold, fontSize: 14, color: '#F8D070' },
+  couponText: { flex: 1, fontFamily: Fonts.sansBold, fontSize: 12, color: '#FFF3DF' },
   promoBox: { flexDirection: 'row', gap: 8, paddingVertical: 10 },
   promoInput: {
     flex: 1,
     height: 40,
     borderWidth: 1,
-    borderColor: Colors.line,
-    borderRadius: 10,
-    backgroundColor: Colors.white,
+    borderColor: 'rgba(255, 224, 190, 0.24)',
+    borderRadius: 12,
+    backgroundColor: 'rgba(42, 8, 7, 0.72)',
     paddingHorizontal: 12,
     fontFamily: Fonts.sans,
     fontSize: 12,
+    color: '#FFF3DF',
   },
   summaryCard: {
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glassElevated,
     borderWidth: 1,
-    borderColor: Colors.line,
-    borderRadius: Radii.lg,
-    padding: 15,
-    marginTop: 16,
+    borderColor: Burgundy.glassBorderBright,
+    borderRadius: Radii.xl,
+    padding: 16,
+    marginTop: 14,
     gap: 8,
+    overflow: 'hidden',
+    position: 'relative',
   },
-  summaryHeading: { fontFamily: Fonts.serif, fontSize: 18, color: Colors.ink, marginBottom: 4 },
+  summaryHeading: { fontFamily: Fonts.serif, fontSize: 18, color: '#FFF3DF', marginBottom: 4 },
   priceRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  priceLabel: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted },
-  priceValue: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink },
-  greenText: { color: Colors.primaryGreen },
+  priceLabel: { fontFamily: Fonts.sans, fontSize: 12, color: 'rgba(255, 243, 223, 0.76)' },
+  priceValue: { fontFamily: Fonts.sansBold, fontSize: 12, color: '#FFF3DF' },
+  greenText: { color: '#A7E3B8' },
   totalRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     borderTopWidth: 1,
-    borderTopColor: Colors.line,
+    borderTopColor: 'rgba(255, 224, 190, 0.20)',
     paddingTop: 10,
     marginTop: 4,
   },
-  totalLabel: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink },
-  totalValue: { fontFamily: Fonts.serif, fontSize: 21, color: Colors.ink },
+  totalLabel: { fontFamily: Fonts.sansBold, fontSize: 13, color: '#FFF3DF' },
+  totalValue: { fontFamily: Fonts.serif, fontSize: 21, color: '#F8D070' },
   footer: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(255,255,255,0.96)',
+    backgroundColor: Burgundy.glassCapsule,
     borderTopWidth: 1,
-    borderTopColor: Colors.line,
+    borderTopColor: Burgundy.glassBorderBright,
     paddingHorizontal: 18,
     paddingTop: 12,
+    alignItems: 'center',
+    overflow: 'hidden',
+  },
+  footerInner: {
+    width: '100%',
+    maxWidth: 460,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 16,
   },
-  footerSmall: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
-  footerTotal: { fontFamily: Fonts.serif, fontSize: 20, color: Colors.ink },
+  footerSmall: { fontFamily: Fonts.sans, fontSize: 11, color: 'rgba(255, 243, 223, 0.72)' },
+  footerTotal: { fontFamily: Fonts.serif, fontSize: 21, color: '#FFF3DF' },
   checkoutBtn: { flex: 1 },
 });

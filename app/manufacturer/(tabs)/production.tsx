@@ -2,7 +2,9 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { TabBar } from '@/components/common/TabBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
@@ -37,7 +39,7 @@ export default function ManufacturerProductionScreen() {
   }, [batches, tab]);
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas style={styles.root}>
       <TopBar title="Production Batches" avatarText="SL" />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.headerRow}>
@@ -48,7 +50,7 @@ export default function ManufacturerProductionScreen() {
           <Button
             title="Create batch"
             compact
-            leftIcon={<Ionicons name="add" size={16} color={Colors.white} />}
+            leftIcon={<Ionicons name="add" size={16} color={Burgundy.creamBtnText} />}
             onPress={() => router.push('/manufacturer/create-batch')}
           />
         </View>
@@ -88,11 +90,16 @@ export default function ManufacturerProductionScreen() {
             return (
               <Pressable
                 key={b.id}
-                onPress={() => router.push(`/manufacturer/batch/${b.id}` as any)}
+                onPress={() => router.push(`/manufacturer/production/batches/${b.id}` as any)}
                 style={({ pressed }) => [styles.card, pressed && styles.pressed]}
               >
+                <FrostedBackdrop />
                 <View style={styles.topRow}>
-                  <Text style={styles.batchId}>{b.id}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Text style={styles.batchId}>{b.id}</Text>
+                    {b.isDraft && <StatusBadge label="DRAFT" tone="amber" />}
+                    {b.batchType && <StatusBadge label={b.batchType} tone="grey" />}
+                  </View>
                   <StatusBadge label={b.status} tone={tone} />
                 </View>
 
@@ -114,11 +121,14 @@ export default function ManufacturerProductionScreen() {
                 </View>
 
                 <View style={styles.footer}>
-                  <Text style={styles.lotsText}>{b.lotsUsed.length} raw lots linked</Text>
+                  <Text style={styles.lotsText}>
+                    {b.lotsUsed.length} raw lots linked
+                    {b.curing?.curingRequired ? ` · Curing: ${b.curing.status}` : ''}
+                  </Text>
                   {failedChecks > 0 ? (
                     <Text style={styles.failText}>{failedChecks} tolerance check failed</Text>
                   ) : (
-                    <Text style={styles.passText}>Checks documented →</Text>
+                    <Text style={styles.passText}>Open batch details →</Text>
                   )}
                 </View>
               </Pressable>
@@ -126,13 +136,13 @@ export default function ManufacturerProductionScreen() {
           })
         )}
       </ScrollView>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 32 },
+  root: { flex: 1 },
+  scroll: { paddingHorizontal: 18, paddingBottom: 116 },
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -140,37 +150,41 @@ const styles = StyleSheet.create({
     marginTop: 14,
     marginBottom: 10,
   },
-  title: { fontFamily: Fonts.serif, fontSize: 24, color: Colors.ink },
-  sub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted, marginTop: 2 },
+  title: { fontFamily: Fonts.serif, fontSize: 24, color: Burgundy.cream },
+  sub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted, marginTop: 2 },
   card: {
-    backgroundColor: Colors.white,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
-    borderRadius: Radii.lg,
-    padding: 14,
+    borderColor: Burgundy.glassBorder,
+    borderRadius: 18,
+    padding: 15,
     marginBottom: 12,
     gap: 6,
+    ...Shadows.card,
+    ...WebGlassStyle.card(18),
   },
   pressed: { opacity: 0.9 },
   topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  batchId: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.primaryGreen },
-  name: { fontFamily: Fonts.sansBold, fontSize: 16, color: Colors.ink },
-  meta: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  batchId: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight },
+  name: { fontFamily: Fonts.sansBold, fontSize: 16, color: Burgundy.cream },
+  meta: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
   progressWrap: { marginTop: 6, gap: 4 },
   progressHead: { flexDirection: 'row', justifyContent: 'space-between' },
-  progLbl: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
-  progVal: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.darkGreen },
-  track: { height: 7, borderRadius: 4, backgroundColor: Colors.creamDark, overflow: 'hidden' },
-  fill: { height: '100%', backgroundColor: Colors.primaryGreen, borderRadius: 4 },
+  progLbl: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
+  progVal: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight },
+  track: { height: 7, borderRadius: 4, backgroundColor: Burgundy.creamSubtle, overflow: 'hidden' },
+  fill: { height: '100%', backgroundColor: Burgundy.gold, borderRadius: 4 },
   footer: {
     marginTop: 6,
     paddingTop: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Colors.line,
+    borderTopColor: Burgundy.glassBorder,
     flexDirection: 'row',
     justifyContent: 'space-between',
   },
-  lotsText: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Colors.muted },
-  failText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.chiliRed },
-  passText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.primaryGreen },
+  lotsText: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Burgundy.creamSoft },
+  failText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.redText },
+  passText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight },
 });

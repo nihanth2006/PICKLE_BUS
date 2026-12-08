@@ -1,32 +1,59 @@
-import React, { useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
-import { IMAGES } from '@/data/mock/pickleData';
-import { AVAKAYA_STORY_IMAGES } from '@/data/mock/images';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { AVAKAYA_STORY_IMAGES, IMAGES } from '@/data/mock/images';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
 import { SectionTitle } from '@/components/common/SectionTitle';
+import { ProductTile } from '@/components/cards/ProductTile';
 import { ComboOfferTile } from '@/components/cards/ComboOfferTile';
 import { COMBO_OFFERS } from '@/data/mock/comboOffers';
+import { projectCustomerProductAvailability } from '@/services/productionBatchEngine';
 import { useAppStore } from '@/store/useAppStore';
 import { TRANSLATIONS } from '@/constants/i18n';
 
-const CATEGORIES = [
-  { emoji: '🥭', label: 'Mango' },
-  { emoji: '🌿', label: 'Gongura' },
-  { emoji: '🍋', label: 'Lemon' },
-  { emoji: '🌶️', label: 'Chilli' },
-  { emoji: '🍈', label: 'Amla' },
-  { emoji: '🍅', label: 'Tomato' },
+const CATEGORIES: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  filterKey: string;
+  active?: boolean;
+}[] = [
+  { icon: 'grid-outline', label: 'All Pickles', filterKey: 'All', active: true },
+  { icon: 'nutrition-outline', label: 'Fruit', filterKey: 'Fruit' },
+  { icon: 'leaf-outline', label: 'Mango', filterKey: 'Mango' },
+  { icon: 'flower-outline', label: 'Vegetable', filterKey: 'Vegetable' },
+  { icon: 'flame-outline', label: 'Non-Veg', filterKey: 'Non-Veg' },
+  { icon: 'sparkles-outline', label: 'Gongura', filterKey: 'Gongura' },
+  { icon: 'sunny-outline', label: 'Lemon', filterKey: 'Lemon' },
+  { icon: 'ellipsis-horizontal', label: 'More', filterKey: 'All' },
 ];
 
 export default function CustomerHomeScreen() {
   const router = useRouter();
   const language = useAppStore((s) => s.language);
-  const products = useAppStore((s) => s.customerProducts);
+  const rawProducts = useAppStore((s) => s.customerProducts);
+  const finishedInventoryLots = useAppStore((s) => s.finishedInventoryLots);
+  const products = useMemo(
+    () => projectCustomerProductAvailability(rawProducts, finishedInventoryLots),
+    [rawProducts, finishedInventoryLots]
+  );
+  const featuredProducts = useMemo(() => products.slice(0, 6), [products]);
   const customerUser = useAppStore((s) => s.customerUser);
   const selectedAddress = useAppStore((s) => s.selectedAddress);
   const setAddress = useAppStore((s) => s.setAddress);
@@ -44,52 +71,62 @@ export default function CustomerHomeScreen() {
   };
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas themeKey="home">
       <TopBar showCart />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <View style={styles.greetingBlock}>
-          <Text style={styles.greeting}>{t.greeting}, {firstName}</Text>
-          <Pressable onPress={openAddrModal} style={styles.locBtn}>
-            <Ionicons name="location-outline" size={14} color={Colors.muted} />
+        {/* Compact Greeting & Delivery Location Strip */}
+        <View style={styles.greetingRow}>
+          <Text style={styles.greeting} numberOfLines={1}>
+            {t.greeting}, {firstName}
+          </Text>
+          <Pressable onPress={openAddrModal} style={[styles.locPill, WebGlassStyle.input(16)]}>
+            <FrostedBackdrop intensity={20} variant="pill" highlightOpacity={0.18} />
+            <Ionicons name="location-outline" size={13} color={Burgundy.goldLight} />
             <Text style={styles.locText} numberOfLines={1}>
-              Delivering to {selectedAddress.split(',')[1]?.trim() || selectedAddress}
+              {selectedAddress.split(',')[1]?.trim() || selectedAddress}
             </Text>
-            <Ionicons name="chevron-forward" size={13} color={Colors.muted} />
+            <Ionicons name="chevron-down" size={12} color={Burgundy.creamSoft} />
           </Pressable>
         </View>
 
-        <Pressable
-          onPress={() => router.push('/customer/(tabs)/explore')}
-          style={styles.searchTrigger}
-        >
-          <Ionicons name="search-outline" size={18} color={Colors.muted} />
-          <Text style={styles.searchPlaceholder}>
-            Search pickles, flavours and makers
-          </Text>
-        </Pressable>
-
-        <View style={styles.heroCard}>
-          <Image source={{ uri: IMAGES.pickle }} style={styles.heroBg} contentFit="cover" />
-          <View style={styles.heroScrim} />
+        {/* Hero Glass Banner matching reference UI */}
+        <View style={[styles.heroCard, WebGlassStyle.elevated(24)]}>
+          <Image source={{ uri: IMAGES.heroJar }} style={styles.heroBg} contentFit="cover" />
+          <LinearGradient
+            pointerEvents="none"
+            colors={[
+              'rgba(66, 13, 11, 0.88)',
+              'rgba(86, 18, 14, 0.68)',
+              'rgba(74, 16, 12, 0.14)',
+            ]}
+            locations={[0, 0.5, 1]}
+            start={{ x: 0, y: 0.45 }}
+            end={{ x: 1, y: 0.55 }}
+            style={styles.heroScrim}
+          />
+          <FrostedBackdrop intensity={16} variant="elevated" highlightOpacity={0.26} />
           <View style={styles.heroInner}>
-            <Text style={styles.heroKicker}>AUTHENTIC REGIONAL RECIPES</Text>
+            <View style={styles.heroKickerRow}>
+              <Ionicons name="storefront-outline" size={12} color={Burgundy.cream} />
+              <Text style={styles.heroKicker}>Authentic • Homemade • Regional</Text>
+            </View>
             <Text style={styles.heroTitle}>
-              Taste tradition,{'\n'}
-              <Text style={styles.heroEm}>one jar at a time.</Text>
+              Traditional{'\n'}Indian Pickles
             </Text>
             <Text style={styles.heroSub}>
-              Discover small-batch pickles from across India.
+              Discover 56+ authentic pickle varieties from across India.
             </Text>
-            <Button
-              title={t.explorePickles}
-              variant="turmeric"
-              compact
+            <Pressable
               onPress={() => router.push('/customer/(tabs)/explore')}
-              style={styles.heroBtn}
-            />
+              style={({ pressed }) => [styles.heroCta, pressed && styles.pressed]}
+            >
+              <Text style={styles.heroCtaText}>{t.explorePickles}</Text>
+              <Ionicons name="arrow-forward" size={14} color={Burgundy.creamBtnText} />
+            </Pressable>
           </View>
         </View>
 
+        {/* Category Quick Tiles Row */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -101,51 +138,121 @@ export default function CustomerHomeScreen() {
               onPress={() =>
                 router.push({
                   pathname: '/customer/(tabs)/explore',
-                  params: { category: cat.label },
+                  params: { category: cat.filterKey },
                 })
               }
-              style={styles.catItem}
+              style={({ pressed }) => [
+                styles.catTile,
+                WebGlassStyle.card(18),
+                cat.active && styles.catTileActive,
+                pressed && styles.pressed,
+              ]}
             >
-              <View style={styles.catCircle}>
-                <Text style={styles.catEmoji}>{cat.emoji}</Text>
-              </View>
-              <Text style={styles.catLabel}>{cat.label}</Text>
+              {cat.active ? (
+                <LinearGradient
+                  pointerEvents="none"
+                  colors={['rgba(220, 56, 46, 0.86)', 'rgba(168, 22, 26, 0.82)', 'rgba(122, 14, 16, 0.88)']}
+                  start={{ x: 0.1, y: 0 }}
+                  end={{ x: 0.9, y: 1 }}
+                  style={StyleSheet.absoluteFill}
+                />
+              ) : (
+                <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.22} />
+              )}
+              <Ionicons name={cat.icon} size={22} color="#FFFFFF" />
+              <Text style={styles.catLabel} numberOfLines={1}>
+                {cat.label}
+              </Text>
             </Pressable>
           ))}
         </ScrollView>
 
+        {/* Frosted Taste Matcher Promo Card */}
         <Pressable
-          onPress={() => router.push('/customer/taste')}
-          style={({ pressed }) => [styles.tastePromo, pressed && styles.pressed]}
+          onPress={() => router.push('/customer/(tabs)/taste')}
+          style={({ pressed }) => [
+            styles.tasteCard,
+            WebGlassStyle.elevated(24),
+            pressed && styles.pressed,
+          ]}
         >
-          <View style={styles.tasteBadge}>
-            <Text style={styles.tasteStar}>✦</Text>
+          <FrostedBackdrop intensity={30} variant="elevated" highlightOpacity={0.26} />
+          <LinearGradient
+            pointerEvents="none"
+            colors={[
+              'rgba(186, 36, 30, 0.34)',
+              'rgba(108, 20, 18, 0.22)',
+              'rgba(242, 181, 58, 0.18)',
+            ]}
+            locations={[0, 0.62, 1]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={styles.tasteLeftIcon}>
+            <View style={styles.targetOuter}>
+              <View style={styles.targetInner}>
+                <Ionicons name="disc-outline" size={24} color="#FFFFFF" />
+              </View>
+            </View>
           </View>
-          <View style={styles.tasteCopy}>
-            <Text style={styles.tasteKicker}>PERSONALISED FOR YOU</Text>
-            <Text style={styles.tasteTitle}>Find your perfect pickle</Text>
-            <Text style={styles.tasteSub}>6 quick taste questions</Text>
+
+          <View style={styles.tasteCenter}>
+            <Text style={styles.tasteTitle}>Taste Matcher</Text>
+            <Text style={styles.tasteSub}>
+              Tell us your tastes & get perfect pickle recommendations!
+            </Text>
+            <View style={styles.tasteFooter}>
+              <View style={styles.tasteCtaPill}>
+                <Text style={styles.tasteCtaText}>Find My Pickles</Text>
+                <Ionicons name="arrow-forward" size={13} color={Burgundy.creamBtnText} />
+              </View>
+            </View>
           </View>
-          <Ionicons name="chevron-forward" size={18} color={Colors.darkGreen} />
+
+          <View style={styles.tasteJarWrap}>
+            <Image source={{ uri: IMAGES.tasteJar }} style={styles.tasteJarImg} contentFit="cover" />
+          </View>
         </Pressable>
 
-        <SectionTitle title={t.comboOffers} />
-
+        {/* Featured Pickles Section */}
+        <SectionTitle
+          title="Featured Pickles"
+          actionLabel="View All"
+          onActionPress={() => router.push('/customer/(tabs)/explore')}
+        />
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.favRow}
+          contentContainerStyle={styles.featuredRow}
+        >
+          {featuredProducts.map((product) => (
+            <ProductTile key={product.id} product={product} width={156} />
+          ))}
+        </ScrollView>
+
+        {/* Combo Offers */}
+        <SectionTitle
+          title={t.comboOffers}
+          actionLabel="Explore"
+          onActionPress={() => router.push('/customer/(tabs)/explore')}
+        />
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.featuredRow}
         >
           {COMBO_OFFERS.map((offer) => (
             <ComboOfferTile
               key={offer.id}
               offer={offer}
               products={products}
-              width={310}
+              width={308}
             />
           ))}
         </ScrollView>
 
+        {/* Andhra Avakaya Story Banner */}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Read the story of Andhra Avakaya and see how it is made"
@@ -157,22 +264,35 @@ export default function CustomerHomeScreen() {
             style={styles.storyBannerImage}
             contentFit="cover"
           />
+          <View style={styles.storyOverlay}>
+            <Text style={styles.storyBadge}>HERITAGE CRAFT</Text>
+            <Text style={styles.storyCaption}>The Story of Andhra Avakaya →</Text>
+          </View>
         </Pressable>
       </ScrollView>
 
-      <Modal visible={addrModal} transparent animationType="slide" onRequestClose={() => setAddrModal(false)}>
+      <Modal
+        visible={addrModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setAddrModal(false)}
+      >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={{ flex: 1 }}
         >
           <Pressable style={styles.modalBackdrop} onPress={() => setAddrModal(false)}>
-            <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+            <Pressable
+              style={[styles.modalSheet, WebGlassStyle.elevated(28)]}
+              onPress={(e) => e.stopPropagation()}
+            >
+              <FrostedBackdrop intensity={38} variant="elevated" highlightOpacity={0.24} />
               <Text style={styles.modalTitle}>Delivery address</Text>
               <TextInput
                 value={addrDraft}
                 onChangeText={setAddrDraft}
                 placeholder="Enter full street address and PIN code"
-                placeholderTextColor={Colors.muted}
+                placeholderTextColor={Burgundy.creamMuted}
                 multiline
                 style={styles.modalInput}
               />
@@ -193,125 +313,299 @@ export default function CustomerHomeScreen() {
           </Pressable>
         </KeyboardAvoidingView>
       </Modal>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 28 },
-  greetingBlock: { marginTop: 12, marginBottom: 14, gap: 4 },
-  greeting: { fontFamily: Fonts.serif, fontSize: 24, color: Colors.ink },
-  locBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  locText: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted, flexShrink: 1 },
-  searchTrigger: {
-    height: 46,
-    borderWidth: 1,
-    borderColor: Colors.line,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.white,
-    paddingHorizontal: 13,
+  scroll: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 118 },
+  greetingRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
+    justifyContent: 'space-between',
+    gap: 10,
+    marginBottom: 12,
   },
-  searchPlaceholder: { fontFamily: Fonts.sans, fontSize: 13, color: Colors.muted },
-  heroCard: {
-    height: 248,
-    borderRadius: Radii.xxl,
+  greeting: {
+    fontFamily: Fonts.serif,
+    fontSize: 18,
+    color: Burgundy.cream,
+    flexShrink: 1,
+  },
+  locPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+    backgroundColor: Burgundy.glass,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderBright,
+    maxWidth: 175,
     overflow: 'hidden',
-    marginTop: 14,
-    backgroundColor: Colors.darkGreen,
     position: 'relative',
   },
-  heroBg: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
-  heroScrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(16, 42, 28, 0.72)' },
-  heroInner: { flex: 1, padding: 20, justifyContent: 'center' },
+  locText: {
+    fontFamily: Fonts.sansMedium,
+    fontSize: 11,
+    color: Burgundy.creamSoft,
+    flexShrink: 1,
+  },
+  heroCard: {
+    minHeight: 236,
+    borderRadius: 24,
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glassElevated,
+    position: 'relative',
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
+  },
+  heroBg: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  },
+  heroScrim: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(66, 13, 11, 0.70)',
+  },
+  heroInner: {
+    flex: 1,
+    padding: 20,
+    justifyContent: 'center',
+    maxWidth: '72%',
+  },
+  heroKickerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 8,
+  },
   heroKicker: {
-    fontFamily: Fonts.sansBold,
-    fontSize: 9,
-    letterSpacing: 1.2,
-    color: Colors.goldLight,
+    fontFamily: Fonts.sansMedium,
+    fontSize: 11,
+    color: Burgundy.cream,
   },
   heroTitle: {
     fontFamily: Fonts.serif,
-    fontSize: 30,
+    fontSize: 29,
     lineHeight: 33,
-    color: Colors.white,
-    marginTop: 8,
-    marginBottom: 6,
+    color: '#FFFFFF',
+    marginBottom: 8,
   },
-  heroEm: { color: Colors.goldLight, fontFamily: Fonts.serifItalic },
-  heroSub: { fontFamily: Fonts.sans, fontSize: 12, color: '#D7E0DA', marginBottom: 14 },
-  heroBtn: { alignSelf: 'flex-start' },
-  catRow: { gap: 14, paddingTop: 18, paddingBottom: 4 },
-  catItem: { alignItems: 'center', gap: 6 },
-  catCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: '#F0EADC',
+  heroSub: {
+    fontFamily: Fonts.sans,
+    fontSize: 12,
+    lineHeight: 17,
+    color: Burgundy.creamSoft,
+    marginBottom: 16,
+  },
+  heroCta: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: Burgundy.creamBtnBg,
+    borderRadius: Radii.pill,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  heroCtaText: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 12,
+    color: Burgundy.creamBtnText,
+  },
+  catRow: {
+    gap: 10,
+    paddingTop: 16,
+    paddingBottom: 4,
+  },
+  catTile: {
+    width: 68,
+    height: 68,
+    borderRadius: 16,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: '#E4DDCE',
+    borderColor: Burgundy.glassBorderBright,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 4,
+    overflow: 'hidden',
+    position: 'relative',
   },
-  catEmoji: { fontSize: 24 },
-  catLabel: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Colors.ink },
-  tastePromo: {
-    marginTop: 18,
-    borderRadius: Radii.lg,
-    backgroundColor: '#F2E5C6',
-    padding: 13,
+  catTileActive: {
+    backgroundColor: Burgundy.chilliRed,
+    borderColor: Burgundy.glassBorderStrong,
+  },
+  catLabel: {
+    fontFamily: Fonts.sansMedium,
+    fontSize: 10,
+    color: '#FFFFFF',
+    textAlign: 'center',
+  },
+  tasteCard: {
+    marginTop: 16,
+    borderRadius: 22,
+    backgroundColor: Burgundy.glassElevated,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
+    padding: 16,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    position: 'relative',
+    overflow: 'hidden',
   },
-  pressed: { opacity: 0.88 },
-  tasteBadge: {
-    width: 44,
-    height: 44,
-    borderRadius: 13,
-    backgroundColor: Colors.chiliRed,
+  tasteLeftIcon: {
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tasteStar: { color: '#FFE5A7', fontSize: 20 },
-  tasteCopy: { flex: 1, gap: 2 },
-  tasteKicker: { fontFamily: Fonts.sansBold, fontSize: 9, letterSpacing: 1, color: '#8B622B' },
-  tasteTitle: { fontFamily: Fonts.serif, fontSize: 17, color: Colors.darkGreen },
-  tasteSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
-  favRow: { gap: 12, paddingVertical: 4 },
+  targetOuter: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(168, 22, 26, 0.42)',
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  targetInner: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(242, 181, 58, 0.20)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tasteCenter: {
+    flex: 1,
+    gap: 4,
+  },
+  tasteTitle: {
+    fontFamily: Fonts.serif,
+    fontSize: 20,
+    color: '#FFFFFF',
+  },
+  tasteSub: {
+    fontFamily: Fonts.sans,
+    fontSize: 11,
+    lineHeight: 16,
+    color: Burgundy.creamSoft,
+  },
+  tasteFooter: {
+    marginTop: 6,
+    flexDirection: 'row',
+  },
+  tasteCtaPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: Burgundy.creamBtnBg,
+    borderRadius: Radii.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  tasteCtaText: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 12,
+    color: Burgundy.creamBtnText,
+  },
+  tasteJarWrap: {
+    width: 58,
+    height: 66,
+    borderRadius: 14,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
+    alignSelf: 'flex-start',
+  },
+  tasteJarImg: {
+    width: '100%',
+    height: '100%',
+  },
+  pressed: { opacity: 0.88 },
+  featuredRow: {
+    gap: 12,
+    paddingVertical: 4,
+  },
   storyBanner: {
     width: '100%',
-    aspectRatio: 3,
-    marginTop: 16,
-    borderRadius: Radii.xl,
+    aspectRatio: 2.6,
+    marginTop: 20,
+    borderRadius: 20,
     overflow: 'hidden',
-    backgroundColor: Colors.creamDark,
+    backgroundColor: Burgundy.wineDeep,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
+    position: 'relative',
   },
   storyBannerImage: { width: '100%', height: '100%' },
+  storyOverlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    backgroundColor: 'rgba(34, 7, 6, 0.72)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  storyBadge: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 9,
+    letterSpacing: 1,
+    color: Burgundy.goldLight,
+  },
+  storyCaption: {
+    fontFamily: Fonts.serif,
+    fontSize: 15,
+    color: Burgundy.cream,
+  },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(23,62,41,0.45)',
+    backgroundColor: 'rgba(18, 3, 3, 0.70)',
     justifyContent: 'flex-end',
+    alignItems: 'center',
   },
   modalSheet: {
-    backgroundColor: Colors.white,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
+    width: '100%',
+    maxWidth: 460,
+    backgroundColor: 'rgba(78, 16, 14, 0.72)',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    padding: 22,
     gap: 14,
-  },
-  modalTitle: { fontFamily: Fonts.serif, fontSize: 21, color: Colors.ink },
-  modalInput: {
-    minHeight: 72,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorderBright,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  modalTitle: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.cream },
+  modalInput: {
+    minHeight: 76,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
     padding: 12,
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Colors.ink,
+    color: Burgundy.cream,
+    backgroundColor: Burgundy.glassInput,
   },
 });

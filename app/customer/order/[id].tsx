@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
@@ -23,7 +25,7 @@ export default function CustomerOrderDetailScreen() {
 
   if (!order) {
     return (
-      <View style={styles.root}>
+      <BurgundyCanvas style={styles.root}>
         <TopBar title="Order details" showBack />
         <EmptyState
           icon="receipt-outline"
@@ -32,7 +34,7 @@ export default function CustomerOrderDetailScreen() {
           actionLabel="Back to my orders"
           onAction={() => router.replace('/customer/(tabs)/orders')}
         />
-      </View>
+      </BurgundyCanvas>
     );
   }
 
@@ -43,7 +45,7 @@ export default function CustomerOrderDetailScreen() {
   const badgeTone = isDelivered ? 'green' : isCancelled ? 'red' : 'blue';
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas style={styles.root}>
       <TopBar title="Order details" showBack />
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.head}>
@@ -55,6 +57,7 @@ export default function CustomerOrderDetailScreen() {
         </View>
 
         <View style={styles.card}>
+          <FrostedBackdrop />
           <Text style={styles.cardTitle}>Items ({order.items.length})</Text>
           {order.items.map((item) => (
             <View key={`${item.productId}-${item.sizeLabel}`} style={styles.itemRow}>
@@ -73,6 +76,7 @@ export default function CustomerOrderDetailScreen() {
         </View>
 
         <View style={styles.card}>
+          <FrostedBackdrop />
           <Text style={styles.cardTitle}>Payment & delivery</Text>
           <View style={styles.line}>
             <Text style={styles.label}>Payment method</Text>
@@ -156,44 +160,47 @@ export default function CustomerOrderDetailScreen() {
           cancelCustomerOrder(order.id);
         }}
       />
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
+  root: { flex: 1 },
   scroll: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 32, gap: 14 },
   head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  orderId: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.ink },
-  date: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted, marginTop: 3 },
+  orderId: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.cream },
+  date: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft, marginTop: 3 },
   card: {
-    backgroundColor: Colors.white,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
-    borderRadius: Radii.lg,
+    borderColor: Burgundy.glassBorder,
+    borderRadius: Radii.xl,
     padding: 15,
     gap: 10,
+    ...WebGlassStyle.card(Radii.xl),
   },
-  cardTitle: { fontFamily: Fonts.serif, fontSize: 18, color: Colors.ink },
+  cardTitle: { fontFamily: Fonts.serif, fontSize: 18, color: Burgundy.cream },
   itemRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  thumb: { width: 52, height: 52, borderRadius: 9 },
+  thumb: { width: 52, height: 52, borderRadius: 9, backgroundColor: Burgundy.wineDeep },
   itemCopy: { flex: 1, gap: 2 },
-  itemName: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink },
-  itemMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
-  itemPrice: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink },
+  itemName: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
+  itemMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
+  itemPrice: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.goldLight },
   line: { flexDirection: 'row', justifyContent: 'space-between', gap: 16 },
-  label: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted },
-  val: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink, flex: 1, textAlign: 'right' },
-  discountVal: { color: Colors.primaryGreen },
+  label: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft },
+  val: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream, flex: 1, textAlign: 'right' },
+  discountVal: { color: Burgundy.mintText },
   totalRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     borderTopWidth: 1,
-    borderTopColor: Colors.line,
+    borderTopColor: Burgundy.glassBorder,
     paddingTop: 10,
     marginTop: 2,
   },
-  totalLabel: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink },
-  totalVal: { fontFamily: Fonts.serif, fontSize: 20, color: Colors.ink },
+  totalLabel: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
+  totalVal: { fontFamily: Fonts.serif, fontSize: 20, color: Burgundy.goldLight },
   actions: { gap: 10 },
 });

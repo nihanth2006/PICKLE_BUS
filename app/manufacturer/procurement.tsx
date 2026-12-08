@@ -2,7 +2,9 @@ import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
@@ -21,10 +23,11 @@ export default function ManufacturerProcurementScreen() {
   const lowStock = rawMaterials.filter((i) => i.status !== 'Available');
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas>
       <TopBar title="Procurement Hub" showBack avatarText="SL" />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.heroCard}>
+          <FrostedBackdrop variant="elevated" intensity={28} />
           <Text style={styles.kicker}>SOURCING NETWORK</Text>
           <Text style={styles.heroTitle}>Raw Ingredient Procurement</Text>
           <Text style={styles.heroSub}>
@@ -55,6 +58,7 @@ export default function ManufacturerProcurementScreen() {
                 onPress={() => router.push('/manufacturer/quotation-comparison')}
                 style={styles.card}
               >
+                <FrostedBackdrop />
                 <View style={styles.topRow}>
                   <Text style={styles.rfqId}>{req.id}</Text>
                   <StatusBadge
@@ -76,6 +80,7 @@ export default function ManufacturerProcurementScreen() {
         <SectionTitle title="Reorder alerts" />
         {lowStock.map((item) => (
           <View key={item.id} style={styles.card}>
+            <FrostedBackdrop />
             <View style={styles.topRow}>
               <Text style={styles.title}>{item.name}</Text>
               <StatusBadge
@@ -107,6 +112,7 @@ export default function ManufacturerProcurementScreen() {
             onPress={() => router.push('/manufacturer/quotation-comparison')}
             style={styles.card}
           >
+            <FrostedBackdrop intensity={22} />
             <View style={styles.topRow}>
               <Text style={styles.rfqId}>{q.id}</Text>
               <StatusBadge
@@ -125,56 +131,73 @@ export default function ManufacturerProcurementScreen() {
           onPress={() => router.push('/shared/conversations')}
           style={styles.chatLinkCard}
         >
-          <Ionicons name="chatbubble-ellipses-outline" size={20} color={Colors.primaryGreen} />
+          <FrostedBackdrop variant="elevated" intensity={24} />
+          <Ionicons name="chatbubble-ellipses-outline" size={20} color={Burgundy.goldLight} />
           <View style={{ flex: 1 }}>
             <Text style={styles.chatTitle}>Open supplier conversations</Text>
             <Text style={styles.chatSub}>Negotiate freight, crate sizes & QA records</Text>
           </View>
-          <Ionicons name="chevron-forward" size={16} color={Colors.muted} />
+          <Ionicons name="chevron-forward" size={16} color={Burgundy.creamMuted} />
         </Pressable>
       </ScrollView>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 32 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 32,
+  },
   heroCard: {
+    position: 'relative',
+    overflow: 'hidden',
     marginTop: 14,
-    backgroundColor: Colors.darkGreen,
+    backgroundColor: Burgundy.glassElevated,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.xl,
     padding: 18,
     gap: 5,
+    ...WebGlassStyle.elevated(Radii.xl),
   },
-  kicker: { fontFamily: Fonts.sansBold, fontSize: 9, letterSpacing: 1, color: Colors.goldLight },
-  heroTitle: { fontFamily: Fonts.serif, fontSize: 24, color: Colors.white },
-  heroSub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.mintText },
+  kicker: { fontFamily: Fonts.sansBold, fontSize: 9, letterSpacing: 1, color: Burgundy.goldLight },
+  heroTitle: { fontFamily: Fonts.serif, fontSize: 24, color: Burgundy.cream },
+  heroSub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft },
   heroBtns: { flexDirection: 'row', gap: 10, marginTop: 10 },
   card: {
-    backgroundColor: Colors.white,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 14,
     marginBottom: 10,
     gap: 4,
+    ...WebGlassStyle.card(Radii.lg),
   },
   topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  rfqId: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.primaryGreen },
-  title: { fontFamily: Fonts.sansBold, fontSize: 15, color: Colors.ink },
-  meta: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted },
+  rfqId: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight },
+  title: { fontFamily: Fonts.sansBold, fontSize: 15, color: Burgundy.cream },
+  meta: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted },
   chatLinkCard: {
+    position: 'relative',
+    overflow: 'hidden',
     marginTop: 8,
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.glassElevated,
     borderWidth: 1,
-    borderColor: Colors.softGreenBorder,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.lg,
     padding: 14,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    ...WebGlassStyle.card(Radii.lg),
   },
-  chatTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.darkGreen },
-  chatSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  chatTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
+  chatSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
 });

@@ -23,7 +23,7 @@ export default function ManufacturerTabsLayout() {
               badgeCount: reviewCount,
             },
             inventory: { icon: 'cube-outline', activeIcon: 'cube' },
-            analytics: { icon: 'bar-chart-outline', activeIcon: 'bar-chart' },
+            'notebook-digitization': { icon: 'journal-outline', activeIcon: 'journal' },
             more: { icon: 'ellipsis-horizontal', activeIcon: 'ellipsis-horizontal' },
           }}
         />
@@ -32,7 +32,7 @@ export default function ManufacturerTabsLayout() {
       <Tabs.Screen name="index" options={{ title: 'Home' }} />
       <Tabs.Screen name="production" options={{ title: 'Production' }} />
       <Tabs.Screen name="inventory" options={{ title: 'Inventory' }} />
-      <Tabs.Screen name="analytics" options={{ title: 'Analytics' }} />
+      <Tabs.Screen name="notebook-digitization" options={{ title: 'Notebook OCR' }} />
       <Tabs.Screen name="more" options={{ title: 'More' }} />
     </Tabs>
   );

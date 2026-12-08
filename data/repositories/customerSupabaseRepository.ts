@@ -195,6 +195,8 @@ function mapSupplierProfileRow(row: any): SupplierProfile {
 function normalizeAuthorizedRoles(input: {
   platformRoleIds: string[];
   isAdminFromAdminUsers: boolean;
+  isSuperAdminFromRpc?: boolean;
+  isVerificationAdminFromRpc?: boolean;
   profileRole?: string | null;
   hasManufacturerProfile: boolean;
   hasSupplierProfile: boolean;
@@ -205,8 +207,11 @@ function normalizeAuthorizedRoles(input: {
   primaryRole: CustomerAuthUser['role'];
 } {
   const roleSet = new Set<Role>();
-  let isSuperAdmin = input.isAdminFromAdminUsers || input.profileRole === 'admin';
-  let isAdmin = isSuperAdmin;
+  let isSuperAdmin =
+    Boolean(input.isSuperAdminFromRpc) ||
+    input.isAdminFromAdminUsers ||
+    input.profileRole === 'admin';
+  let isAdmin = isSuperAdmin || Boolean(input.isVerificationAdminFromRpc);
 
   for (const r of input.platformRoleIds) {
     if (r === 'super_admin' || r === 'verification_admin') {
@@ -226,10 +231,8 @@ function normalizeAuthorizedRoles(input: {
     }
   }
 
-  if (input.isAdminFromAdminUsers || input.profileRole === 'admin') {
+  if (isAdmin || isSuperAdmin) {
     roleSet.add('verification_admin');
-    isAdmin = true;
-    isSuperAdmin = true;
   }
   if (input.profileRole === 'manufacturer' || input.hasManufacturerProfile) {
     roleSet.add('manufacturer');
@@ -238,21 +241,21 @@ function normalizeAuthorizedRoles(input: {
     roleSet.add('supplier');
   }
 
-  // Super Admin / Admin accounts must see ONLY the Super Admin workspace (verification_admin)
+  // Super Admin / Verification Admin accounts must see ONLY the Admin workspace
   // and must never have customer workspace or multiple workspace selectors.
   if (isAdmin || isSuperAdmin) {
     roleSet.clear();
     roleSet.add('verification_admin');
   }
 
-  // Only treat customer_profiles.role === 'customer' as an active customer workspace
-  // when platform_user_roles does not yet have explicit role rows, or when no other role matched.
-  if (
-    !isAdmin &&
-    !isSuperAdmin &&
-    (roleSet.size === 0 ||
-      (input.platformRoleIds.length === 0 && input.profileRole === 'customer'))
-  ) {
+  // Supplier and Manufacturer accounts must never retain the default customer role
+  // or be routed into a multi-workspace selector with Customer Pantry.
+  if (roleSet.has('manufacturer') || roleSet.has('supplier')) {
+    roleSet.delete('customer');
+  }
+
+  // Only pure customer accounts (no admin, supplier, or manufacturer role) get customer access.
+  if (!isAdmin && !isSuperAdmin && !roleSet.has('manufacturer') && !roleSet.has('supplier')) {
     roleSet.add('customer');
   }
 
@@ -288,29 +291,58 @@ async function resolveAuthContextFromSupabase(userId: string) {
     };
   }
 
-  const [profileRes, adminRes, rolesRes, mfgRes, supRes] = await Promise.all([
+  const [rpcRes, profileRes, supRes] = await Promise.all([
+    supabase.rpc('get_my_auth_context'),
     supabase.from('customer_profiles').select('*').eq('id', userId).maybeSingle(),
-    supabase.from('admin_users').select('user_id').eq('user_id', userId).maybeSingle(),
-    supabase.from('platform_user_roles').select('role_id').eq('user_id', userId),
-    supabase.from('manufacturer_profiles').select('status').eq('id', userId).maybeSingle(),
     supabase.from('supplier_profiles').select('*').eq('id', userId).maybeSingle(),
   ]);
 
   const profile = profileRes.data ?? null;
-  const platformRoleIds =
-    !rolesRes.error && Array.isArray(rolesRes.data)
-      ? rolesRes.data.map((r: any) => String(r.role_id))
-      : [];
-  const manufacturerStatus =
-    !mfgRes.error && mfgRes.data?.status
-      ? (mfgRes.data.status as ManufacturerApplicationStatus)
-      : null;
   const supplierProfile =
     !supRes.error && supRes.data ? mapSupplierProfileRow(supRes.data) : null;
 
+  let platformRoleIds: string[] = [];
+  let isAdminFromAdminUsers = false;
+  let isSuperAdminFromRpc = false;
+  let isVerificationAdminFromRpc = false;
+  let manufacturerStatus: ManufacturerApplicationStatus | null = null;
+
+  if (!rpcRes.error && rpcRes.data && typeof rpcRes.data === 'object') {
+    const ctx = rpcRes.data as {
+      roles?: unknown;
+      is_super_admin?: unknown;
+      is_verification_admin?: unknown;
+      manufacturer_status?: unknown;
+    };
+    platformRoleIds = Array.isArray(ctx.roles) ? ctx.roles.map((r) => String(r)) : [];
+    isSuperAdminFromRpc = Boolean(ctx.is_super_admin);
+    isVerificationAdminFromRpc = Boolean(ctx.is_verification_admin);
+    manufacturerStatus =
+      typeof ctx.manufacturer_status === 'string' && ctx.manufacturer_status
+        ? (ctx.manufacturer_status as ManufacturerApplicationStatus)
+        : null;
+  } else {
+    const [adminRes, rolesRes, mfgRes] = await Promise.all([
+      supabase.from('admin_users').select('user_id').eq('user_id', userId).maybeSingle(),
+      supabase.from('platform_user_roles').select('role_id').eq('user_id', userId),
+      supabase.from('manufacturer_profiles').select('status').eq('id', userId).maybeSingle(),
+    ]);
+    isAdminFromAdminUsers = Boolean(!adminRes.error && adminRes.data?.user_id);
+    platformRoleIds =
+      !rolesRes.error && Array.isArray(rolesRes.data)
+        ? rolesRes.data.map((r: any) => String(r.role_id))
+        : [];
+    manufacturerStatus =
+      !mfgRes.error && mfgRes.data?.status
+        ? (mfgRes.data.status as ManufacturerApplicationStatus)
+        : null;
+  }
+
   const resolved = normalizeAuthorizedRoles({
     platformRoleIds,
-    isAdminFromAdminUsers: Boolean(!adminRes.error && adminRes.data?.user_id),
+    isAdminFromAdminUsers,
+    isSuperAdminFromRpc,
+    isVerificationAdminFromRpc,
     profileRole: profile?.role ?? null,
     hasManufacturerProfile: Boolean(manufacturerStatus),
     hasSupplierProfile: Boolean(supplierProfile),

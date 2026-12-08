@@ -1,12 +1,15 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
 import { useAppStore } from '@/store/useAppStore';
+import { buildDemandForecastReport } from '@/services/demandForecastingEngine';
 
 export default function ManufacturerProfileScreen() {
   const router = useRouter();
@@ -14,6 +17,42 @@ export default function ManufacturerProfileScreen() {
   const customerUser = useAppStore((s) => s.customerUser);
   const manufacturerProfile = useAppStore((s) => s.manufacturerProfile);
   const manufacturerProducts = useAppStore((s) => s.manufacturerProducts);
+  const digitizedNotebooks = useAppStore((s) => s.digitizedNotebooks);
+  const customerOrders = useAppStore((s) => s.customerOrders);
+  const customerProducts = useAppStore((s) => s.customerProducts);
+  const pickleRecipes = useAppStore((s) => s.pickleRecipes);
+  const inventoryLots = useAppStore((s) => s.inventoryLots);
+  const finishedGoods = useAppStore((s) => s.finishedGoods);
+  const finishedInventoryLots = useAppStore((s) => s.finishedInventoryLots);
+  const batches = useAppStore((s) => s.batches);
+  const supplierOrders = useAppStore((s) => s.supplierOrders);
+
+  const forecastSummary = useMemo(
+    () =>
+      buildDemandForecastReport({
+        digitizedNotebooks,
+        customerOrders,
+        customerProducts,
+        pickleRecipes,
+        inventoryLots,
+        finishedGoods,
+        finishedInventoryLots,
+        batches,
+        supplierOrders,
+        safetyStockPct: 0.15,
+      }),
+    [
+      digitizedNotebooks,
+      customerOrders,
+      customerProducts,
+      pickleRecipes,
+      inventoryLots,
+      finishedGoods,
+      finishedInventoryLots,
+      batches,
+      supplierOrders,
+    ]
+  );
 
   const companyName = manufacturerProfile?.companyName || 'Sri Lakshmi Foods';
   const contactOwner =
@@ -41,7 +80,7 @@ export default function ManufacturerProfileScreen() {
       : 'green';
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas>
       <TopBar title="Manufacturer Profile" showBack avatarText={avatarText} />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
@@ -58,6 +97,7 @@ export default function ManufacturerProfileScreen() {
         </View>
 
         <View style={styles.card}>
+          <FrostedBackdrop />
           <Text style={styles.cardTitle}>Plant & regulatory credentials</Text>
           {[
             ['Business Type', manufacturerProfile?.businessType || 'Sole Proprietorship'],
@@ -94,6 +134,7 @@ export default function ManufacturerProfileScreen() {
         </View>
 
         <View style={styles.card}>
+          <FrostedBackdrop />
           <Text style={styles.cardTitle}>Quality & hygiene standards</Text>
           {(manufacturerProfile?.hygieneCertifications
             ? manufacturerProfile.hygieneCertifications.split(',').map((s) => s.trim()).filter(Boolean)
@@ -104,10 +145,97 @@ export default function ManufacturerProfileScreen() {
               ]
           ).map((cert) => (
             <View key={cert} style={styles.certRow}>
-              <Ionicons name="checkmark-circle" size={18} color={Colors.primaryGreen} />
+              <Ionicons name="checkmark-circle" size={18} color={Burgundy.mintText} />
               <Text style={styles.certText}>{cert}</Text>
             </View>
           ))}
+        </View>
+
+        {/* DEMAND FORECASTING SECTION IN PROFILE INTERFACE */}
+        <View style={styles.card}>
+          <FrostedBackdrop />
+          <View style={styles.forecastHead}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.forecastKicker}>DEMAND FORECASTING & MRP</Text>
+              <Text style={styles.cardTitle}>
+                Two-Month Outlook ({forecastSummary.forecastMonth1Label} –{' '}
+                {forecastSummary.forecastMonth2Label})
+              </Text>
+            </View>
+            <StatusBadge
+              label={`${forecastSummary.deduplication.approvedNotebooksEvaluated} Approved`}
+              tone={
+                forecastSummary.deduplication.approvedNotebooksEvaluated > 0
+                  ? 'green'
+                  : 'amber'
+              }
+            />
+          </View>
+
+          <View style={styles.forecastGrid}>
+            <View style={styles.forecastTile}>
+              <Text style={styles.forecastLbl}>Combined History</Text>
+              <Text style={styles.forecastVal}>
+                {forecastSummary.totalHistoricalKg.toLocaleString('en-IN')} kg
+              </Text>
+              <Text style={styles.forecastSub}>
+                Notebook {forecastSummary.totalHistoricalNotebookKg} kg · Shop{' '}
+                {forecastSummary.totalHistoricalShopKg} kg
+              </Text>
+            </View>
+            <View style={styles.forecastTile}>
+              <Text style={styles.forecastLbl}>2-Month Forecast</Text>
+              <Text style={[styles.forecastVal, { color: Burgundy.goldLight }]}>
+                {forecastSummary.totalTwoMonthForecastKg.toLocaleString('en-IN')} kg
+              </Text>
+              <Text style={styles.forecastSub}>
+                Net Batch Need: {forecastSummary.totalNetRecommendedProductionKg} kg
+              </Text>
+            </View>
+          </View>
+
+          {forecastSummary.deduplication.unapprovedNotebooksExcluded > 0 && (
+            <View style={styles.pendingWarn}>
+              <Ionicons name="alert-circle-outline" size={15} color={Burgundy.goldLight} />
+              <Text style={styles.pendingWarnText}>
+                {forecastSummary.deduplication.unapprovedNotebooksExcluded} unapproved OCR ledger(s) excluded until approved.
+              </Text>
+            </View>
+          )}
+
+          {forecastSummary.productForecasts.slice(0, 3).map((pf) => (
+            <View key={pf.productId} style={styles.skuForecastRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.skuForecastName}>{pf.productName}</Text>
+                <Text style={styles.skuForecastMeta}>
+                  {pf.forecastMethod} · {pf.confidence}
+                </Text>
+              </View>
+              <View style={{ alignItems: 'flex-end' }}>
+                <Text style={styles.skuForecastKg}>{pf.twoMonthForecastKg} kg forecast</Text>
+                <Text style={styles.skuForecastNet}>
+                  Produce: {pf.netRecommendedProductionKg} kg
+                </Text>
+              </View>
+            </View>
+          ))}
+
+          <View style={styles.forecastBtnRow}>
+            <View style={{ flex: 1 }}>
+              <Button
+                title="Open Demand Forecasting"
+                variant="primary"
+                fullWidth
+                leftIcon={<Ionicons name="trending-up-outline" size={16} color={Burgundy.creamBtnText} />}
+                onPress={() => router.push('/manufacturer/demand-forecasting' as any)}
+              />
+            </View>
+            <Button
+              title="Notebook OCR"
+              variant="secondary"
+              onPress={() => router.push('/manufacturer/notebook-digitization' as any)}
+            />
+          </View>
         </View>
 
         <Button
@@ -139,46 +267,96 @@ export default function ManufacturerProfileScreen() {
           style={{ marginTop: 10 }}
         />
       </ScrollView>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 32 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 32,
+  },
   header: { alignItems: 'center', paddingVertical: 18 },
   avatar: {
     width: 64,
     height: 64,
     borderRadius: 20,
-    backgroundColor: Colors.primaryGreen,
+    backgroundColor: Burgundy.chilliRed,
+    borderWidth: 1.5,
+    borderColor: Burgundy.gold,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 10,
   },
-  avatarText: { fontFamily: Fonts.serif, fontSize: 24, color: Colors.white },
-  name: { fontFamily: Fonts.serif, fontSize: 24, color: Colors.ink },
-  sub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted, marginTop: 3 },
+  avatarText: { fontFamily: Fonts.serif, fontSize: 24, color: Burgundy.cream },
+  name: { fontFamily: Fonts.serif, fontSize: 24, color: Burgundy.cream },
+  sub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted, marginTop: 3 },
   card: {
+    position: 'relative',
+    overflow: 'hidden',
     marginTop: 12,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 15,
     gap: 8,
+    ...WebGlassStyle.card(Radii.lg),
   },
-  cardTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink, marginBottom: 2 },
+  cardTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream, marginBottom: 2 },
   row: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     paddingVertical: 6,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.line,
+    borderBottomColor: Burgundy.glassBorder,
   },
   rowLast: { borderBottomWidth: 0, paddingBottom: 0 },
-  lbl: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted },
-  val: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.ink, textAlign: 'right', flex: 1, marginLeft: 12 },
+  lbl: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted },
+  val: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.cream, textAlign: 'right', flex: 1, marginLeft: 12 },
   certRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 3 },
-  certText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Colors.ink },
+  certText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Burgundy.creamSoft },
+  forecastHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
+  forecastKicker: { fontFamily: Fonts.sansBold, fontSize: 10, letterSpacing: 0.9, color: Burgundy.goldLight, marginBottom: 2 },
+  forecastGrid: { flexDirection: 'row', gap: 10 },
+  forecastTile: {
+    flex: 1,
+    backgroundColor: Burgundy.glassDark,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
+    padding: 10,
+    gap: 2,
+    ...WebGlassStyle.card(Radii.md),
+  },
+  forecastLbl: { fontFamily: Fonts.sansBold, fontSize: 10, color: Burgundy.creamMuted },
+  forecastVal: { fontFamily: Fonts.serif, fontSize: 19, color: Burgundy.cream },
+  forecastSub: { fontFamily: Fonts.sans, fontSize: 10, color: Burgundy.creamMuted },
+  pendingWarn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: Burgundy.goldSoft,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
+    borderRadius: Radii.sm,
+    padding: 8,
+  },
+  pendingWarnText: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Burgundy.goldLight, flex: 1 },
+  skuForecastRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 6,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Burgundy.glassBorder,
+  },
+  skuForecastName: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream },
+  skuForecastMeta: { fontFamily: Fonts.sans, fontSize: 10, color: Burgundy.creamMuted },
+  skuForecastKg: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.cream },
+  skuForecastNet: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight },
+  forecastBtnRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
 });

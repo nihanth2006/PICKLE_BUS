@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
 import { useAppStore } from '@/store/useAppStore';
@@ -28,11 +30,12 @@ export default function CustomerSupportScreen() {
   const [openIdx, setOpenIdx] = useState<number | null>(0);
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas style={styles.root}>
       <TopBar title="Customer support" showBack />
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.heroCard}>
-          <Ionicons name="headset-outline" size={26} color={Colors.goldLight} />
+          <FrostedBackdrop variant="elevated" intensity={28} />
+          <Ionicons name="headset-outline" size={26} color={Burgundy.goldLight} />
           <View style={styles.heroCopy}>
             <Text style={styles.heroTitle}>We’re here to help</Text>
             <Text style={styles.heroSub}>
@@ -61,6 +64,7 @@ export default function CustomerSupportScreen() {
 
         <Text style={styles.sectionTitle}>Frequently asked questions</Text>
         <View style={styles.faqCard}>
+          <FrostedBackdrop />
           {FAQS.map((item, idx) => {
             const open = openIdx === idx;
             return (
@@ -74,7 +78,7 @@ export default function CustomerSupportScreen() {
                   <Ionicons
                     name={open ? 'chevron-up' : 'chevron-down'}
                     size={16}
-                    color={Colors.muted}
+                    color={Burgundy.goldLight}
                   />
                 </View>
                 {open && <Text style={styles.faqA}>{item.a}</Text>}
@@ -84,6 +88,7 @@ export default function CustomerSupportScreen() {
         </View>
 
         <View style={styles.contactBox}>
+          <FrostedBackdrop variant="elevated" intensity={24} />
           <Text style={styles.contactTitle}>Need direct assistance?</Text>
           <Text style={styles.contactSub}>care@picklepro.in · +91 40 2345 6789 (Demo)</Text>
           <Button
@@ -94,48 +99,60 @@ export default function CustomerSupportScreen() {
           />
         </View>
       </ScrollView>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
+  root: { flex: 1 },
   scroll: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 32 },
   heroCard: {
-    backgroundColor: Colors.darkGreen,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glassElevated,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.xl,
     padding: 18,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
     marginBottom: 14,
+    ...WebGlassStyle.elevated(Radii.xl),
   },
   heroCopy: { flex: 1, gap: 3 },
-  heroTitle: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.white },
-  heroSub: { fontFamily: Fonts.sans, fontSize: 11, color: '#CBD6CE' },
+  heroTitle: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.cream },
+  heroSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
   quickRow: { flexDirection: 'row', gap: 10, marginBottom: 20 },
   half: { flex: 1 },
-  sectionTitle: { fontFamily: Fonts.serif, fontSize: 20, color: Colors.ink, marginBottom: 10 },
+  sectionTitle: { fontFamily: Fonts.serif, fontSize: 20, color: Burgundy.cream, marginBottom: 10 },
   faqCard: {
-    backgroundColor: Colors.white,
+    position: 'relative',
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
-    borderRadius: Radii.lg,
+    borderColor: Burgundy.glassBorder,
+    borderRadius: Radii.xl,
     overflow: 'hidden',
+    ...WebGlassStyle.card(Radii.xl),
   },
-  faqRow: { padding: 14, borderBottomWidth: 1, borderBottomColor: Colors.line, gap: 8 },
+  faqRow: { padding: 14, borderBottomWidth: 1, borderBottomColor: Burgundy.glassBorder, gap: 8 },
   lastRow: { borderBottomWidth: 0 },
   faqHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
-  faqQ: { flex: 1, fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink },
-  faqA: { fontFamily: Fonts.sans, fontSize: 12, lineHeight: 18, color: Colors.muted },
+  faqQ: { flex: 1, fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream },
+  faqA: { fontFamily: Fonts.sans, fontSize: 12, lineHeight: 18, color: Burgundy.creamSoft },
   contactBox: {
+    position: 'relative',
+    overflow: 'hidden',
     marginTop: 18,
-    backgroundColor: Colors.paleGreen,
-    borderRadius: Radii.lg,
+    backgroundColor: Burgundy.goldSoft,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
+    borderRadius: Radii.xl,
     padding: 16,
     gap: 8,
     alignItems: 'flex-start',
+    ...WebGlassStyle.elevated(Radii.xl),
   },
-  contactTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.primaryGreen },
-  contactSub: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  contactTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.goldLight },
+  contactSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
 });

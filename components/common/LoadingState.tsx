@@ -6,7 +6,7 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-import { Colors, Radii } from '@/constants/theme';
+import { Burgundy, Radii, WebGlassStyle } from '@/constants/theme';
 
 interface LoadingStateProps {
   rows?: number;
@@ -14,10 +14,10 @@ interface LoadingStateProps {
 }
 
 export function LoadingState({ rows = 3, height = 74 }: LoadingStateProps) {
-  const opacity = useSharedValue(0.45);
+  const opacity = useSharedValue(0.35);
 
   useEffect(() => {
-    opacity.value = withRepeat(withTiming(0.9, { duration: 750 }), -1, true);
+    opacity.value = withRepeat(withTiming(0.75, { duration: 750 }), -1, true);
   }, [opacity]);
 
   const animStyle = useAnimatedStyle(() => ({
@@ -39,9 +39,10 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   skeleton: {
-    borderRadius: Radii.md,
-    backgroundColor: Colors.creamDark,
+    borderRadius: Radii.lg,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
+    ...WebGlassStyle.card(Radii.lg),
   },
 });

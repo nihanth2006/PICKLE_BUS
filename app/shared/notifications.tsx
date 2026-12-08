@@ -2,7 +2,9 @@ import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { EmptyState } from '@/components/common/EmptyState';
 import { useAppStore } from '@/store/useAppStore';
@@ -18,7 +20,7 @@ export default function NotificationsScreen() {
   const roleTitle = role.charAt(0).toUpperCase() + role.slice(1);
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas style={styles.root}>
       <TopBar title="Notifications" showBack />
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.headRow}>
@@ -48,11 +50,12 @@ export default function NotificationsScreen() {
                 pressed && styles.pressed,
               ]}
             >
+              {item.unread && <FrostedBackdrop variant="elevated" intensity={22} />}
               <View style={styles.iconBox}>
                 <Ionicons
                   name={item.icon as keyof typeof Ionicons.glyphMap}
                   size={19}
-                  color={Colors.primaryGreen}
+                  color={Burgundy.goldLight}
                 />
               </View>
               <View style={styles.copy}>
@@ -65,18 +68,20 @@ export default function NotificationsScreen() {
           ))
         )}
       </ScrollView>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: Colors.cream,
   },
   scroll: {
     paddingHorizontal: 18,
     paddingBottom: 32,
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
   },
   headRow: {
     flexDirection: 'row',
@@ -88,26 +93,30 @@ const styles = StyleSheet.create({
   headLabel: {
     fontFamily: Fonts.sansBold,
     fontSize: 12,
-    color: Colors.ink,
+    color: Burgundy.cream,
   },
   markAll: {
     fontFamily: Fonts.sansBold,
     fontSize: 11,
-    color: Colors.primaryGreen,
+    color: Burgundy.goldLight,
   },
   row: {
     flexDirection: 'row',
     gap: 12,
     paddingVertical: 14,
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.line,
+    borderBottomColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
     position: 'relative',
+    overflow: 'hidden',
   },
   rowUnread: {
-    backgroundColor: '#F1F6F2',
-    marginBottom: 4,
+    backgroundColor: Burgundy.glassElevated,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
+    marginBottom: 6,
+    ...WebGlassStyle.card(18),
   },
   pressed: {
     opacity: 0.8,
@@ -116,7 +125,7 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 10,
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.goldSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -127,25 +136,25 @@ const styles = StyleSheet.create({
   title: {
     fontFamily: Fonts.sansBold,
     fontSize: 13,
-    color: Colors.ink,
+    color: Burgundy.cream,
   },
   body: {
     fontFamily: Fonts.sans,
     fontSize: 12,
     lineHeight: 17,
-    color: Colors.muted,
+    color: Burgundy.creamSoft,
   },
   time: {
     fontFamily: Fonts.sans,
     fontSize: 10,
-    color: '#969C96',
+    color: Burgundy.creamMuted,
     marginTop: 2,
   },
   unreadDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: Colors.primaryGreen,
+    backgroundColor: Burgundy.gold,
     marginTop: 4,
   },
 });

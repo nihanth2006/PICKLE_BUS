@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
@@ -15,11 +17,12 @@ export default function PackagingInspectionScreen() {
   const [disposition, setDisposition] = useState<'PENDING' | 'APPROVED' | 'HOLD'>('PENDING');
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas>
       <TopBar title="Packaging Inspection" showBack avatarText="SL" />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.notice}>
-          <Ionicons name="information-circle-outline" size={17} color={Colors.turmericText} />
+          <FrostedBackdrop />
+          <Ionicons name="information-circle-outline" size={17} color={Burgundy.goldLight} />
           <Text style={styles.noticeText}>
             Simulated visual inspection prototype. Final jar-lot release requires human QA inspector sign-off.
           </Text>
@@ -28,6 +31,7 @@ export default function PackagingInspectionScreen() {
         <View style={styles.sampleCard}>
           <Image source={{ uri: IMAGES.pickleJar }} style={styles.jarImg} contentFit="cover" />
           <View style={styles.overlayRow}>
+            <FrostedBackdrop variant="capsule" intensity={26} />
             <StatusBadge
               label={
                 disposition === 'APPROVED'
@@ -52,7 +56,7 @@ export default function PackagingInspectionScreen() {
           title={scanned ? 'Re-run simulated jar capture' : 'Run simulated jar inspection'}
           variant="secondary"
           fullWidth
-          leftIcon={<Ionicons name="camera-outline" size={18} color={Colors.primaryGreen} />}
+          leftIcon={<Ionicons name="camera-outline" size={18} color={Burgundy.cream} />}
           onPress={() => {
             setScanned(true);
             setDisposition('PENDING');
@@ -63,6 +67,7 @@ export default function PackagingInspectionScreen() {
 
         {scanned && (
           <View style={styles.card}>
+            <FrostedBackdrop />
             <Text style={styles.cardTitle}>Inspection checks (Sample #J-48)</Text>
             {[
               { label: 'Induction cap seal alignment', status: 'PASS', detail: '99.2% concentric seal' },
@@ -107,65 +112,83 @@ export default function PackagingInspectionScreen() {
           </View>
         )}
       </ScrollView>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 32 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 32,
+  },
   notice: {
     marginTop: 14,
+    position: 'relative',
+    overflow: 'hidden',
     flexDirection: 'row',
     gap: 8,
-    backgroundColor: Colors.turmericBanner,
+    backgroundColor: Burgundy.goldSoft,
     borderWidth: 1,
-    borderColor: '#EAD5A1',
+    borderColor: Burgundy.glassBorderStrong,
     borderRadius: Radii.md,
     padding: 11,
     alignItems: 'center',
+    ...WebGlassStyle.card(16),
   },
-  noticeText: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.turmericText, flex: 1, lineHeight: 16 },
+  noticeText: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.goldLight, flex: 1, lineHeight: 16 },
   sampleCard: {
     marginTop: 14,
     height: 196,
     borderRadius: Radii.xl,
     overflow: 'hidden',
     position: 'relative',
-    backgroundColor: Colors.darkGreen,
+    backgroundColor: Burgundy.glassDark,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderBright,
+    ...WebGlassStyle.card(16),
   },
   jarImg: { width: '100%', height: '100%' },
   overlayRow: {
     position: 'absolute',
+    overflow: 'hidden',
     bottom: 12,
     left: 12,
     right: 12,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: 'rgba(23, 62, 41, 0.85)',
+    backgroundColor: Burgundy.glassCapsule,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderBright,
     padding: 10,
     borderRadius: Radii.md,
+    ...WebGlassStyle.capsule(22),
   },
-  batchTag: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.white },
+  batchTag: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.cream },
   card: {
-    backgroundColor: Colors.white,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 15,
     gap: 12,
+    ...WebGlassStyle.card(20),
   },
-  cardTitle: { fontFamily: Fonts.sansBold, fontSize: 14, color: Colors.ink },
+  cardTitle: { fontFamily: Fonts.sansBold, fontSize: 14, color: Burgundy.cream },
   chkRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.line,
+    borderBottomColor: Burgundy.glassBorder,
   },
-  chkLabel: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.ink },
-  chkDetail: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  chkLabel: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream },
+  chkDetail: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
   btnRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
 });

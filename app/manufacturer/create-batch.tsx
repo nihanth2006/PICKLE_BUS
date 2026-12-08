@@ -1,151 +1,411 @@
-import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useRouter } from 'expo-router';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Ionicons } from '@expo/vector-icons';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
-import { FilterChips } from '@/components/common/FilterChips';
 import { Button } from '@/components/common/Button';
+import {
+  Step1ProductRecipe,
+  Step2LotSelection,
+  Step3IngredientAllocation,
+  Step4TeamSchedule,
+  Step5QualityPackagingCuring,
+  Step6ReviewSubmit,
+} from '@/components/manufacturer/CreateBatchSteps';
+import {
+  batchStep1Schema,
+  batchStep4TeamSchema,
+  batchStep5PackagingSchema,
+} from '@/services';
 import { useAppStore } from '@/store/useAppStore';
-import { createBatchSchema } from '@/services';
 
-const PRODUCTS = ['Avakaya Mango Pickle', 'Classic Lemon Pickle', 'Gongura Pickle', 'Green Chilli Pickle'];
-const OPERATORS = ['R. Prasad', 'K. Madhavi', 'M. Srinivas'];
+const STEP_LABELS = [
+  'Product & Recipe',
+  'Lots',
+  'Allocation',
+  'Team & Stages',
+  'Quality & Curing',
+  'Review',
+] as const;
 
 export default function ManufacturerCreateBatchScreen() {
   const router = useRouter();
-  const createProductionBatch = useAppStore((s) => s.createProductionBatch);
+  const batches = useAppStore((s) => s.batches);
+  const recipes = useAppStore((s) => s.pickleRecipes);
+  const lots = useAppStore((s) => s.inventoryLots);
+  const employees = useAppStore((s) => s.plantEmployees);
+  const draft = useAppStore((s) => s.batchCreationDraft);
+  const initOrLoadBatchDraft = useAppStore((s) => s.initOrLoadBatchDraft);
+  const updateBatchDraft = useAppStore((s) => s.updateBatchDraft);
+  const saveBatchAsDraft = useAppStore((s) => s.saveBatchAsDraft);
+  const submitProductionBatchFromDraft = useAppStore((s) => s.submitProductionBatchFromDraft);
 
-  const [productName, setProductName] = useState(PRODUCTS[0]);
-  const [recipeVersion, setRecipeVersion] = useState('Recipe v3.2');
-  const [targetKgStr, setTargetKgStr] = useState('80');
-  const [operator, setOperator] = useState(OPERATORS[0]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  const targetKg = Math.max(0, Number(targetKgStr) || 0);
+  useEffect(() => {
+    if (!draft) {
+      initOrLoadBatchDraft(false);
+    }
+  }, [draft, initOrLoadBatchDraft]);
 
-  const handleCreate = () => {
-    const parsed = createBatchSchema.safeParse({
-      productName: productName.trim(),
-      recipeVersion: recipeVersion.trim(),
-      targetKg,
-      operator: operator.trim(),
-    });
-    if (!parsed.success) {
-      setErrorMsg(parsed.error.issues[0]?.message ?? 'Check batch parameters');
+  if (!draft) {
+    return (
+      <BurgundyCanvas style={styles.loadingRoot}>
+        <TopBar title="Create Production Batch" showBack avatarText="SL" />
+        <ActivityIndicator size="large" color={Burgundy.gold} style={{ marginTop: 48 }} />
+      </BurgundyCanvas>
+    );
+  }
+
+  const currentStep = Math.min(6, Math.max(1, draft.currentStep || 1));
+
+  const validateStep = (step: number): string | null => {
+    if (step === 1) {
+      const parsed = batchStep1Schema.safeParse({
+        productId: draft.productId,
+        recipeId: draft.recipeId,
+        recipeVersion: draft.recipeVersion,
+        targetKg: draft.targetKg,
+        batchType: draft.batchType,
+        productionLocation: draft.productionLocation,
+        plannedStartDate: draft.plannedStartDate,
+        expectedCompletionDate: draft.expectedCompletionDate,
+      });
+      if (!parsed.success) {
+        return parsed.error.issues[0]?.message ?? 'Complete required Step 1 fields.';
+      }
+      const selectedRecipe = recipes.find((r) => r.id === draft.recipeId);
+      if (draft.batchType === 'Regular' && selectedRecipe?.approvalStatus !== 'Approved') {
+        return 'Regular production batches require an Approved recipe. Switch to Trial/Rework or select an Approved recipe.';
+      }
+      if (draft.expectedCompletionDate < draft.plannedStartDate) {
+        return 'Expected completion date cannot be earlier than planned start date.';
+      }
+    }
+
+    if (step === 2) {
+      const missingRequired = draft.allocations.filter((a) => a.selectedLots.length === 0);
+      if (missingRequired.length > 0) {
+        return `Select at least one valid inventory lot for: ${missingRequired
+          .map((m) => m.ingredientName)
+          .join(', ')}.`;
+      }
+    }
+
+    if (step === 3) {
+      const unapprovedDeviation = draft.allocations.find((a) => {
+        const deviated =
+          Math.abs(a.varianceQty) > 0.001 || Math.abs(a.plannedQty - a.requiredQty) > 0.001;
+        return deviated && (!a.deviationReason.trim() || !a.deviationApproved);
+      });
+      if (unapprovedDeviation) {
+        return `Recipe deviation on ${unapprovedDeviation.ingredientName} requires a reason and supervisor/QA approval.`;
+      }
+    }
+
+    if (step === 4) {
+      const parsedTeam = batchStep4TeamSchema.safeParse(draft.team);
+      if (!parsedTeam.success) {
+        return parsedTeam.error.issues[0]?.message ?? 'Complete production team assignment.';
+      }
+      if (draft.stages.length === 0) {
+        return 'Recipe must define at least one production process stage.';
+      }
+    }
+
+    if (step === 5) {
+      if (draft.curing.curingRequired) {
+        if (!draft.curing.method.trim() || !draft.curing.vesselId.trim()) {
+          return 'Enter curing method and vessel ID.';
+        }
+        if (draft.curing.expectedDurationDays <= 0) {
+          return 'Expected curing duration must be at least 1 day when curing is required.';
+        }
+      }
+      const parsedPkg = batchStep5PackagingSchema.safeParse(draft.packaging);
+      if (!parsedPkg.success) {
+        return parsedPkg.error.issues[0]?.message ?? 'Complete packaging plan details.';
+      }
+    }
+
+    return null;
+  };
+
+  const handleContinue = () => {
+    const err = validateStep(currentStep);
+    if (err) {
+      setErrorMsg(err);
       return;
     }
-    const batch = createProductionBatch(
-      parsed.data.productName,
-      parsed.data.recipeVersion,
-      parsed.data.targetKg,
-      parsed.data.operator
-    );
-    router.replace(`/manufacturer/batch/${batch.id}` as any);
+    setErrorMsg(null);
+    updateBatchDraft({ currentStep: Math.min(6, currentStep + 1) });
+  };
+
+  const handleBack = () => {
+    setErrorMsg(null);
+    if (currentStep > 1) {
+      updateBatchDraft({ currentStep: currentStep - 1 });
+    } else {
+      router.back();
+    }
+  };
+
+  const handleSaveDraft = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    setErrorMsg(null);
+    const res = await saveBatchAsDraft();
+    setSubmitting(false);
+    if (!res.ok) {
+      setErrorMsg(res.error ?? 'Unable to save draft.');
+    }
+  };
+
+  const handleConfirmCreate = async () => {
+    if (submitting) return;
+    for (let s = 1; s <= 5; s++) {
+      const err = validateStep(s);
+      if (err) {
+        setErrorMsg(`Step ${s}: ${err}`);
+        updateBatchDraft({ currentStep: s });
+        return;
+      }
+    }
+    setSubmitting(true);
+    setErrorMsg(null);
+    const res = await submitProductionBatchFromDraft();
+    setSubmitting(false);
+    if (!res.ok || !res.batch) {
+      setErrorMsg(res.error ?? 'Unable to create production batch.');
+      return;
+    }
+    router.replace(`/manufacturer/production/batches/${res.batch.id}` as any);
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.root}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
+    <BurgundyCanvas style={styles.root}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
       <TopBar title="Create Production Batch" showBack avatarText="SL" />
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title}>Start new pickle batch</Text>
-        <Text style={styles.sub}>
-          Links raw material lots from Jeedimetla store and creates QA validation gates.
-        </Text>
 
+      {/* 6-Step Progress Bar */}
+      <View style={styles.stepperWrap}>
+        <FrostedBackdrop variant="capsule" intensity={30} />
+        <View style={styles.stepperHead}>
+          <Text style={styles.stepTitleText}>
+            Step {currentStep} of 6 · {STEP_LABELS[currentStep - 1]}
+          </Text>
+          <Pressable onPress={() => initOrLoadBatchDraft(true)}>
+            <Text style={styles.resetText}>New draft</Text>
+          </Pressable>
+        </View>
+        <View style={styles.progressDots}>
+          {STEP_LABELS.map((label, idx) => {
+            const stepNum = idx + 1;
+            const active = stepNum === currentStep;
+            const done = stepNum < currentStep;
+            return (
+              <Pressable
+                key={label}
+                onPress={() => {
+                  if (stepNum <= currentStep) {
+                    setErrorMsg(null);
+                    updateBatchDraft({ currentStep: stepNum });
+                  }
+                }}
+                style={styles.stepPillWrap}
+              >
+                <View
+                  style={[
+                    styles.stepBar,
+                    done && styles.stepBarDone,
+                    active && styles.stepBarActive,
+                  ]}
+                />
+                <Text
+                  numberOfLines={1}
+                  style={[styles.stepMiniLbl, active && styles.stepMiniLblActive]}
+                >
+                  {stepNum}. {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         {errorMsg && (
           <View style={styles.errBox}>
+            <Ionicons name="alert-circle" size={16} color={Burgundy.redText} />
             <Text style={styles.errText}>{errorMsg}</Text>
           </View>
         )}
 
-        <View style={styles.card}>
-          <Text style={styles.label}>Select recipe / product</Text>
-          <FilterChips options={PRODUCTS} selected={productName} onSelect={setProductName} />
-
-          <Text style={styles.label}>Recipe version</Text>
-          <TextInput value={recipeVersion} onChangeText={setRecipeVersion} style={styles.input} />
-
-          <Text style={styles.label}>Target batch yield (kg)</Text>
-          <TextInput
-            value={targetKgStr}
-            onChangeText={setTargetKgStr}
-            keyboardType="numeric"
-            style={styles.input}
+        {currentStep === 1 && (
+          <Step1ProductRecipe
+            draft={draft}
+            updateDraft={updateBatchDraft}
+            recipes={recipes}
+            lots={lots}
+            employees={employees}
+            existingBatchIds={batches.map((b) => b.id)}
           />
-
-          <Text style={styles.label}>Lead floor operator</Text>
-          <FilterChips options={OPERATORS} selected={operator} onSelect={setOperator} />
-        </View>
-
-        <View style={styles.estimateCard}>
-          <Text style={styles.estHeading}>Estimated raw material allocation</Text>
-          <View style={styles.estRow}>
-            <Text style={styles.estKey}>Primary base produce (62%)</Text>
-            <Text style={styles.estVal}>{Math.round(targetKg * 0.62)} kg</Text>
-          </View>
-          <View style={styles.estRow}>
-            <Text style={styles.estKey}>Cold-pressed oil (16%)</Text>
-            <Text style={styles.estVal}>{Math.round(targetKg * 0.16)} L</Text>
-          </View>
-          <View style={styles.estRow}>
-            <Text style={styles.estKey}>Spice & rock salt blend (22%)</Text>
-            <Text style={styles.estVal}>{Math.round(targetKg * 0.22)} kg</Text>
-          </View>
-        </View>
-
-        <Button title="Create & allocate batch" fullWidth onPress={handleCreate} />
+        )}
+        {currentStep === 2 && (
+          <Step2LotSelection
+            draft={draft}
+            updateDraft={updateBatchDraft}
+            recipes={recipes}
+            lots={lots}
+            employees={employees}
+            existingBatchIds={batches.map((b) => b.id)}
+          />
+        )}
+        {currentStep === 3 && (
+          <Step3IngredientAllocation
+            draft={draft}
+            updateDraft={updateBatchDraft}
+            recipes={recipes}
+            lots={lots}
+            employees={employees}
+            existingBatchIds={batches.map((b) => b.id)}
+          />
+        )}
+        {currentStep === 4 && (
+          <Step4TeamSchedule
+            draft={draft}
+            updateDraft={updateBatchDraft}
+            recipes={recipes}
+            lots={lots}
+            employees={employees}
+            existingBatchIds={batches.map((b) => b.id)}
+          />
+        )}
+        {currentStep === 5 && (
+          <Step5QualityPackagingCuring
+            draft={draft}
+            updateDraft={updateBatchDraft}
+            recipes={recipes}
+            lots={lots}
+            employees={employees}
+            existingBatchIds={batches.map((b) => b.id)}
+          />
+        )}
+        {currentStep === 6 && (
+          <Step6ReviewSubmit
+            draft={draft}
+            onJumpToStep={(s) => {
+              setErrorMsg(null);
+              updateBatchDraft({ currentStep: s });
+            }}
+          />
+        )}
       </ScrollView>
-    </KeyboardAvoidingView>
+
+      <View style={styles.footerBar}>
+        <FrostedBackdrop variant="capsule" intensity={34} />
+        <View style={styles.footerTopRow}>
+          <Button
+            title={currentStep === 1 ? 'Cancel' : 'Back'}
+            variant="secondary"
+            compact
+            onPress={handleBack}
+            style={{ flex: 1 }}
+          />
+          <Button
+            title={submitting ? 'Saving...' : 'Save as Draft'}
+            variant="secondary"
+            compact
+            disabled={submitting}
+            onPress={handleSaveDraft}
+            style={{ flex: 1 }}
+          />
+        </View>
+
+        {currentStep < 6 ? (
+          <Button
+            title={`Continue to ${STEP_LABELS[currentStep]}`}
+            fullWidth
+            onPress={handleContinue}
+          />
+        ) : (
+          <Button
+            title={submitting ? 'Creating & allocating...' : 'CREATE & ALLOCATE BATCH'}
+            fullWidth
+            disabled={submitting}
+            leftIcon={<Ionicons name="checkmark-circle-outline" size={18} color={Burgundy.creamBtnText} />}
+            onPress={handleConfirmCreate}
+          />
+        )}
+      </View>
+      </KeyboardAvoidingView>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 32 },
-  title: { fontFamily: Fonts.serif, fontSize: 25, color: Colors.ink, marginTop: 16 },
-  sub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted, marginTop: 4, marginBottom: 14 },
+  root: { flex: 1 },
+  loadingRoot: { flex: 1 },
+  stepperWrap: {
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glassCapsule,
+    borderBottomWidth: 1,
+    borderBottomColor: Burgundy.glassBorderBright,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    gap: 8,
+    ...WebGlassStyle.capsule(24),
+  },
+  stepperHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  stepTitleText: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
+  resetText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight },
+  progressDots: { flexDirection: 'row', gap: 4 },
+  stepPillWrap: { flex: 1, gap: 3 },
+  stepBar: { height: 4, borderRadius: 2, backgroundColor: Burgundy.creamSubtle },
+  stepBarDone: { backgroundColor: Burgundy.mintText },
+  stepBarActive: { backgroundColor: Burgundy.gold },
+  stepMiniLbl: { fontFamily: Fonts.sans, fontSize: 9, color: Burgundy.creamMuted },
+  stepMiniLblActive: { fontFamily: Fonts.sansBold, color: Burgundy.goldLight },
+  scroll: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 28 },
   errBox: {
-    backgroundColor: Colors.chiliRedSoft,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: Burgundy.redBg,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 180, 172, 0.35)',
     borderRadius: Radii.md,
     padding: 10,
     marginBottom: 12,
   },
-  errText: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.chiliRedDark },
-  card: {
-    backgroundColor: Colors.white,
-    borderWidth: 1,
-    borderColor: Colors.line,
-    borderRadius: Radii.lg,
-    padding: 15,
+  errText: { flex: 1, fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.redText },
+  footerBar: {
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glassCapsule,
+    borderTopWidth: 1,
+    borderTopColor: Burgundy.glassBorderBright,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
     gap: 8,
+    ...WebGlassStyle.capsule(28),
   },
-  label: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.muted, marginTop: 6 },
-  input: {
-    height: 44,
-    borderWidth: 1,
-    borderColor: Colors.line,
-    borderRadius: Radii.md,
-    paddingHorizontal: 12,
-    backgroundColor: Colors.creamWarm,
-    fontFamily: Fonts.sansSemiBold,
-    fontSize: 13,
-    color: Colors.ink,
-  },
-  estimateCard: {
-    marginTop: 14,
-    marginBottom: 18,
-    backgroundColor: Colors.paleGreen,
-    borderWidth: 1,
-    borderColor: Colors.softGreenBorder,
-    borderRadius: Radii.lg,
-    padding: 14,
-    gap: 6,
-  },
-  estHeading: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.darkGreen, marginBottom: 2 },
-  estRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  estKey: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.ink },
-  estVal: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.primaryGreen },
+  footerTopRow: { flexDirection: 'row', gap: 10 },
 });

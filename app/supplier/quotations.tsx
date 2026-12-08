@@ -2,7 +2,9 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { TabBar } from '@/components/common/TabBar';
 import { FilterChips } from '@/components/common/FilterChips';
@@ -36,10 +38,11 @@ export default function SupplierQuotationsScreen() {
   }, [quotations, tab, sortBy]);
 
   return (
-    <View style={styles.root}>
-      <TopBar title="Quotation Requests" showBack avatarText="GS" />
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <Text style={styles.heading}>Manufacturer RFQs</Text>
+    <BurgundyCanvas>
+      <View style={styles.root}>
+        <TopBar title="Quotation Requests" showBack avatarText="GS" />
+        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+          <Text style={styles.heading}>Manufacturer RFQs</Text>
 
         <TabBar
           activeKey={tab}
@@ -84,6 +87,7 @@ export default function SupplierQuotationsScreen() {
                   onPress={() => router.push(`/supplier/quotation/${q.id}` as any)}
                   style={({ pressed }) => [styles.card, pressed && styles.pressed]}
                 >
+                  <FrostedBackdrop intensity={22} />
                   <View style={styles.cardTop}>
                     <Text style={styles.quoteId}>{q.id}</Text>
                     <StatusBadge label={q.status} tone={tone} />
@@ -94,7 +98,7 @@ export default function SupplierQuotationsScreen() {
                   </Text>
                   <View style={styles.metaRow}>
                     <View style={styles.metaItem}>
-                      <Ionicons name="time-outline" size={13} color={Colors.chiliRed} />
+                      <Ionicons name="time-outline" size={13} color={Burgundy.redText} />
                       <Text style={styles.deadlineText}>{q.timeRemaining}</Text>
                     </View>
                     <Text style={styles.deliverText}>Deliver by {q.deliveryBy}</Text>
@@ -109,43 +113,54 @@ export default function SupplierQuotationsScreen() {
             })
           )}
         </View>
-      </ScrollView>
-    </View>
+        </ScrollView>
+      </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 32 },
-  heading: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.ink, marginTop: 14, marginBottom: 8 },
+  root: { flex: 1 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 32,
+  },
+  heading: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.cream, marginTop: 14, marginBottom: 8 },
   sortRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },
-  sortLbl: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.muted },
+  sortLbl: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.creamMuted },
   list: { gap: 12 },
   card: {
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 14,
     gap: 5,
+    position: 'relative',
+    overflow: 'hidden',
+    ...WebGlassStyle.card(18),
   },
   pressed: { opacity: 0.9 },
   cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  quoteId: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.primaryGreen },
-  buyer: { fontFamily: Fonts.sansBold, fontSize: 15, color: Colors.ink, marginTop: 2 },
-  item: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Colors.darkGreen },
+  quoteId: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.goldLight },
+  buyer: { fontFamily: Fonts.sansBold, fontSize: 15, color: Burgundy.cream, marginTop: 2 },
+  item: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Burgundy.creamSoft },
   metaRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  deadlineText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Colors.chiliRed },
-  deliverText: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  deadlineText: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.redText },
+  deliverText: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
   offerPreview: {
     marginTop: 6,
     fontFamily: Fonts.sansSemiBold,
     fontSize: 11,
-    color: Colors.primaryGreen,
-    backgroundColor: Colors.paleGreen,
+    color: Burgundy.mintText,
+    backgroundColor: Burgundy.mintBg,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: Radii.sm,
+    overflow: 'hidden',
   },
 });

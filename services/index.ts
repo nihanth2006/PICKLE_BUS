@@ -108,6 +108,82 @@ export const createBatchSchema = z.object({
 
 export type CreateBatchValues = z.infer<typeof createBatchSchema>;
 
+export const batchStep1Schema = z.object({
+  productId: z.string().min(1, 'Select a pickle product'),
+  recipeId: z.string().min(1, 'Select a recipe'),
+  recipeVersion: z.string().min(2, 'Recipe version is required'),
+  targetKg: z.coerce.number().min(5, 'Target batch yield must be at least 5 kg').max(10000, 'Target yield cannot exceed 10,000 kg'),
+  batchType: z.enum(['Regular', 'Trial', 'Rework']),
+  productionLocation: z.string().trim().min(2, 'Production location is required'),
+  plannedStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter planned start date as YYYY-MM-DD'),
+  expectedCompletionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter expected completion date as YYYY-MM-DD'),
+});
+
+export const batchStep4TeamSchema = z.object({
+  supervisor: z.string().min(2, 'Assign a production supervisor'),
+  leadOperator: z.string().min(2, 'Assign a lead operator'),
+  qualityInspector: z.string().min(2, 'Assign a quality inspector'),
+  productionShift: z.string().min(2, 'Select a production shift'),
+  productionUnit: z.string().min(2, 'Select a production unit'),
+  mixingVesselId: z.string().min(2, 'Select a mixing vessel or equipment ID'),
+});
+
+export const batchStep5PackagingSchema = z.object({
+  packagingType: z.string().min(2, 'Select a packaging type'),
+  jarMaterial: z.string().min(2, 'Enter jar material'),
+  jarSize: z.string().min(2, 'Select jar size'),
+  plannedJars: z.coerce.number().int().min(1, 'Planned jar count must be at least 1'),
+  packagingMaterialLot: z.string().min(2, 'Enter packaging material lot'),
+  labelVersion: z.string().min(2, 'Enter label version'),
+  batchCode: z.string().min(2, 'Batch code is required'),
+  storageInstructions: z.string().min(4, 'Enter storage instructions'),
+  plannedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter packaging planned date as YYYY-MM-DD'),
+});
+
+export const curingExtensionSchema = z.object({
+  extraDays: z.coerce.number().int().min(1, 'Extension must be at least 1 day').max(90, 'Extension cannot exceed 90 days'),
+  reason: z.string().trim().min(5, 'Enter an explicit reason for extending curing'),
+});
+
+export const materialReturnSchema = z.object({
+  returnedQty: z.coerce.number().positive('Returned quantity must be greater than 0'),
+  reason: z.string().trim().min(4, 'Enter a reason for returning unused material'),
+});
+
+export const qcCheckEvaluationSchema = z.object({
+  status: z.enum(['Pending', 'Pass', 'Fail', 'Warning']),
+  actualResult: z.string().trim().min(1, 'Enter observed measurement or result'),
+  notes: z.string().trim().optional().default(''),
+  correctiveAction: z.string().trim().optional().default(''),
+  reinspectionResult: z.string().trim().optional().default(''),
+});
+
+export const packagingLineSchema = z.object({
+  jarSize: z.string().trim().min(2, 'Select jar size'),
+  jarsFilled: z.coerce.number().int().min(1, 'Filled jars must be at least 1'),
+  acceptedJars: z.coerce.number().int().min(0, 'Accepted jars cannot be negative'),
+  rejectedJars: z.coerce.number().int().min(0, 'Rejected jars cannot be negative'),
+  packagingWastageKg: z.coerce.number().min(0, 'Packaging wastage cannot be negative'),
+  materialLot: z.string().trim().min(2, 'Enter packaging material lot'),
+  labelVersion: z.string().trim().min(2, 'Enter label version'),
+  batchCode: z.string().trim().min(2, 'Enter batch code'),
+});
+
+export const reconciliationSchema = z.object({
+  preparedKg: z.coerce.number().min(0),
+  finishedKg: z.coerce.number().min(0),
+  samplesKg: z.coerce.number().min(0),
+  processWastageKg: z.coerce.number().min(0),
+  packagingLossKg: z.coerce.number().min(0),
+  rejectedKg: z.coerce.number().min(0),
+  varianceExplanation: z.string().trim().optional().default(''),
+});
+
+export const batchReleaseSchema = z.object({
+  decision: z.enum(['Approve & Release', 'Reject Batch', 'Place on Hold']),
+  reason: z.string().trim().min(5, 'Enter a formal release/hold/rejection reason'),
+});
+
 export const supportTicketSchema = z.object({
   orderId: z.string().min(3, 'Select an order'),
   productName: z.string().min(2, 'Select a product'),

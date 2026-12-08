@@ -1,6 +1,8 @@
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Platform, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { FrostedBackdrop } from './FrostedBackdrop';
 
 interface FilterChipsProps {
   options: string[];
@@ -23,10 +25,28 @@ export function FilterChips({ options, selected, onSelect }: FilterChipsProps) {
             onPress={() => onSelect(opt)}
             style={({ pressed }) => [
               styles.chip,
+              WebGlassStyle.input(16),
               isSelected && styles.chipSelected,
+              isSelected &&
+                Platform.OS === 'web' &&
+                ({
+                  boxShadow:
+                    'inset 0 1px 1px rgba(255, 240, 224, 0.45), 0 4px 16px rgba(168, 22, 26, 0.48)',
+                } as any),
               pressed && styles.pressed,
             ]}
           >
+            {isSelected ? (
+              <LinearGradient
+                pointerEvents="none"
+                colors={['rgba(216, 56, 46, 0.92)', 'rgba(168, 22, 26, 0.88)', 'rgba(122, 14, 16, 0.92)']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={StyleSheet.absoluteFill}
+              />
+            ) : (
+              <FrostedBackdrop intensity={18} variant="pill" highlightOpacity={0.18} />
+            )}
             <Text style={[styles.text, isSelected && styles.textSelected]}>
               {opt}
             </Text>
@@ -44,29 +64,32 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   chip: {
-    height: 34,
+    height: 35,
     paddingHorizontal: 14,
     borderRadius: Radii.pill,
     borderWidth: 1,
-    borderColor: Colors.line,
-    backgroundColor: Colors.white,
+    borderColor: Burgundy.glassBorder,
+    backgroundColor: Burgundy.glass,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+    position: 'relative',
   },
   chipSelected: {
-    backgroundColor: Colors.primaryGreen,
-    borderColor: Colors.primaryGreen,
+    backgroundColor: 'rgba(168, 22, 26, 0.78)',
+    borderColor: Burgundy.glassBorderStrong,
   },
   pressed: {
-    opacity: 0.8,
+    opacity: 0.86,
+    transform: [{ scale: 0.97 }],
   },
   text: {
     fontFamily: Fonts.sansMedium,
     fontSize: 12,
-    color: Colors.muted,
+    color: Burgundy.creamSoft,
   },
   textSelected: {
-    color: Colors.white,
+    color: '#FFFFFF',
     fontFamily: Fonts.sansBold,
   },
 });

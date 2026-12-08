@@ -3,7 +3,7 @@ import { Colors } from '@/constants/theme';
 
 export default function CustomerLayout() {
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: Colors.cream } }}>
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#300B0A' } }}>
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="product/[id]" />
       <Stack.Screen name="taste-results" />
@@ -17,6 +17,11 @@ export default function CustomerLayout() {
       <Stack.Screen name="complaints" />
       <Stack.Screen name="support" />
       <Stack.Screen name="settings" />
+      <Stack.Screen name="wishlist" />
+      <Stack.Screen name="orders" />
+      <Stack.Screen name="addresses" />
+      <Stack.Screen name="taste-feedback" />
+      <Stack.Screen name="avakaya-story" />
     </Stack>
   );
 }

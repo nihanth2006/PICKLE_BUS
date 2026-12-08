@@ -3,11 +3,12 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
+import { Burgundy, Fonts, WebGlassStyle } from '@/constants/theme';
 import { getProductImageSource } from '@/data/mock/images';
 import { CustomerProduct } from '@/types';
 import { useAppStore } from '@/store/useAppStore';
 import { formatINR } from '@/utils/format';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 
 interface ProductTileProps {
   product: CustomerProduct;
@@ -22,6 +23,8 @@ export function ProductTile({ product, width }: ProductTileProps) {
 
   const isWishlisted = wishlistIds.includes(product.id);
   const imageSource = getProductImageSource(product.image);
+  const isOutOfStock =
+    product.activeBatchStockJars !== undefined && product.activeBatchStockJars <= 0;
 
   return (
     <Pressable
@@ -29,53 +32,71 @@ export function ProductTile({ product, width }: ProductTileProps) {
       style={({ pressed }) => [
         styles.card,
         width ? { width } : styles.flexCard,
+        WebGlassStyle.card(22),
         pressed && styles.pressed,
       ]}
     >
+      <FrostedBackdrop intensity={24} variant="default" highlightOpacity={0.24} />
+
       <View style={styles.imageBox}>
         <Image
           source={imageSource}
           style={styles.image}
-          contentFit={product.image.startsWith('/assets/picklepro/') ? 'contain' : 'cover'}
+          contentFit={imageSource.uri.startsWith('/assets/picklepro/') ? 'cover' : 'cover'}
         />
-        <View style={styles.demoTag}>
-          <Text style={styles.demoTagText}>DEMO DATA</Text>
-        </View>
+        {(isOutOfStock || product.activeBatchStockJars !== undefined) && (
+          <View style={styles.stockTag}>
+            <Text style={styles.stockTagText}>
+              {isOutOfStock ? 'OUT OF STOCK' : `${product.activeBatchStockJars} JARS`}
+            </Text>
+          </View>
+        )}
         <Pressable
           onPress={(e) => {
             e.stopPropagation();
             toggleWishlist(product.id);
           }}
-          style={styles.heartBtn}
+          style={[styles.heartBtn, WebGlassStyle.input(14)]}
           hitSlop={8}
         >
           <Ionicons
             name={isWishlisted ? 'heart' : 'heart-outline'}
             size={16}
-            color={isWishlisted ? Colors.chiliRed : Colors.primaryGreen}
+            color={isWishlisted ? '#FF6B6B' : Burgundy.cream}
           />
         </Pressable>
       </View>
 
       <View style={styles.body}>
-        <View style={styles.ratingRow}>
-          <Ionicons name="star" size={11} color={Colors.turmericYellow} />
-          <Text style={styles.ratingText}>{product.rating.toFixed(1)}</Text>
-        </View>
         <Text style={styles.name} numberOfLines={1}>
           {product.name}
         </Text>
-        <Text style={styles.weight}>{product.weightLabel}</Text>
+        <View style={styles.ratingRow}>
+          <Ionicons name="star" size={11} color={Burgundy.gold} />
+          <Text style={styles.ratingText}>
+            {product.rating.toFixed(1)} · {product.weightLabel}
+          </Text>
+        </View>
         <View style={styles.footer}>
           <Text style={styles.price}>{formatINR(product.price)}</Text>
           <Pressable
+            disabled={isOutOfStock}
             onPress={(e) => {
               e.stopPropagation();
-              addToCart(product);
+              if (!isOutOfStock) addToCart(product);
             }}
-            style={({ pressed }) => [styles.addBtn, pressed && styles.pressed]}
+            style={({ pressed }) => [
+              styles.cartCircleBtn,
+              isOutOfStock && styles.cartCircleDisabled,
+              pressed && styles.pressed,
+            ]}
+            accessibilityLabel={isOutOfStock ? 'Sold out' : `Add ${product.name} to cart`}
           >
-            <Text style={styles.addBtnText}>ADD</Text>
+            <Ionicons
+              name={isOutOfStock ? 'ban-outline' : 'cart-outline'}
+              size={16}
+              color={isOutOfStock ? Burgundy.creamMuted : Burgundy.creamBtnText}
+            />
           </Pressable>
         </View>
       </View>
@@ -85,77 +106,82 @@ export function ProductTile({ product, width }: ProductTileProps) {
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
-    borderRadius: Radii.lg,
+    borderColor: Burgundy.glassBorderBright,
+    borderRadius: 20,
     overflow: 'hidden',
-    ...Shadows.card,
+    position: 'relative',
+    shadowColor: '#160303',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.36,
+    shadowRadius: 16,
+    elevation: 5,
   },
   flexCard: {
     flex: 1,
   },
   pressed: {
     opacity: 0.88,
+    transform: [{ scale: 0.985 }],
   },
   imageBox: {
-    height: 150,
+    height: 132,
     position: 'relative',
-    backgroundColor: Colors.creamDark,
+    backgroundColor: Burgundy.wineDeep,
+    overflow: 'hidden',
   },
   image: {
     width: '100%',
     height: '100%',
   },
-  demoTag: {
+  stockTag: {
     position: 'absolute',
-    left: 7,
+    left: 8,
     top: 8,
     borderRadius: 8,
-    paddingHorizontal: 6,
+    paddingHorizontal: 7,
     paddingVertical: 3,
-    backgroundColor: '#FFF9E8',
+    backgroundColor: 'rgba(42, 8, 7, 0.64)',
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
   },
-  demoTagText: {
+  stockTagText: {
     fontFamily: Fonts.sansBold,
     fontSize: 8,
-    color: '#806029',
+    color: Burgundy.goldLight,
   },
   heartBtn: {
     position: 'absolute',
-    right: 7,
-    top: 7,
+    right: 8,
+    top: 8,
     width: 30,
     height: 30,
     borderRadius: 15,
-    backgroundColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: 'rgba(42, 8, 7, 0.44)',
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 236, 214, 0.34)',
   },
   body: {
-    padding: 10,
-  },
-  ratingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  ratingText: {
-    fontFamily: Fonts.sansBold,
-    fontSize: 10,
-    color: '#795B22',
+    padding: 11,
   },
   name: {
     fontFamily: Fonts.serif,
     fontSize: 15,
-    color: Colors.ink,
-    marginTop: 4,
+    color: Burgundy.cream,
   },
-  weight: {
-    fontFamily: Fonts.sans,
+  ratingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 3,
+  },
+  ratingText: {
+    fontFamily: Fonts.sansMedium,
     fontSize: 10,
-    color: Colors.muted,
-    marginTop: 2,
+    color: Burgundy.creamSoft,
   },
   footer: {
     flexDirection: 'row',
@@ -165,22 +191,27 @@ const styles = StyleSheet.create({
   },
   price: {
     fontFamily: Fonts.sansBold,
-    fontSize: 13,
-    color: Colors.ink,
+    fontSize: 16,
+    color: Burgundy.cream,
   },
-  addBtn: {
-    height: 28,
-    paddingHorizontal: 10,
+  cartCircleBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: Burgundy.creamBtnBg,
     borderWidth: 1,
-    borderColor: Colors.primaryGreen,
-    borderRadius: 8,
-    backgroundColor: Colors.white,
+    borderColor: 'rgba(255, 255, 255, 0.72)',
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 4,
+    elevation: 3,
   },
-  addBtnText: {
-    fontFamily: Fonts.sansBold,
-    fontSize: 10,
-    color: Colors.primaryGreen,
+  cartCircleDisabled: {
+    backgroundColor: 'rgba(255, 243, 223, 0.14)',
+    borderColor: 'rgba(255, 243, 223, 0.22)',
+    shadowOpacity: 0,
   },
 });

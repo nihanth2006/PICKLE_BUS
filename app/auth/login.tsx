@@ -15,8 +15,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
+import { Burgundy, Colors, Fonts, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
 import { BrandMark } from '@/components/common/BrandMark';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { Button } from '@/components/common/Button';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { useAppStore } from '@/store/useAppStore';
@@ -40,29 +42,29 @@ const WORKSPACE_META: Record<
     title: 'Customer Pantry',
     subtitle: 'Discover authentic pickles, track orders & taste profile',
     icon: 'cart-outline',
-    iconBg: '#FFF0D5',
-    iconColor: '#916116',
+    iconBg: Burgundy.goldSoft,
+    iconColor: Burgundy.goldLight,
   },
   supplier: {
     title: 'FPO / Supplier Workspace',
     subtitle: 'Manage farm lots, quotations, dispatches & settlements',
     icon: 'cube-outline',
-    iconBg: Colors.paleGreen,
-    iconColor: Colors.primaryGreen,
+    iconBg: Burgundy.mintBg,
+    iconColor: Burgundy.mintText,
   },
   manufacturer: {
     title: 'Manufacturer Workspace',
     subtitle: 'Batch production, quality control & procurement intelligence',
     icon: 'flask-outline',
-    iconBg: '#FDE9E5',
-    iconColor: Colors.chiliRed,
+    iconBg: Burgundy.redBg,
+    iconColor: Burgundy.redText,
   },
   verification_admin: {
     title: 'Manufacturer Approval Dashboard',
     subtitle: 'Inspect KYC, FSSAI certificates & approve manufacturers',
     icon: 'shield-checkmark-outline',
-    iconBg: Colors.paleGreen,
-    iconColor: Colors.darkGreen,
+    iconBg: Burgundy.goldSoft,
+    iconColor: Burgundy.goldLight,
   },
 };
 
@@ -232,7 +234,7 @@ export default function LoginScreen() {
       setInviteSetupOpen(false);
       setInvitePassword('');
       setInviteConfirmPassword('');
-      showToast('Password saved. Opening your PicklePro workspace.');
+      showToast('Password saved. Opening your MA INTI PACHALLU workspace.');
 
       if (resolvedRoles.length > 1) {
         setMfgStatus(resolvedMfgStatus);
@@ -342,159 +344,137 @@ export default function LoginScreen() {
 
   if (availableWorkspaces && availableWorkspaces.length > 1) {
     return (
-      <ScrollView
-        style={styles.root}
-        contentContainerStyle={[
-          styles.scroll,
-          { paddingTop: Math.max(insets.top, 20) + 12, paddingBottom: Math.max(insets.bottom, 24) },
-        ]}
-      >
-        <View style={styles.brandWrap}>
-          <BrandMark />
-        </View>
-
-        <View style={styles.titleBlock}>
-          <Text style={styles.kicker}>AUTHORIZED WORKSPACES</Text>
-          <Text style={styles.title}>Select where to continue</Text>
-          <Text style={styles.subtitle}>
-            Your account has access to multiple PicklePro workspaces. Choose one to open.
-          </Text>
-        </View>
-
-        <View style={styles.workspaceList}>
-          {availableWorkspaces.map((wsRole) => {
-            const meta = WORKSPACE_META[wsRole];
-            const mfgBadgeLabel =
-              wsRole === 'manufacturer'
-                ? mfgStatus === 'Approved'
-                  ? 'APPROVED'
-                  : (mfgStatus ?? 'PENDING').toUpperCase()
-                : null;
-
-            return (
-              <Pressable
-                key={wsRole}
-                onPress={() => navigateToRoleWorkspace(wsRole, mfgStatus)}
-                style={({ pressed }) => [styles.workspaceCard, pressed && styles.pressed]}
-              >
-                <View style={[styles.workspaceIconBox, { backgroundColor: meta.iconBg }]}>
-                  <Ionicons name={meta.icon} size={22} color={meta.iconColor} />
-                </View>
-                <View style={styles.workspaceCopy}>
-                  <View style={styles.workspaceTitleRow}>
-                    <Text style={styles.workspaceTitle}>{meta.title}</Text>
-                    {mfgBadgeLabel && (
-                      <StatusBadge
-                        label={mfgBadgeLabel}
-                        tone={mfgStatus === 'Approved' ? 'green' : 'amber'}
-                      />
-                    )}
-                  </View>
-                  <Text style={styles.workspaceSub}>{meta.subtitle}</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={Colors.muted} />
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <Pressable
-          onPress={() => {
-            setAvailableWorkspaces(null);
-            useAppStore.getState().signOut();
-          }}
-          style={styles.switchAccountBtn}
+      <BurgundyCanvas style={styles.flex}>
+        <ScrollView
+          style={styles.root}
+          contentContainerStyle={[
+            styles.scroll,
+            { paddingTop: Math.max(insets.top, 20) + 12, paddingBottom: Math.max(insets.bottom, 24) },
+          ]}
         >
-          <Text style={styles.switchAccountText}>Sign in with a different account</Text>
-        </Pressable>
-      </ScrollView>
+          <View style={styles.brandWrap}>
+            <BrandMark />
+          </View>
+
+          <View style={styles.titleBlock}>
+            <Text style={styles.kicker}>AUTHORIZED WORKSPACES</Text>
+            <Text style={styles.title}>Select where to continue</Text>
+            <Text style={styles.subtitle}>
+              Your account has access to multiple MA INTI PACHALLU workspaces. Choose one to open.
+            </Text>
+          </View>
+
+          <View style={styles.workspaceList}>
+            {availableWorkspaces.map((wsRole) => {
+              const meta = WORKSPACE_META[wsRole];
+              const mfgBadgeLabel =
+                wsRole === 'manufacturer'
+                  ? mfgStatus === 'Approved'
+                    ? 'APPROVED'
+                    : (mfgStatus ?? 'PENDING').toUpperCase()
+                  : null;
+
+              return (
+                <Pressable
+                  key={wsRole}
+                  onPress={() => navigateToRoleWorkspace(wsRole, mfgStatus)}
+                  style={({ pressed }) => [styles.workspaceCard, pressed && styles.pressed]}
+                >
+                  <FrostedBackdrop intensity={26} />
+                  <View style={[styles.workspaceIconBox, { backgroundColor: meta.iconBg }]}>
+                    <Ionicons name={meta.icon} size={22} color={meta.iconColor} />
+                  </View>
+                  <View style={styles.workspaceCopy}>
+                    <View style={styles.workspaceTitleRow}>
+                      <Text style={styles.workspaceTitle}>{meta.title}</Text>
+                      {mfgBadgeLabel && (
+                        <StatusBadge
+                          label={mfgBadgeLabel}
+                          tone={mfgStatus === 'Approved' ? 'green' : 'amber'}
+                        />
+                      )}
+                    </View>
+                    <Text style={styles.workspaceSub}>{meta.subtitle}</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={Burgundy.creamMuted} />
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <Pressable
+            onPress={() => {
+              setAvailableWorkspaces(null);
+              useAppStore.getState().signOut();
+            }}
+            style={styles.switchAccountBtn}
+          >
+            <Text style={styles.switchAccountText}>Sign in with a different account</Text>
+          </Pressable>
+        </ScrollView>
+      </BurgundyCanvas>
     );
   }
 
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <ScrollView
-        style={styles.root}
-        contentContainerStyle={[
-          styles.scroll,
-          { paddingTop: Math.max(insets.top, 20) + 12, paddingBottom: Math.max(insets.bottom, 28) },
-        ]}
-        keyboardShouldPersistTaps="handled"
+    <BurgundyCanvas style={styles.flex}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={styles.topRow}>
-          <Pressable
-            onPress={() => router.push('/onboarding/language')}
-            style={styles.langPill}
-            accessibilityLabel="Change app language"
-          >
-            <Ionicons name="language-outline" size={14} color={Colors.primaryGreen} />
-            <Text style={styles.langPillText}>Language</Text>
-          </Pressable>
-        </View>
-
-        <View style={styles.brandWrap}>
-          <BrandMark />
-        </View>
-
-        <View style={styles.titleBlock}>
-          <Text style={styles.kicker}>UNIFIED SIGN IN</Text>
-          <Text style={styles.title}>Welcome back to PicklePro.</Text>
-          <Text style={styles.subtitle}>
-            Sign in with your email and password. We automatically open your authorized workspace.
-          </Text>
-        </View>
-
-        {authSuccess && (
-          <View style={styles.successBanner}>
-            <Ionicons name="checkmark-circle" size={18} color={Colors.primaryGreen} />
-            <Text style={styles.successBannerText}>{authSuccess}</Text>
-          </View>
-        )}
-
-        {authError && (
-          <View style={styles.errorBanner}>
-            <Ionicons name="alert-circle" size={18} color={Colors.chiliRedDark} />
-            <Text style={styles.errorBannerText}>{authError}</Text>
-          </View>
-        )}
-
-        <View style={styles.card}>
-          <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Email address</Text>
-            <Controller
-              control={control}
-              name="identifier"
-              render={({ field: { onChange, onBlur, value } }) => (
-                <TextInput
-                  value={value}
-                  onChangeText={(text) => {
-                    if (authError) setAuthError(null);
-                    onChange(text);
-                  }}
-                  onBlur={onBlur}
-                  placeholder="name@company.in"
-                  placeholderTextColor={Colors.muted}
-                  autoCapitalize="none"
-                  keyboardType="email-address"
-                  autoComplete="email"
-                  style={[styles.input, errors.identifier && styles.inputError]}
-                />
-              )}
-            />
-            {errors.identifier && (
-              <Text style={styles.errorText}>{errors.identifier.message}</Text>
-            )}
+        <ScrollView
+          style={styles.root}
+          contentContainerStyle={[
+            styles.scroll,
+            { paddingTop: Math.max(insets.top, 20) + 12, paddingBottom: Math.max(insets.bottom, 28) },
+          ]}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.topRow}>
+            <Pressable
+              onPress={() => router.push('/onboarding/language')}
+              style={styles.langPill}
+              accessibilityLabel="Change app language"
+            >
+              <FrostedBackdrop variant="pill" intensity={20} />
+              <Ionicons name="language-outline" size={14} color={Burgundy.goldLight} />
+              <Text style={styles.langPillText}>Language</Text>
+            </Pressable>
           </View>
 
-          <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Password</Text>
-            <View style={[styles.passwordBox, errors.password && styles.inputError]}>
+          <View style={styles.brandWrap}>
+            <BrandMark />
+          </View>
+
+          <View style={styles.titleBlock}>
+            <Text style={styles.kicker}>UNIFIED SIGN IN</Text>
+            <Text style={styles.title}>Welcome back.</Text>
+            <Text style={styles.subtitle}>
+              Sign in with your email and password. We automatically open your authorized workspace.
+            </Text>
+          </View>
+
+          {authSuccess && (
+            <View style={styles.successBanner}>
+              <Ionicons name="checkmark-circle" size={18} color={Burgundy.mintText} />
+              <Text style={styles.successBannerText}>{authSuccess}</Text>
+            </View>
+          )}
+
+          {authError && (
+            <View style={styles.errorBanner}>
+              <Ionicons name="alert-circle" size={18} color={Burgundy.redText} />
+              <Text style={styles.errorBannerText}>{authError}</Text>
+            </View>
+          )}
+
+          <View style={styles.card}>
+            <FrostedBackdrop variant="elevated" intensity={30} />
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>Email address</Text>
               <Controller
                 control={control}
-                name="password"
+                name="identifier"
                 render={({ field: { onChange, onBlur, value } }) => (
                   <TextInput
                     value={value}
@@ -503,181 +483,212 @@ export default function LoginScreen() {
                       onChange(text);
                     }}
                     onBlur={onBlur}
-                    placeholder="Enter your password"
-                    placeholderTextColor={Colors.muted}
-                    secureTextEntry={!showPassword}
-                    autoComplete="password"
-                    style={styles.passwordInput}
+                    placeholder="name@company.in"
+                    placeholderTextColor={Burgundy.creamMuted}
+                    autoCapitalize="none"
+                    keyboardType="email-address"
+                    autoComplete="email"
+                    style={[styles.input, errors.identifier && styles.inputError]}
                   />
                 )}
               />
-              <Pressable
-                onPress={() => setShowPassword((v) => !v)}
-                hitSlop={8}
-                accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
-              >
-                <View style={styles.showBtnRow}>
-                  <Ionicons
-                    name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-                    size={16}
-                    color={Colors.primaryGreen}
-                  />
-                  <Text style={styles.showBtn}>{showPassword ? 'Hide' : 'Show'}</Text>
-                </View>
-              </Pressable>
+              {errors.identifier && (
+                <Text style={styles.errorText}>{errors.identifier.message}</Text>
+              )}
             </View>
-            {errors.password && (
-              <Text style={styles.errorText}>{errors.password.message}</Text>
-            )}
-          </View>
-
-          <Pressable onPress={handleOpenForgotPassword} style={styles.forgotBtn}>
-            <Text style={styles.forgotText}>Forgot password?</Text>
-          </Pressable>
-
-          <Button
-            title={TRANSLATIONS[language].signInSecurely}
-            fullWidth
-            loading={submitting}
-            onPress={handleSubmit(onSubmit)}
-          />
-        </View>
-
-        <View style={styles.bottomRow}>
-          <Text style={styles.bottomText}>New to MA INTI PACHALLU? </Text>
-          <Pressable onPress={() => router.push('/auth/register')}>
-            <Text style={styles.bottomLink}>Create New Account</Text>
-          </Pressable>
-        </View>
-
-        <View style={styles.securityNote}>
-          <Ionicons name="shield-checkmark-outline" size={14} color={Colors.primaryGreen} />
-          <Text style={styles.securityNoteText}>
-            Unified authentication for Customers, Suppliers, Manufacturers & Verification Admins
-          </Text>
-        </View>
-      </ScrollView>
-
-      <Modal
-        visible={forgotOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setForgotOpen(false)}
-      >
-        <Pressable style={styles.modalBackdrop} onPress={() => setForgotOpen(false)}>
-          <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Reset password</Text>
-              <Pressable onPress={() => setForgotOpen(false)} hitSlop={8}>
-                <Ionicons name="close" size={20} color={Colors.muted} />
-              </Pressable>
-            </View>
-            <Text style={styles.modalSub}>
-              Enter your registered email address and we will send a password reset link.
-            </Text>
-
-            <TextInput
-              value={resetEmail}
-              onChangeText={setResetEmail}
-              placeholder="name@company.in"
-              placeholderTextColor={Colors.muted}
-              autoCapitalize="none"
-              keyboardType="email-address"
-              style={styles.input}
-            />
-
-            {resetFeedback && (
-              <View
-                style={[
-                  styles.resetFeedbackBox,
-                  resetFeedback.ok ? styles.resetFeedbackOk : styles.resetFeedbackErr,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.resetFeedbackText,
-                    { color: resetFeedback.ok ? Colors.primaryGreen : Colors.chiliRedDark },
-                  ]}
-                >
-                  {resetFeedback.text}
-                </Text>
-              </View>
-            )}
-
-            <View style={styles.modalActions}>
-              <Button
-                title="Send reset link"
-                fullWidth
-                loading={resetBusy}
-                onPress={handleSendPasswordReset}
-              />
-            </View>
-          </Pressable>
-        </Pressable>
-      </Modal>
-
-      <Modal
-        visible={inviteSetupOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setInviteSetupOpen(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Set account password</Text>
-              <Pressable onPress={() => setInviteSetupOpen(false)} hitSlop={8}>
-                <Ionicons name="close" size={20} color={Colors.muted} />
-              </Pressable>
-            </View>
-            <Text style={styles.modalSub}>
-              Create a password for your PicklePro account. You will automatically be routed to your assigned workspace.
-            </Text>
 
             <View style={styles.fieldGroup}>
-              <Text style={styles.label}>New password (min. 8 characters)</Text>
-              <TextInput
-                value={invitePassword}
-                onChangeText={setInvitePassword}
-                placeholder="Enter password"
-                placeholderTextColor={Colors.muted}
-                secureTextEntry
-                style={styles.input}
-              />
-            </View>
-
-            <View style={[styles.fieldGroup, { marginTop: 10 }]}>
-              <Text style={styles.label}>Confirm password</Text>
-              <TextInput
-                value={inviteConfirmPassword}
-                onChangeText={setInviteConfirmPassword}
-                placeholder="Re-enter password"
-                placeholderTextColor={Colors.muted}
-                secureTextEntry
-                style={styles.input}
-              />
-            </View>
-
-            {inviteError && (
-              <View style={[styles.resetFeedbackBox, styles.resetFeedbackErr]}>
-                <Text style={[styles.resetFeedbackText, { color: Colors.chiliRedDark }]}>
-                  {inviteError}
-                </Text>
+              <Text style={styles.label}>Password</Text>
+              <View style={[styles.passwordBox, errors.password && styles.inputError]}>
+                <Controller
+                  control={control}
+                  name="password"
+                  render={({ field: { onChange, onBlur, value } }) => (
+                    <TextInput
+                      value={value}
+                      onChangeText={(text) => {
+                        if (authError) setAuthError(null);
+                        onChange(text);
+                      }}
+                      onBlur={onBlur}
+                      placeholder="Enter your password"
+                      placeholderTextColor={Burgundy.creamMuted}
+                      secureTextEntry={!showPassword}
+                      autoComplete="password"
+                      style={styles.passwordInput}
+                    />
+                  )}
+                />
+                <Pressable
+                  onPress={() => setShowPassword((v) => !v)}
+                  hitSlop={8}
+                  accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  <View style={styles.showBtnRow}>
+                    <Ionicons
+                      name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                      size={16}
+                      color={Burgundy.goldLight}
+                    />
+                    <Text style={styles.showBtn}>{showPassword ? 'Hide' : 'Show'}</Text>
+                  </View>
+                </Pressable>
               </View>
-            )}
+              {errors.password && (
+                <Text style={styles.errorText}>{errors.password.message}</Text>
+              )}
+            </View>
 
-            <View style={styles.modalActions}>
-              <Button
-                title="Save Password & Continue"
-                fullWidth
-                loading={inviteBusy}
-                onPress={handleCompleteInvitePassword}
+            <Pressable onPress={handleOpenForgotPassword} style={styles.forgotBtn}>
+              <Text style={styles.forgotText}>Forgot password?</Text>
+            </Pressable>
+
+            <Button
+              title={TRANSLATIONS[language].signInSecurely}
+              fullWidth
+              loading={submitting}
+              onPress={handleSubmit(onSubmit)}
+            />
+          </View>
+
+          <View style={styles.bottomRow}>
+            <Text style={styles.bottomText}>New to MA INTI PACHALLU? </Text>
+            <Pressable onPress={() => router.push('/auth/register')}>
+              <Text style={styles.bottomLink}>Create New Account</Text>
+            </Pressable>
+          </View>
+
+          <View style={styles.securityNote}>
+            <Ionicons name="shield-checkmark-outline" size={14} color={Burgundy.goldLight} />
+            <Text style={styles.securityNoteText}>
+              Unified authentication for Customers, Suppliers, Manufacturers & Verification Admins
+            </Text>
+          </View>
+        </ScrollView>
+
+        <Modal
+          visible={forgotOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setForgotOpen(false)}
+        >
+          <Pressable style={styles.modalBackdrop} onPress={() => setForgotOpen(false)}>
+            <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
+              <FrostedBackdrop variant="elevated" intensity={38} />
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Reset password</Text>
+                <Pressable onPress={() => setForgotOpen(false)} hitSlop={8}>
+                  <Ionicons name="close" size={20} color={Burgundy.creamSoft} />
+                </Pressable>
+              </View>
+              <Text style={styles.modalSub}>
+                Enter your registered email address and we will send a password reset link.
+              </Text>
+
+              <TextInput
+                value={resetEmail}
+                onChangeText={setResetEmail}
+                placeholder="name@company.in"
+                placeholderTextColor={Burgundy.creamMuted}
+                autoCapitalize="none"
+                keyboardType="email-address"
+                style={styles.input}
               />
+
+              {resetFeedback && (
+                <View
+                  style={[
+                    styles.resetFeedbackBox,
+                    resetFeedback.ok ? styles.resetFeedbackOk : styles.resetFeedbackErr,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.resetFeedbackText,
+                      { color: resetFeedback.ok ? Burgundy.mintText : Burgundy.redText },
+                    ]}
+                  >
+                    {resetFeedback.text}
+                  </Text>
+                </View>
+              )}
+
+              <View style={styles.modalActions}>
+                <Button
+                  title="Send reset link"
+                  fullWidth
+                  loading={resetBusy}
+                  onPress={handleSendPasswordReset}
+                />
+              </View>
+            </Pressable>
+          </Pressable>
+        </Modal>
+
+        <Modal
+          visible={inviteSetupOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setInviteSetupOpen(false)}
+        >
+          <View style={styles.modalBackdrop}>
+            <View style={styles.modalCard}>
+              <FrostedBackdrop variant="elevated" intensity={38} />
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Set account password</Text>
+                <Pressable onPress={() => setInviteSetupOpen(false)} hitSlop={8}>
+                  <Ionicons name="close" size={20} color={Burgundy.creamSoft} />
+                </Pressable>
+              </View>
+              <Text style={styles.modalSub}>
+                Create a password for your MA INTI PACHALLU account. You will automatically be routed to your assigned workspace.
+              </Text>
+
+              <View style={styles.fieldGroup}>
+                <Text style={styles.label}>New password (min. 8 characters)</Text>
+                <TextInput
+                  value={invitePassword}
+                  onChangeText={setInvitePassword}
+                  placeholder="Enter password"
+                  placeholderTextColor={Burgundy.creamMuted}
+                  secureTextEntry
+                  style={styles.input}
+                />
+              </View>
+
+              <View style={[styles.fieldGroup, { marginTop: 10 }]}>
+                <Text style={styles.label}>Confirm password</Text>
+                <TextInput
+                  value={inviteConfirmPassword}
+                  onChangeText={setInviteConfirmPassword}
+                  placeholder="Re-enter password"
+                  placeholderTextColor={Burgundy.creamMuted}
+                  secureTextEntry
+                  style={styles.input}
+                />
+              </View>
+
+              {inviteError && (
+                <View style={[styles.resetFeedbackBox, styles.resetFeedbackErr]}>
+                  <Text style={[styles.resetFeedbackText, { color: Burgundy.redText }]}>
+                    {inviteError}
+                  </Text>
+                </View>
+              )}
+
+              <View style={styles.modalActions}>
+                <Button
+                  title="Save Password & Continue"
+                  fullWidth
+                  loading={inviteBusy}
+                  onPress={handleCompleteInvitePassword}
+                />
+              </View>
             </View>
           </View>
-        </View>
-      </Modal>
-    </KeyboardAvoidingView>
+        </Modal>
+      </KeyboardAvoidingView>
+    </BurgundyCanvas>
   );
 }
 
@@ -685,10 +696,13 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   root: {
     flex: 1,
-    backgroundColor: Colors.cream,
+    backgroundColor: 'transparent',
   },
   scroll: {
     paddingHorizontal: 22,
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
   },
   topRow: {
     flexDirection: 'row',
@@ -698,17 +712,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 10,
+    paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: Radii.pill,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glassDark,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorderBright,
+    overflow: 'hidden',
+    position: 'relative',
+    ...WebGlassStyle.input(14),
   },
   langPillText: {
     fontFamily: Fonts.sansBold,
     fontSize: 11,
-    color: Colors.primaryGreen,
+    color: Burgundy.goldLight,
   },
   brandWrap: {
     alignItems: 'center',
@@ -722,13 +739,13 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sansBold,
     fontSize: 10,
     letterSpacing: 1.2,
-    color: Colors.turmericText,
+    color: Burgundy.goldLight,
   },
   title: {
     fontFamily: Fonts.serif,
     fontSize: 31,
     lineHeight: 35,
-    color: Colors.darkGreen,
+    color: Burgundy.cream,
     marginTop: 6,
     marginBottom: 6,
   },
@@ -736,7 +753,7 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sans,
     fontSize: 13,
     lineHeight: 19,
-    color: Colors.muted,
+    color: Burgundy.creamSoft,
   },
   successBanner: {
     flexDirection: 'row',
@@ -744,16 +761,16 @@ const styles = StyleSheet.create({
     gap: 8,
     padding: 12,
     borderRadius: Radii.md,
-    backgroundColor: Colors.paleGreen,
+    backgroundColor: Burgundy.mintBg,
     borderWidth: 1,
-    borderColor: '#B8D4C2',
+    borderColor: 'rgba(167, 227, 184, 0.35)',
     marginBottom: 14,
   },
   successBannerText: {
     flex: 1,
     fontFamily: Fonts.sansMedium,
     fontSize: 12,
-    color: Colors.darkGreen,
+    color: Burgundy.mintText,
   },
   errorBanner: {
     flexDirection: 'row',
@@ -761,24 +778,27 @@ const styles = StyleSheet.create({
     gap: 8,
     padding: 12,
     borderRadius: Radii.md,
-    backgroundColor: '#FDECEC',
+    backgroundColor: Burgundy.redBg,
     borderWidth: 1,
-    borderColor: '#F3B8B2',
+    borderColor: 'rgba(255, 180, 172, 0.35)',
     marginBottom: 14,
   },
   errorBannerText: {
     flex: 1,
     fontFamily: Fonts.sansMedium,
     fontSize: 12,
-    color: Colors.chiliRedDark,
+    color: Burgundy.redText,
   },
   card: {
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorderBright,
     borderRadius: Radii.xl,
     padding: 18,
+    overflow: 'hidden',
+    position: 'relative',
     ...Shadows.card,
+    ...WebGlassStyle.card(24),
   },
   fieldGroup: {
     marginBottom: 14,
@@ -786,35 +806,37 @@ const styles = StyleSheet.create({
   label: {
     fontFamily: Fonts.sansBold,
     fontSize: 12,
-    color: Colors.ink,
+    color: Burgundy.cream,
     marginBottom: 6,
   },
   input: {
     height: 48,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
-    backgroundColor: Colors.cream,
+    backgroundColor: Burgundy.glassInput,
     paddingHorizontal: 13,
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Colors.ink,
+    color: Burgundy.cream,
+    ...WebGlassStyle.input(14),
   },
   passwordBox: {
     height: 48,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
-    backgroundColor: Colors.cream,
+    backgroundColor: Burgundy.glassInput,
     paddingHorizontal: 13,
     flexDirection: 'row',
     alignItems: 'center',
+    ...WebGlassStyle.input(14),
   },
   passwordInput: {
     flex: 1,
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Colors.ink,
+    color: Burgundy.cream,
   },
   showBtnRow: {
     flexDirection: 'row',
@@ -825,7 +847,7 @@ const styles = StyleSheet.create({
   showBtn: {
     fontFamily: Fonts.sansBold,
     fontSize: 12,
-    color: Colors.primaryGreen,
+    color: Burgundy.goldLight,
   },
   inputError: {
     borderColor: Colors.chiliRed,
@@ -833,7 +855,7 @@ const styles = StyleSheet.create({
   errorText: {
     fontFamily: Fonts.sans,
     fontSize: 11,
-    color: Colors.chiliRed,
+    color: Burgundy.redText,
     marginTop: 4,
   },
   forgotBtn: {
@@ -844,7 +866,7 @@ const styles = StyleSheet.create({
   forgotText: {
     fontFamily: Fonts.sansBold,
     fontSize: 12,
-    color: Colors.primaryGreen,
+    color: Burgundy.goldLight,
   },
   bottomRow: {
     flexDirection: 'row',
@@ -855,12 +877,12 @@ const styles = StyleSheet.create({
   bottomText: {
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Colors.muted,
+    color: Burgundy.creamSoft,
   },
   bottomLink: {
     fontFamily: Fonts.sansBold,
     fontSize: 13,
-    color: Colors.primaryGreen,
+    color: Burgundy.goldLight,
   },
   securityNote: {
     marginTop: 18,
@@ -873,22 +895,25 @@ const styles = StyleSheet.create({
   securityNoteText: {
     fontFamily: Fonts.sans,
     fontSize: 11,
-    color: Colors.muted,
+    color: Burgundy.creamMuted,
     textAlign: 'center',
   },
   workspaceList: {
     gap: 10,
   },
   workspaceCard: {
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorderBright,
     borderRadius: Radii.lg,
     padding: 14,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    overflow: 'hidden',
+    position: 'relative',
     ...Shadows.card,
+    ...WebGlassStyle.card(22),
   },
   pressed: {
     opacity: 0.85,
@@ -913,12 +938,12 @@ const styles = StyleSheet.create({
   workspaceTitle: {
     fontFamily: Fonts.sansBold,
     fontSize: 14,
-    color: Colors.ink,
+    color: Burgundy.cream,
   },
   workspaceSub: {
     fontFamily: Fonts.sans,
     fontSize: 12,
-    color: Colors.muted,
+    color: Burgundy.creamSoft,
   },
   switchAccountBtn: {
     marginTop: 20,
@@ -928,20 +953,26 @@ const styles = StyleSheet.create({
   switchAccountText: {
     fontFamily: Fonts.sansBold,
     fontSize: 12,
-    color: Colors.primaryGreen,
+    color: Burgundy.goldLight,
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(17, 45, 31, 0.5)',
+    backgroundColor: 'rgba(20, 4, 4, 0.72)',
     justifyContent: 'center',
+    alignItems: 'center',
     paddingHorizontal: 22,
   },
   modalCard: {
-    backgroundColor: Colors.white,
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: 'rgba(66, 14, 13, 0.78)',
     borderRadius: Radii.xl,
     padding: 20,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorderStrong,
+    overflow: 'hidden',
+    position: 'relative',
+    ...WebGlassStyle.elevated(28),
   },
   modalHeader: {
     flexDirection: 'row',
@@ -952,13 +983,13 @@ const styles = StyleSheet.create({
   modalTitle: {
     fontFamily: Fonts.serif,
     fontSize: 22,
-    color: Colors.darkGreen,
+    color: Burgundy.cream,
   },
   modalSub: {
     fontFamily: Fonts.sans,
     fontSize: 12,
     lineHeight: 18,
-    color: Colors.muted,
+    color: Burgundy.creamSoft,
     marginBottom: 14,
   },
   resetFeedbackBox: {
@@ -968,12 +999,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   resetFeedbackOk: {
-    backgroundColor: Colors.paleGreen,
-    borderColor: '#B8D4C2',
+    backgroundColor: Burgundy.mintBg,
+    borderColor: 'rgba(167, 227, 184, 0.35)',
   },
   resetFeedbackErr: {
-    backgroundColor: '#FDECEC',
-    borderColor: '#F3B8B2',
+    backgroundColor: Burgundy.redBg,
+    borderColor: 'rgba(255, 180, 172, 0.35)',
   },
   resetFeedbackText: {
     fontFamily: Fonts.sansMedium,

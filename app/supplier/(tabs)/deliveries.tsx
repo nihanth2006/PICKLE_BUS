@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
@@ -20,7 +22,7 @@ export default function SupplierDeliveriesScreen() {
   const active = shipments[selectedIndex] ?? shipments[0];
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas>
       <TopBar title="Deliveries" avatarText="GS" />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         {!active ? (
@@ -48,6 +50,7 @@ export default function SupplierDeliveriesScreen() {
 
             {/* Hero Card */}
             <View style={styles.heroCard}>
+              <FrostedBackdrop variant="elevated" intensity={28} />
               <View style={styles.heroTop}>
                 <Text style={styles.heroId}>{active.id}</Text>
                 <StatusBadge
@@ -77,8 +80,9 @@ export default function SupplierDeliveriesScreen() {
 
             {/* Route Card */}
             <View style={styles.routeCard}>
+              <FrostedBackdrop />
               <View style={styles.routePoint}>
-                <View style={[styles.dot, { backgroundColor: Colors.primaryGreen }]} />
+                <View style={[styles.dot, { backgroundColor: Burgundy.mintText }]} />
                 <View style={styles.routeCopy}>
                   <Text style={styles.routeKicker}>ORIGIN</Text>
                   <Text style={styles.routeCity}>{active.origin}</Text>
@@ -86,7 +90,7 @@ export default function SupplierDeliveriesScreen() {
               </View>
               <View style={styles.routeLine} />
               <View style={styles.routePoint}>
-                <View style={[styles.dot, { backgroundColor: Colors.turmericYellow }]} />
+                <View style={[styles.dot, { backgroundColor: Burgundy.gold }]} />
                 <View style={styles.routeCopy}>
                   <Text style={styles.routeKicker}>DESTINATION</Text>
                   <Text style={styles.routeCity}>{active.destination}</Text>
@@ -97,6 +101,7 @@ export default function SupplierDeliveriesScreen() {
             {/* 6-Step Timeline */}
             <Text style={styles.sectionTitle}>Shipment timeline</Text>
             <View style={styles.timelineCard}>
+              <FrostedBackdrop />
               {active.steps.map((step, idx) => {
                 const isLast = idx === active.steps.length - 1;
                 return (
@@ -110,7 +115,7 @@ export default function SupplierDeliveriesScreen() {
                         ]}
                       >
                         {step.completed && (
-                          <Ionicons name="checkmark" size={12} color={Colors.white} />
+                          <Ionicons name="checkmark" size={12} color={Burgundy.cream} />
                         )}
                       </View>
                       {!isLast && (
@@ -127,7 +132,7 @@ export default function SupplierDeliveriesScreen() {
                         <Text
                           style={[
                             styles.stepLabel,
-                            step.current && { color: Colors.primaryGreen },
+                            step.current && { color: Burgundy.goldLight },
                           ]}
                         >
                           {step.label}
@@ -146,7 +151,7 @@ export default function SupplierDeliveriesScreen() {
                 <Button
                   title="Confirm delivery receipt"
                   fullWidth
-                  leftIcon={<Ionicons name="checkmark-circle-outline" size={18} color={Colors.white} />}
+                  leftIcon={<Ionicons name="checkmark-circle-outline" size={18} color={Burgundy.creamBtnText} />}
                   onPress={() => advanceShipmentStep(active.id)}
                 />
               )}
@@ -172,62 +177,78 @@ export default function SupplierDeliveriesScreen() {
         }}
         onCancel={() => setIssueDialog(false)}
       />
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 32 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 116,
+  },
   switcherRow: { marginTop: 12, marginBottom: 4 },
   heroCard: {
+    position: 'relative',
+    overflow: 'hidden',
     marginTop: 14,
-    backgroundColor: Colors.darkGreen,
+    backgroundColor: Burgundy.glassElevated,
     borderRadius: Radii.xl,
     padding: 18,
     gap: 6,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
+    ...WebGlassStyle.elevated(Radii.xl),
   },
   heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  heroId: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.goldLight },
-  heroTitle: { fontFamily: Fonts.serif, fontSize: 22, color: Colors.white },
-  heroSub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.mintText },
+  heroId: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.goldLight },
+  heroTitle: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.cream },
+  heroSub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft },
   heroMetaRow: {
     flexDirection: 'row',
     marginTop: 10,
     paddingTop: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(255,255,255,0.18)',
+    borderTopColor: Burgundy.glassBorder,
   },
   heroMeta: { flex: 1, gap: 2 },
-  metaLbl: { fontFamily: Fonts.sansBold, fontSize: 9, color: Colors.goldLight },
-  metaVal: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.white },
+  metaLbl: { fontFamily: Fonts.sansBold, fontSize: 9, color: Burgundy.goldLight },
+  metaVal: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.cream },
   routeCard: {
+    position: 'relative',
+    overflow: 'hidden',
     marginTop: 12,
-    backgroundColor: Colors.white,
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 14,
+    ...WebGlassStyle.card(Radii.lg),
   },
   routePoint: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   dot: { width: 10, height: 10, borderRadius: 5 },
   routeCopy: { flex: 1 },
-  routeKicker: { fontFamily: Fonts.sansBold, fontSize: 9, color: Colors.muted },
-  routeCity: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink },
+  routeKicker: { fontFamily: Fonts.sansBold, fontSize: 9, color: Burgundy.creamMuted },
+  routeCity: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
   routeLine: {
     width: 2,
     height: 18,
-    backgroundColor: Colors.line,
+    backgroundColor: Burgundy.glassBorderStrong,
     marginLeft: 4,
     marginVertical: 3,
   },
-  sectionTitle: { fontFamily: Fonts.serif, fontSize: 20, color: Colors.ink, marginTop: 18, marginBottom: 10 },
+  sectionTitle: { fontFamily: Fonts.serif, fontSize: 20, color: Burgundy.cream, marginTop: 18, marginBottom: 10 },
   timelineCard: {
-    backgroundColor: Colors.white,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 16,
+    ...WebGlassStyle.card(Radii.lg),
   },
   stepRow: { flexDirection: 'row', gap: 12 },
   stepTrack: { alignItems: 'center', width: 22 },
@@ -236,24 +257,26 @@ const styles = StyleSheet.create({
     height: 22,
     borderRadius: 11,
     borderWidth: 2,
-    borderColor: Colors.line,
-    backgroundColor: Colors.white,
+    borderColor: Burgundy.glassBorderStrong,
+    backgroundColor: Burgundy.glassDark,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepCircleDone: { backgroundColor: Colors.primaryGreen, borderColor: Colors.primaryGreen },
-  stepCircleCurrent: { borderColor: Colors.turmericYellow, backgroundColor: Colors.primaryGreen },
-  stepConnector: { width: 2, flex: 1, minHeight: 24, backgroundColor: Colors.line, marginVertical: 2 },
-  stepConnectorDone: { backgroundColor: Colors.primaryGreen },
+  stepCircleDone: { backgroundColor: Burgundy.chilliRed, borderColor: Burgundy.gold },
+  stepCircleCurrent: { borderColor: Burgundy.gold, backgroundColor: Burgundy.chilliRed },
+  stepConnector: { width: 2, flex: 1, minHeight: 24, backgroundColor: Burgundy.glassBorder, marginVertical: 2 },
+  stepConnectorDone: { backgroundColor: Burgundy.gold },
   stepContent: { flex: 1, paddingBottom: 16, gap: 3 },
   stepHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  stepLabel: { fontFamily: Fonts.sansBold, fontSize: 13, color: Colors.ink },
-  stepTime: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  stepLabel: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
+  stepTime: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
   stepNote: {
     fontFamily: Fonts.sans,
     fontSize: 12,
-    color: Colors.muted,
-    backgroundColor: Colors.creamWarm,
+    color: Burgundy.creamSoft,
+    backgroundColor: Burgundy.glassDark,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
     padding: 8,
     borderRadius: Radii.sm,
     marginTop: 4,

@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Fonts, Radii } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
@@ -31,7 +33,7 @@ export default function ManufacturerPurchaseOrdersScreen() {
   };
 
   return (
-    <View style={styles.root}>
+    <BurgundyCanvas>
       <TopBar title="Purchase Orders" showBack avatarText="SL" />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.headRow}>
@@ -42,7 +44,7 @@ export default function ManufacturerPurchaseOrdersScreen() {
           <Button
             title="New PO"
             compact
-            leftIcon={<Ionicons name="add" size={16} color={Colors.white} />}
+            leftIcon={<Ionicons name="add" size={16} color={Burgundy.creamBtnText} />}
             onPress={() => setModalOpen(true)}
           />
         </View>
@@ -53,6 +55,7 @@ export default function ManufacturerPurchaseOrdersScreen() {
           const unit = po.unit ?? 'kg';
           return (
             <View key={po.id} style={styles.card}>
+              <FrostedBackdrop />
               <View style={styles.topRow}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                   <Text style={styles.poId}>{po.id}</Text>
@@ -78,17 +81,20 @@ export default function ManufacturerPurchaseOrdersScreen() {
       <Modal visible={modalOpen} transparent animationType="slide" onRequestClose={() => setModalOpen(false)}>
         <Pressable style={styles.backdrop} onPress={() => setModalOpen(false)}>
           <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+            <FrostedBackdrop variant="elevated" intensity={38} />
             <Text style={styles.modalTitle}>Create purchase order</Text>
             <TextInput
               value={supplierName}
               onChangeText={setSupplierName}
               placeholder="FPO / Supplier name"
+              placeholderTextColor={Burgundy.creamMuted}
               style={styles.input}
             />
             <TextInput
               value={ingredientName}
               onChangeText={setIngredientName}
               placeholder="Ingredient name"
+              placeholderTextColor={Burgundy.creamMuted}
               style={styles.input}
             />
             <TextInput
@@ -96,6 +102,7 @@ export default function ManufacturerPurchaseOrdersScreen() {
               onChangeText={setQtyStr}
               keyboardType="numeric"
               placeholder="Quantity (kg)"
+              placeholderTextColor={Burgundy.creamMuted}
               style={styles.input}
             />
             <TextInput
@@ -103,19 +110,25 @@ export default function ManufacturerPurchaseOrdersScreen() {
               onChangeText={setPriceStr}
               keyboardType="numeric"
               placeholder="Agreed rate (₹/kg)"
+              placeholderTextColor={Burgundy.creamMuted}
               style={styles.input}
             />
             <Button title="Send purchase order" fullWidth onPress={handleCreate} />
           </Pressable>
         </Pressable>
       </Modal>
-    </View>
+    </BurgundyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.cream },
-  scroll: { paddingHorizontal: 18, paddingBottom: 32 },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 32,
+  },
   headRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -123,49 +136,68 @@ const styles = StyleSheet.create({
     marginTop: 14,
     marginBottom: 14,
   },
-  title: { fontFamily: Fonts.serif, fontSize: 24, color: Colors.ink },
-  sub: { fontFamily: Fonts.sans, fontSize: 12, color: Colors.muted, marginTop: 2 },
+  title: { fontFamily: Fonts.serif, fontSize: 24, color: Burgundy.cream },
+  sub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted, marginTop: 2 },
   card: {
-    backgroundColor: Colors.white,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: Burgundy.glass,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.lg,
     padding: 14,
     marginBottom: 12,
     gap: 4,
+    ...WebGlassStyle.card(20),
   },
   topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  poId: { fontFamily: Fonts.sansBold, fontSize: 12, color: Colors.primaryGreen },
-  ingName: { fontFamily: Fonts.sansBold, fontSize: 15, color: Colors.ink, marginTop: 2 },
-  meta: { fontFamily: Fonts.sans, fontSize: 11, color: Colors.muted },
+  poId: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.goldLight },
+  ingName: { fontFamily: Fonts.sansBold, fontSize: 15, color: Burgundy.cream, marginTop: 2 },
+  meta: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
   bottomRow: {
     marginTop: 8,
     paddingTop: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Colors.line,
+    borderTopColor: Burgundy.glassBorder,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  val: { fontFamily: Fonts.serif, fontSize: 20, color: Colors.darkGreen },
-  rate: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Colors.muted },
-  backdrop: { flex: 1, backgroundColor: 'rgba(23,62,41,0.45)', justifyContent: 'flex-end' },
+  val: { fontFamily: Fonts.serif, fontSize: 20, color: Burgundy.goldLight },
+  rate: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.creamMuted },
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(18, 3, 3, 0.72)',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+  },
   sheet: {
-    backgroundColor: Colors.white,
+    width: '100%',
+    maxWidth: 460,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: 'rgba(66, 14, 13, 0.78)',
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: Burgundy.glassBorderBright,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,
     gap: 12,
+    ...WebGlassStyle.elevated(28),
   },
-  modalTitle: { fontFamily: Fonts.serif, fontSize: 21, color: Colors.ink },
+  modalTitle: { fontFamily: Fonts.serif, fontSize: 21, color: Burgundy.cream },
   input: {
     height: 44,
     borderWidth: 1,
-    borderColor: Colors.line,
+    borderColor: Burgundy.glassBorder,
     borderRadius: Radii.md,
+    backgroundColor: Burgundy.glassInput,
     paddingHorizontal: 12,
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Colors.ink,
+    color: Burgundy.cream,
+    ...WebGlassStyle.input(14),
   },
 });
