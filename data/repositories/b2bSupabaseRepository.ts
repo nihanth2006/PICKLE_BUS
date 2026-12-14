@@ -40,6 +40,52 @@ import {
   WholesaleOffer,
   WholesaleOrder,
 } from '@/types';
+import {
+  dedupeById,
+  extractMatchedListingId,
+  mergeListingsIntoFpoInventory,
+  selectDispatchableRankings,
+} from '@/services/procurementWorkflow';
+
+async function callProcurementApi<T = any>(
+  path: string,
+  options: { method?: 'GET' | 'POST'; body?: unknown } = {}
+): Promise<{ ok: boolean; data?: T; error?: string; unavailable?: boolean }> {
+  if (!supabase || typeof fetch !== 'function' || typeof window === 'undefined') {
+    return { ok: false, unavailable: true };
+  }
+  try {
+    const { data: sessionRes } = await supabase.auth.getSession();
+    const token = sessionRes.session?.access_token;
+    if (!token) {
+      return { ok: false, error: 'Authenticated session required' };
+    }
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${token}`,
+    };
+    if (options.body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+    }
+    const res = await fetch(path, {
+      method: options.method ?? 'GET',
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (res.status === 404 || res.status === 503) {
+      return { ok: false, unavailable: true, error: payload?.error };
+    }
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: payload?.error ?? `Procurement API error (${res.status})`,
+      };
+    }
+    return { ok: true, data: payload as T };
+  } catch {
+    return { ok: false, unavailable: true };
+  }
+}
 
 export interface B2BSyncPayload {
   supplierIngredients?: SupplierIngredient[];
@@ -542,9 +588,17 @@ export const b2bSupabaseRepository = {
     try {
       const { data: userRes } = await supabase.auth.getUser();
       if (!userRes.user) return null;
+      const apiRes = await callProcurementApi<{ ok: boolean; notifications?: any[] }>(
+        '/api/procurement/supplier-inbox',
+        { method: 'GET' }
+      );
+      if (apiRes.ok && Array.isArray(apiRes.data?.notifications)) {
+        return apiRes.data!.notifications.map(mapNotification);
+      }
       const { data, error } = await supabase
         .from('notifications')
         .select('*')
+        .eq('user_id', userRes.user.id)
         .order('created_at', { ascending: false });
       if (error || !data) return null;
       return data.map(mapNotification);
@@ -761,7 +815,7 @@ export const b2bSupabaseRepository = {
         auditLogs: !audRes.error && audRes.data && audRes.data.length > 0 ? audRes.data.map(mapAuditLog) : undefined,
         conversations: !convRes.error && convRes.data && convRes.data.length > 0 ? convRes.data.map(mapConversation) : undefined,
         chatMessages: !msgRes.error && msgRes.data && msgRes.data.length > 0 ? msgRes.data.map(mapChatMessage) : undefined,
-        notifications: !notifRes.error && notifRes.data && notifRes.data.length > 0 ? notifRes.data.map(mapNotification) : undefined,
+        notifications: !notifRes.error && Array.isArray(notifRes.data) ? notifRes.data.map(mapNotification) : undefined,
         procurementRequests:
           !procReqRes.error && procReqRes.data ? procReqRes.data.map(mapProcurementRequest) : undefined,
       };
@@ -774,7 +828,7 @@ export const b2bSupabaseRepository = {
     if (!supabase) return;
     const { data: userRes } = await supabase.auth.getUser();
     if (!userRes.user) return;
-    await supabase.from('supplier_ingredients').upsert({
+    const row = {
       id: item.id,
       owner_id: userRes.user.id,
       fpo_id: item.fpoId ?? userRes.user.id,
@@ -796,7 +850,13 @@ export const b2bSupabaseRepository = {
       image: item.image,
       description: item.description,
       last_updated: item.lastUpdated,
-    });
+    };
+    const { error } = await supabase.from('supplier_ingredients').upsert(row);
+    if (error) {
+      // Fallback if supplier_profiles FK or optional columns differ in an older schema
+      const { fpo_id: _omitFpo, ...fallbackRow } = row;
+      await supabase.from('supplier_ingredients').upsert(fallbackRow);
+    }
   },
 
   async updateQuotation(q: QuotationRequest): Promise<void> {
@@ -1377,40 +1437,53 @@ export const b2bSupabaseRepository = {
         return { fpos: [], error: 'Authenticated session required to query registered FPOs' };
       }
 
-      // Primary path: SECURITY DEFINER RPC returning safe non-PII FPO directory + operational history
+      const mapRpcFpoRow = (row: any): RegisteredFpoRecord => {
+        const city = row.city ?? '';
+        const district = row.district ?? '';
+        const state = row.state ?? '';
+        const locationLabel = [city || district, state].filter(Boolean).join(', ') || 'Registered FPO';
+        const baseInventory = Array.isArray(row.inventory) ? row.inventory.map(mapIngredient) : [];
+        const activeListings = Array.isArray(row.listings) ? row.listings.map(mapFpoListing) : [];
+        const mergedInventory = mergeListingsIntoFpoInventory(baseInventory, activeListings);
+        return {
+          id: String(row.id),
+          orgName: row.org_name ?? 'Registered FPO',
+          supplierType: row.supplier_type ?? 'Farmer Producer Organization',
+          contactPerson: row.contact_person ?? '',
+          email: row.email ?? '',
+          mobile: row.mobile ?? '',
+          city,
+          district,
+          state,
+          pinCode: row.pin_code ?? '',
+          locationLabel,
+          serviceableLocations: Array.isArray(row.serviceable_locations) ? row.serviceable_locations : [],
+          estimatedLeadDays: Number(row.estimated_lead_days ?? 3),
+          fssaiOrRegNo: row.fssai_or_reg_no ?? '',
+          verificationStatus: row.verification_status ?? 'Pending',
+          aadhaarVerified: Boolean(row.aadhaar_verified),
+          docsVerified: Boolean(row.docs_verified || row.verification_status === 'Verified'),
+          description: row.description ?? '',
+          inventory: mergedInventory,
+          qualityRecords: Array.isArray(row.quality_records) ? row.quality_records.map(mapQuality) : [],
+          shipments: Array.isArray(row.shipments) ? row.shipments.map(mapShipment) : [],
+          quotations: Array.isArray(row.quotations) ? row.quotations.map(mapQuotation) : [],
+        };
+      };
+
+      // Primary web path: authenticated server endpoint returns full FPO profiles + supplier_ingredients + active fpo_product_listings
+      const apiRes = await callProcurementApi<{ ok: boolean; fpos?: any[] }>(
+        '/api/procurement/registered-fpos',
+        { method: 'GET' }
+      );
+      if (apiRes.ok && Array.isArray(apiRes.data?.fpos)) {
+        return { fpos: apiRes.data!.fpos.map(mapRpcFpoRow) };
+      }
+
+      // Secondary path: SECURITY DEFINER RPC returning safe non-PII FPO directory + operational history
       const { data: rpcData, error: rpcErr } = await supabase.rpc('get_registered_fpos_for_procurement');
       if (!rpcErr && Array.isArray(rpcData)) {
-        const mapped: RegisteredFpoRecord[] = rpcData.map((row: any) => {
-          const city = row.city ?? '';
-          const district = row.district ?? '';
-          const state = row.state ?? '';
-          const locationLabel = [city || district, state].filter(Boolean).join(', ') || 'Registered FPO';
-          return {
-            id: String(row.id),
-            orgName: row.org_name ?? 'Registered FPO',
-            supplierType: row.supplier_type ?? 'Farmer Producer Organization',
-            contactPerson: row.contact_person ?? '',
-            email: row.email ?? '',
-            mobile: row.mobile ?? '',
-            city,
-            district,
-            state,
-            pinCode: row.pin_code ?? '',
-            locationLabel,
-            serviceableLocations: Array.isArray(row.serviceable_locations) ? row.serviceable_locations : [],
-            estimatedLeadDays: Number(row.estimated_lead_days ?? 3),
-            fssaiOrRegNo: row.fssai_or_reg_no ?? '',
-            verificationStatus: row.verification_status ?? 'Pending',
-            aadhaarVerified: Boolean(row.aadhaar_verified),
-            docsVerified: Boolean(row.docs_verified || row.verification_status === 'Verified'),
-            description: row.description ?? '',
-            inventory: Array.isArray(row.inventory) ? row.inventory.map(mapIngredient) : [],
-            qualityRecords: Array.isArray(row.quality_records) ? row.quality_records.map(mapQuality) : [],
-            shipments: Array.isArray(row.shipments) ? row.shipments.map(mapShipment) : [],
-            quotations: Array.isArray(row.quotations) ? row.quotations.map(mapQuotation) : [],
-          };
-        });
-        return { fpos: mapped };
+        return { fpos: rpcData.map(mapRpcFpoRow) };
       }
 
       // Fallback direct Supabase table query if the new RPC hasn't been deployed yet (never uses mock FPOs)
@@ -1419,11 +1492,12 @@ export const b2bSupabaseRepository = {
         rpcErr?.code === '42883' ||
         Boolean(rpcErr?.message?.includes('get_registered_fpos_for_procurement'));
 
-      const [spRes, ingRes, qcRes, shpRes, qtRes] = await Promise.all([
+      const [spRes, ingRes, lstRes, qcRes, shpRes, qtRes] = await Promise.all([
         supabase
           .from('supplier_profiles')
           .select('id, org_name, supplier_type, contact_person, email, mobile, verification_status, aadhaar_verified'),
         supabase.from('supplier_ingredients').select('*'),
+        supabase.from('fpo_product_listings').select('*'),
         supabase.from('quality_records').select('*'),
         supabase.from('shipments').select('*'),
         supabase.from('quotations').select('*'),
@@ -1438,12 +1512,14 @@ export const b2bSupabaseRepository = {
       }
 
       const ingredients = (ingRes.data ?? []).map(mapIngredient);
+      const listings = !lstRes.error && Array.isArray(lstRes.data) ? lstRes.data.map(mapFpoListing) : [];
       const qcs = (qcRes.data ?? []).map(mapQuality);
       const ships = (shpRes.data ?? []).map(mapShipment);
       const quotes = (qtRes.data ?? []).map(mapQuotation);
       const rawProfiles = spRes.data ?? [];
 
       const byFpo = new Map<string, RegisteredFpoRecord>();
+      const listingsByFpo = new Map<string, FpoProductListing[]>();
       for (const sp of rawProfiles) {
         byFpo.set(String(sp.id), {
           id: String(sp.id),
@@ -1471,7 +1547,7 @@ export const b2bSupabaseRepository = {
         });
       }
 
-      // Attach relational inventory/QC/shipments/quotations by owner_id/fpo_id
+      // Attach relational inventory/listings/QC/shipments/quotations by owner_id/fpo_id
       const ingRaw = ingRes.data ?? [];
       ingRaw.forEach((raw: any, i: number) => {
         const key = String(raw.fpo_id ?? raw.owner_id ?? '');
@@ -1479,6 +1555,22 @@ export const b2bSupabaseRepository = {
           byFpo.get(key)!.inventory.push(ingredients[i]);
         }
       });
+
+      listings.forEach((lst) => {
+        const key = lst.fpoId;
+        if (key && byFpo.has(key)) {
+          const arr = listingsByFpo.get(key) ?? [];
+          arr.push(lst);
+          listingsByFpo.set(key, arr);
+        }
+      });
+
+      for (const [fpoId, fpo] of byFpo.entries()) {
+        const fpoListings = listingsByFpo.get(fpoId) ?? [];
+        if (fpoListings.length > 0) {
+          fpo.inventory = mergeListingsIntoFpoInventory(fpo.inventory, fpoListings);
+        }
+      }
 
       const qcRaw = qcRes.data ?? [];
       qcRaw.forEach((raw: any, i: number) => {
@@ -1642,21 +1734,57 @@ export const b2bSupabaseRepository = {
         .single();
 
       if (error || !data) {
+        // Still attempt direct delivery to Supplier Incoming Requests (fpo_request_recipients)
+        const directDispatch = await this.dispatchProcurementRequestToFpos(
+          params.request.id,
+          [params.ranking],
+          { allowDirectInvite: true }
+        );
+        if (directDispatch.dispatchedCount > 0) {
+          return {
+            quotation: {
+              id: qtId,
+              manufacturerName: params.manufacturerName,
+              location: params.request.deliveryCityState || params.request.deliveryAddress,
+              ingredientName: params.request.rawMaterial,
+              grade: params.request.qualityGrade,
+              quantityKg: params.request.requiredQuantity,
+              deliveryBy: params.request.requiredDeliveryDate,
+              deadline: '48 hours',
+              timeRemaining: '48h remaining',
+              packaging: params.packaging || 'Standard food-grade crates / drums',
+              status: 'NEW',
+              qualityRequirements: [
+                `Required grade: ${params.request.qualityGrade}`,
+                `Target max budget: ₹${params.request.maxPricePerUnit}/${params.request.unit}`,
+              ],
+              manufacturerNote: params.note || params.request.notes || '',
+            },
+          };
+        }
         return { error: error?.message ?? 'Unable to create quotation request' };
       }
 
-      await supabase.from('procurement_requests').update({ status: 'QUOTED' }).eq('id', params.request.id);
-      await supabase.from('notifications').insert({
-        id: `notif-qt-${qtId}`,
-        user_id: params.ranking.fpoId,
-        role: 'supplier',
-        icon: 'document-text-outline',
-        title: 'New RFQ from manufacturer',
-        body: `${params.manufacturerName} requested a quote for ${params.request.requiredQuantity} ${params.request.unit} ${params.request.rawMaterial}.`,
-        time_label: 'Just now',
-        target_route: `/supplier/quotation/${qtId}`,
-        unread: true,
+      // Always deliver this RFQ into Supplier's Incoming Requests + Procurement Notifications too
+      await this.dispatchProcurementRequestToFpos(params.request.id, [params.ranking], {
+        allowDirectInvite: true,
       });
+
+      await supabase.from('procurement_requests').update({ status: 'QUOTED' }).eq('id', params.request.id);
+      await supabase.from('notifications').upsert(
+        {
+          id: `notif-qt-${qtId}`,
+          user_id: params.ranking.fpoId,
+          role: 'supplier',
+          icon: 'document-text-outline',
+          title: 'New RFQ from manufacturer',
+          body: `${params.manufacturerName} requested a quote for ${params.request.requiredQuantity} ${params.request.unit} ${params.request.rawMaterial}.`,
+          time_label: 'Just now',
+          target_route: `/supplier/incoming-requests?recipientId=rec-${params.request.id}-${params.ranking.fpoId}`,
+          unread: true,
+        },
+        { onConflict: 'id', ignoreDuplicates: true }
+      );
 
       return { quotation: mapQuotation(data) };
     } catch (e: any) {
@@ -1767,25 +1895,47 @@ export const b2bSupabaseRepository = {
    * ============================================================================ */
   async dispatchProcurementRequestToFpos(
     requestId: string,
-    rankings: FpoRankingResult[]
+    rankings: FpoRankingResult[],
+    options?: { allowDirectInvite?: boolean }
   ): Promise<{ dispatchedCount: number; error?: string; migrationPending?: boolean }> {
     if (!supabase) return { dispatchedCount: 0, error: 'Supabase not configured' };
     try {
-      const eligiblePeers = rankings.filter((r) => r.eligibilityStatus !== 'ineligible');
-      if (eligiblePeers.length === 0) return { dispatchedCount: 0 };
+      const targetPeers = options?.allowDirectInvite
+        ? rankings.filter((r) => Boolean(r.fpoId) && r.verificationStatus !== 'Rejected')
+        : selectDispatchableRankings(rankings);
+      if (targetPeers.length === 0) return { dispatchedCount: 0 };
 
-      const payload = eligiblePeers.map((r) => ({
+      const payload = targetPeers.map((r) => ({
         fpo_id: r.fpoId,
         fpo_name: r.fpoName,
         matched_ingredient_id: r.matchedIngredientId ?? null,
-        matched_listing_id:
-          r.matchedIngredientId?.startsWith('ing-lst-')
-            ? r.matchedIngredientId.slice(4)
-            : null,
+        matched_listing_id: extractMatchedListingId(r.matchedIngredientId),
         match_score: r.breakdown.totalScore,
-        eligibility_status: r.eligibilityStatus,
+        eligibility_status:
+          options?.allowDirectInvite && r.eligibilityStatus === 'ineligible'
+            ? 'partially_eligible'
+            : r.eligibilityStatus,
         eligibility_summary: r.eligibilitySummary,
       }));
+
+      // Primary web path: authenticated server route validates listing FKs & delivers immediately
+      const apiRes = await callProcurementApi<{ ok: boolean; dispatchedCount?: number }>(
+        '/api/procurement/dispatch',
+        {
+          method: 'POST',
+          body: {
+            requestId,
+            recipients: payload,
+            allowDirectInvite: Boolean(options?.allowDirectInvite),
+          },
+        }
+      );
+      if (apiRes.ok) {
+        return { dispatchedCount: Number(apiRes.data?.dispatchedCount ?? targetPeers.length) };
+      }
+      if (!apiRes.unavailable && apiRes.error) {
+        return { dispatchedCount: 0, error: apiRes.error };
+      }
 
       const { data, error } = await supabase.rpc('dispatch_procurement_request_to_fpos', {
         p_request_id: requestId,
@@ -1798,7 +1948,7 @@ export const b2bSupabaseRepository = {
         return { dispatchedCount: 0, error: error.message, migrationPending };
       }
 
-      return { dispatchedCount: Number(data ?? eligiblePeers.length) };
+      return { dispatchedCount: Number(data ?? targetPeers.length) };
     } catch (e: any) {
       return { dispatchedCount: 0, error: e?.message ?? 'Failed to dispatch request to FPOs' };
     }
@@ -1970,7 +2120,20 @@ export const b2bSupabaseRepository = {
     if (!supabase) return { requests: [], error: 'Supabase not configured' };
     try {
       const { data: userRes } = await supabase.auth.getUser();
-      if (!userRes.user) return { requests: [] };
+      if (!userRes.user) {
+        return {
+          requests: [],
+          error: 'Sign in with your Supplier / FPO account to load incoming requests.',
+        };
+      }
+
+      const apiRes = await callProcurementApi<{ ok: boolean; recipients?: any[] }>(
+        '/api/procurement/supplier-inbox',
+        { method: 'GET' }
+      );
+      if (apiRes.ok && Array.isArray(apiRes.data?.recipients)) {
+        return { requests: dedupeById(apiRes.data!.recipients.map(mapFpoRequestRecipient)) };
+      }
 
       const { data, error } = await supabase
         .from('fpo_request_recipients')
@@ -1985,9 +2148,36 @@ export const b2bSupabaseRepository = {
           migrationPending: error.code === '42P01' || error.code === 'PGRST205',
         };
       }
-      return { requests: (data ?? []).map(mapFpoRequestRecipient) };
+      return { requests: dedupeById((data ?? []).map(mapFpoRequestRecipient)) };
     } catch (e: any) {
       return { requests: [], error: e?.message ?? 'Unable to load incoming manufacturer requests' };
+    }
+  },
+
+  async markIncomingRequestViewed(recipientId: string): Promise<void> {
+    if (!supabase || !recipientId) return;
+    try {
+      const apiRes = await callProcurementApi('/api/procurement/mark-viewed', {
+        method: 'POST',
+        body: { recipientId },
+      });
+      if (apiRes.ok) return;
+
+      const { error } = await supabase.rpc('mark_incoming_request_viewed', {
+        p_recipient_id: recipientId,
+      });
+      if (error && (error.code === 'PGRST202' || error.code === '42883')) {
+        const { data: userRes } = await supabase.auth.getUser();
+        if (!userRes.user) return;
+        await supabase
+          .from('fpo_request_recipients')
+          .update({ status: 'VIEWED', updated_at: new Date().toISOString() })
+          .eq('id', recipientId)
+          .eq('fpo_id', userRes.user.id)
+          .eq('status', 'NEW');
+      }
+    } catch {
+      // Non-blocking status sync
     }
   },
 
@@ -2019,6 +2209,14 @@ export const b2bSupabaseRepository = {
       const { data: userRes } = await supabase.auth.getUser();
       if (!userRes.user) return { quotes: [] };
 
+      const apiRes = await callProcurementApi<{ ok: boolean; quotes?: any[] }>(
+        '/api/procurement/supplier-inbox',
+        { method: 'GET' }
+      );
+      if (apiRes.ok && Array.isArray(apiRes.data?.quotes)) {
+        return { quotes: dedupeById(apiRes.data!.quotes.map(mapFpoQuote)) };
+      }
+
       const { data, error } = await supabase
         .from('fpo_quotes')
         .select('*')
@@ -2039,6 +2237,18 @@ export const b2bSupabaseRepository = {
     try {
       const { data: userRes } = await supabase.auth.getUser();
       if (!userRes.user) return { notifications: [] };
+
+      const apiRes = await callProcurementApi<{
+        ok: boolean;
+        procurementNotifications?: any[];
+      }>('/api/procurement/supplier-inbox', { method: 'GET' });
+      if (apiRes.ok && Array.isArray(apiRes.data?.procurementNotifications)) {
+        return {
+          notifications: dedupeById(
+            apiRes.data!.procurementNotifications.map(mapProcurementNotification)
+          ),
+        };
+      }
 
       const { data, error } = await supabase
         .from('procurement_notifications')
@@ -2080,6 +2290,20 @@ export const b2bSupabaseRepository = {
   }): Promise<{ quote?: FpoMarketplaceQuote; error?: string }> {
     if (!supabase) return { error: 'Supabase not configured' };
     try {
+      const apiRes = await callProcurementApi<{ ok: boolean; quote?: any }>(
+        '/api/procurement/respond',
+        {
+          method: 'POST',
+          body: params,
+        }
+      );
+      if (apiRes.ok && apiRes.data?.quote) {
+        return { quote: mapFpoQuote(apiRes.data.quote) };
+      }
+      if (!apiRes.unavailable && apiRes.error) {
+        return { error: apiRes.error };
+      }
+
       const { data, error } = await supabase.rpc('respond_to_incoming_request', {
         p_recipient_id: params.recipientId,
         p_action: params.action,
@@ -2108,6 +2332,39 @@ export const b2bSupabaseRepository = {
   }): Promise<{ quote?: FpoMarketplaceQuote; error?: string }> {
     if (!supabase) return { error: 'Supabase not configured' };
     try {
+      const apiRes = await callProcurementApi<{ ok: boolean; quote?: any }>(
+        '/api/procurement/listing-respond',
+        {
+          method: 'POST',
+          body: params,
+        }
+      );
+      if (apiRes.ok && apiRes.data?.quote) {
+        return { quote: mapFpoQuote(apiRes.data.quote) };
+      }
+      if (!apiRes.unavailable && apiRes.error) {
+        return { error: apiRes.error };
+      }
+
+      // Secondary path: SECURITY DEFINER RPC (works under hardened procurement_notifications RLS)
+      const { data: rpcData, error: rpcErr } = await supabase.rpc('respond_to_listing_quote', {
+        p_quote_id: params.quoteId,
+        p_action: params.action,
+        p_quoted_price: params.quotedPrice != null ? Math.round(params.quotedPrice) : null,
+        p_delivery_charge: Math.round(params.deliveryCharge ?? 0),
+        p_payment_terms: params.paymentTerms || '50% advance · Balance within 15 days',
+        p_note: params.note || '',
+      });
+
+      if (!rpcErr && rpcData) {
+        return { quote: mapFpoQuote(rpcData) };
+      }
+
+      const rpcMissing = rpcErr?.code === 'PGRST202' || rpcErr?.code === '42883';
+      if (rpcErr && !rpcMissing) {
+        return { error: rpcErr.message ?? 'Unable to update quotation' };
+      }
+
       const nextStatus: FpoQuoteStatus =
         params.action === 'DECLINE'
           ? 'DECLINED'
@@ -2137,28 +2394,6 @@ export const b2bSupabaseRepository = {
       if (error || !data) {
         return { error: error?.message ?? 'Unable to update quotation' };
       }
-
-      await supabase.from('procurement_notifications').insert({
-        id: `pn-qt-${params.quoteId}-${Date.now()}`,
-        recipient_user_id: data.manufacturer_id,
-        recipient_role: 'manufacturer',
-        event_type: 'QUOTE_SUBMITTED',
-        title:
-          nextStatus === 'DECLINED'
-            ? 'Supplier Declined Supply Inquiry'
-            : nextStatus === 'ACCEPTED'
-            ? 'Supplier Accepted Supply Request'
-            : 'FPO Submitted Counter-Quote',
-        body: `${data.fpo_name} ${
-          nextStatus === 'DECLINED'
-            ? 'declined'
-            : nextStatus === 'ACCEPTED'
-            ? 'accepted'
-            : `quoted ₹${data.quoted_price_per_unit}/${data.unit} for`
-        } ${data.quantity} ${data.unit} ${data.raw_material}.`,
-        target_route: '/manufacturer/supplier-marketplace',
-        reference_id: params.quoteId,
-      });
 
       return { quote: mapFpoQuote(data) };
     } catch (e: any) {
@@ -2243,10 +2478,35 @@ export const b2bSupabaseRepository = {
     userId: string,
     onEvent: (event: {
       table: string;
+      eventType?: string;
       notification?: ProcurementNotification;
     }) => void
   ): () => void {
     if (!supabase || !userId) return () => {};
+
+    const seenNotifIds = new Set<string>();
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    let pendingTable = '';
+
+    const emitDebounced = (table: string, eventType?: string, notification?: ProcurementNotification) => {
+      if (notification?.id) {
+        if (seenNotifIds.has(notification.id)) {
+          notification = undefined;
+        } else {
+          seenNotifIds.add(notification.id);
+        }
+      }
+      pendingTable = table;
+      if (notification) {
+        onEvent({ table, eventType, notification });
+        return;
+      }
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null;
+        onEvent({ table: pendingTable, eventType });
+      }, 200);
+    };
 
     const channel = supabase
       .channel(`picklepro-marketplace-${userId}`)
@@ -2260,10 +2520,12 @@ export const b2bSupabaseRepository = {
         },
         (payload) => {
           const notif =
-            payload.new && typeof payload.new === 'object'
+            payload.eventType === 'INSERT' &&
+            payload.new &&
+            typeof payload.new === 'object'
               ? mapProcurementNotification(payload.new)
               : undefined;
-          onEvent({ table: 'procurement_notifications', notification: notif });
+          emitDebounced('procurement_notifications', payload.eventType, notif);
         }
       )
       .on(
@@ -2274,7 +2536,17 @@ export const b2bSupabaseRepository = {
           table: 'fpo_request_recipients',
           filter: `fpo_id=eq.${userId}`,
         },
-        () => onEvent({ table: 'fpo_request_recipients' })
+        (payload) => emitDebounced('fpo_request_recipients', payload.eventType)
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'fpo_request_recipients',
+          filter: `manufacturer_id=eq.${userId}`,
+        },
+        (payload) => emitDebounced('fpo_request_recipients', payload.eventType)
       )
       .on(
         'postgres_changes',
@@ -2283,7 +2555,7 @@ export const b2bSupabaseRepository = {
           schema: 'public',
           table: 'fpo_product_listings',
         },
-        () => onEvent({ table: 'fpo_product_listings' })
+        (payload) => emitDebounced('fpo_product_listings', payload.eventType)
       )
       .on(
         'postgres_changes',
@@ -2292,7 +2564,7 @@ export const b2bSupabaseRepository = {
           schema: 'public',
           table: 'fpo_quotes',
         },
-        () => onEvent({ table: 'fpo_quotes' })
+        (payload) => emitDebounced('fpo_quotes', payload.eventType)
       )
       .on(
         'postgres_changes',
@@ -2301,7 +2573,7 @@ export const b2bSupabaseRepository = {
           schema: 'public',
           table: 'purchase_orders',
         },
-        () => onEvent({ table: 'purchase_orders' })
+        (payload) => emitDebounced('purchase_orders', payload.eventType)
       )
       .on(
         'postgres_changes',
@@ -2311,11 +2583,15 @@ export const b2bSupabaseRepository = {
           table: 'manufacturer_listing_matches',
           filter: `manufacturer_id=eq.${userId}`,
         },
-        () => onEvent({ table: 'manufacturer_listing_matches' })
+        (payload) => emitDebounced('manufacturer_listing_matches', payload.eventType)
       )
       .subscribe();
 
     return () => {
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
       if (supabase) {
         supabase.removeChannel(channel).catch(() => {});
       }

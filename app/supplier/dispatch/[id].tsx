@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -9,6 +9,8 @@ import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/common/EmptyState';
 import { useAppStore } from '@/store/useAppStore';
+import { newPhase1InventoryService } from '@/services/newPhase1InventoryService';
+import { SupplierOrder } from '@/types';
 import { formatWeight } from '@/utils/format';
 
 export default function SupplierDispatchScreen() {
@@ -18,7 +20,21 @@ export default function SupplierDispatchScreen() {
   const recordDispatch = useAppStore((s) => s.recordDispatch);
   const showToast = useAppStore((s) => s.showToast);
 
-  const po = orders.find((o) => o.id === id);
+  const [livePo, setLivePo] = useState<SupplierOrder | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!id) return;
+    newPhase1InventoryService.getPurchaseOrders('supplier').then((list) => {
+      const found = list.find((o) => o.id === id);
+      if (found) {
+        setLivePo(found);
+        if (found.deliveryBy) setExpectedDate(found.deliveryBy);
+      }
+    });
+  }, [id]);
+
+  const po = livePo ?? orders.find((o) => o.id === id);
 
   const [vehicleRef, setVehicleRef] = useState('AP 03 TX 4582');
   const [packages, setPackages] = useState('60 ventilated crates');
@@ -42,9 +58,24 @@ export default function SupplierDispatchScreen() {
     );
   }
 
-  const handleDispatch = () => {
+  const handleDispatch = async () => {
     if (!vehicleRef.trim() || !packages.trim()) {
       showToast('Enter vehicle registration and package count');
+      return;
+    }
+    if (livePo) {
+      setSubmitting(true);
+      const res = await newPhase1InventoryService.updatePurchaseOrderStatus(livePo.id, 'DISPATCHED', {
+        vehicleRef: vehicleRef.trim(),
+        notes: `${packages.trim()} · Expected delivery ${expectedDate.trim()}`,
+      });
+      setSubmitting(false);
+      if (!res.ok) {
+        showToast(res.error || 'Failed to persist shipment dispatch.');
+        return;
+      }
+      showToast(`Shipment #${livePo.id} dispatched! Manufacturer can confirm arrival and inspect.`);
+      router.replace(`/supplier/order/${livePo.id}` as any);
       return;
     }
     recordDispatch(po.id, vehicleRef.trim(), packages.trim(), expectedDate.trim());
@@ -116,9 +147,10 @@ export default function SupplierDispatchScreen() {
           </View>
 
           <Button
-            title="Confirm & dispatch shipment"
+            title={submitting ? 'Dispatching Shipment...' : 'Confirm & dispatch shipment'}
             fullWidth
-            disabled={!lotVerified}
+            loading={submitting}
+            disabled={!lotVerified || submitting}
             leftIcon={<Ionicons name="car-outline" size={18} color={Burgundy.creamBtnText} />}
             onPress={handleDispatch}
           />

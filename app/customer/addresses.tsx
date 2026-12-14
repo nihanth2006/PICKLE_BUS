@@ -13,8 +13,11 @@ import {
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
-import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { BrandPalette, Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import {
+  CustomerThemePalette,
+  NewCustomerThemeCanvas,
+} from '@/components/common/newCustomerThemeCanvas';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
@@ -71,7 +74,7 @@ export default function CustomerAddressesScreen() {
   };
 
   return (
-    <BurgundyCanvas style={styles.root}>
+    <NewCustomerThemeCanvas variant="account" style={styles.root}>
       <TopBar title="Saved Addresses" showBack />
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.lead}>
@@ -233,7 +236,7 @@ export default function CustomerAddressesScreen() {
           </Pressable>
         </KeyboardAvoidingView>
       </Modal>
-    </BurgundyCanvas>
+    </NewCustomerThemeCanvas>
   );
 }
 
@@ -246,14 +249,22 @@ const styles = StyleSheet.create({
     maxWidth: 460,
     alignSelf: 'center',
   },
-  lead: { paddingTop: 14, paddingBottom: 14 },
-  kicker: { fontFamily: Fonts.sansBold, fontSize: 10, letterSpacing: 1, color: '#F8D070' },
-  title: { fontFamily: Fonts.serif, fontSize: 26, color: '#FFF3DF', marginTop: 4 },
-  sub: { fontFamily: Fonts.sans, fontSize: 12, color: 'rgba(255, 243, 223, 0.76)', marginTop: 4 },
-  card: {
-    backgroundColor: Burgundy.glass,
+  lead: {
+    marginTop: 14,
+    marginBottom: 14,
+    padding: 16,
+    borderRadius: Radii.xl,
+    backgroundColor: CustomerThemePalette.elevatedSurface,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorderBright,
+    borderColor: CustomerThemePalette.warmBorder,
+  },
+  kicker: { fontFamily: Fonts.sansBold, fontSize: 10, letterSpacing: 1, color: CustomerThemePalette.leafGreen },
+  title: { fontFamily: Fonts.serif, fontSize: 25, color: BrandPalette.textDark, marginTop: 4 },
+  sub: { fontFamily: Fonts.sans, fontSize: 12, color: BrandPalette.textSecondary, marginTop: 4 },
+  card: {
+    backgroundColor: CustomerThemePalette.cardSurface,
+    borderWidth: 1,
+    borderColor: CustomerThemePalette.warmBorder,
     borderRadius: Radii.xl,
     padding: 16,
     marginBottom: 12,
@@ -262,8 +273,8 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   cardDefault: {
-    borderColor: Burgundy.glassBorderStrong,
-    backgroundColor: Burgundy.glassElevated,
+    borderColor: BrandPalette.emerald,
+    backgroundColor: 'rgba(236, 253, 245, 0.94)',
   },
   cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
   labelRow: { flexDirection: 'row', gap: 6, alignItems: 'center' },
@@ -272,34 +283,34 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 10,
-    backgroundColor: 'rgba(42, 8, 7, 0.72)',
+    backgroundColor: BrandPalette.white,
     borderWidth: 1,
-    borderColor: 'rgba(255, 224, 190, 0.20)',
+    borderColor: BrandPalette.borderLight,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  line1: { fontFamily: Fonts.sansBold, fontSize: 14, color: '#FFF3DF' },
-  line2: { fontFamily: Fonts.sans, fontSize: 12, color: 'rgba(255, 243, 223, 0.78)' },
+  line1: { fontFamily: Fonts.sansBold, fontSize: 14, color: BrandPalette.textDark },
+  line2: { fontFamily: Fonts.sans, fontSize: 12, color: BrandPalette.textSecondary },
   defaultLink: { marginTop: 6 },
-  defaultLinkText: { fontFamily: Fonts.sansBold, fontSize: 11, color: '#F8D070' },
+  defaultLinkText: { fontFamily: Fonts.sansBold, fontSize: 11, color: BrandPalette.blue },
   btnWrap: { marginTop: 8 },
   modalFlex: {
     flex: 1,
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(18, 3, 3, 0.72)',
+    backgroundColor: 'rgba(15, 23, 42, 0.56)',
     justifyContent: 'flex-end',
     alignItems: 'center',
   },
   modalContent: {
     width: '100%',
     maxWidth: 460,
-    backgroundColor: 'rgba(78, 16, 14, 0.74)',
+    backgroundColor: BrandPalette.white,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorderBright,
+    borderColor: BrandPalette.borderLight,
     paddingHorizontal: 20,
     paddingTop: 12,
     gap: 11,
@@ -311,41 +322,41 @@ const styles = StyleSheet.create({
     width: 38,
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(255, 224, 190, 0.34)',
+    backgroundColor: '#CBD5E1',
     marginBottom: 4,
   },
   modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
-  modalTitle: { fontFamily: Fonts.serif, fontSize: 21, color: '#FFF3DF' },
-  fieldLabel: { fontFamily: Fonts.sansBold, fontSize: 12, color: '#FFF3DF', marginTop: 4 },
+  modalTitle: { fontFamily: Fonts.serif, fontSize: 21, color: BrandPalette.textDark },
+  fieldLabel: { fontFamily: Fonts.sansBold, fontSize: 12, color: BrandPalette.textDark, marginTop: 4 },
   labelGrid: { flexDirection: 'row', gap: 8 },
   labelChip: {
     flex: 1,
     paddingVertical: 8,
     borderRadius: Radii.pill,
     borderWidth: 1,
-    borderColor: 'rgba(255, 224, 190, 0.22)',
+    borderColor: BrandPalette.borderLight,
     alignItems: 'center',
-    backgroundColor: 'rgba(42, 8, 7, 0.65)',
+    backgroundColor: '#F8FAFC',
   },
   labelChipActive: {
-    borderColor: '#F8D070',
-    backgroundColor: '#A8161A',
+    borderColor: BrandPalette.blue,
+    backgroundColor: BrandPalette.blue,
   },
-  labelChipText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: 'rgba(255, 243, 223, 0.78)' },
-  labelChipTextActive: { fontFamily: Fonts.sansBold, color: '#FFFFFF' },
+  labelChipText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: BrandPalette.textSecondary },
+  labelChipTextActive: { fontFamily: Fonts.sansBold, color: BrandPalette.white },
   input: {
     minHeight: 48,
     borderWidth: 1,
-    borderColor: 'rgba(255, 224, 190, 0.24)',
+    borderColor: BrandPalette.borderLight,
     borderRadius: Radii.md,
     padding: 12,
     fontFamily: Fonts.sans,
     fontSize: 12,
-    color: '#FFF3DF',
-    backgroundColor: 'rgba(42, 8, 7, 0.76)',
+    color: BrandPalette.textDark,
+    backgroundColor: '#F8FAFC',
   },
   checkboxRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 4 },
-  checkboxText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: '#FFF3DF' },
+  checkboxText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: BrandPalette.textDark },
   modalActions: { flexDirection: 'row', gap: 10, marginTop: 8 },
   modalActionHalf: { flex: 1 },
   modalActionMain: { flex: 1.4 },

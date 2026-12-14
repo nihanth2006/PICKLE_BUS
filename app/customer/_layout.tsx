@@ -3,13 +3,22 @@ import { Colors } from '@/constants/theme';
 
 export default function CustomerLayout() {
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#300B0A' } }}>
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#F6E9D5' } }}>
+      <Stack.Screen
+        name="newSplashAnimation"
+        options={{
+          animation: 'fade',
+          gestureEnabled: false,
+          contentStyle: { backgroundColor: '#FFF2D9' },
+        }}
+      />
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="product/[id]" />
       <Stack.Screen name="taste-results" />
       <Stack.Screen name="cart" />
       <Stack.Screen name="checkout" />
       <Stack.Screen name="payment" />
+      <Stack.Screen name="newPaymentSuccess" />
       <Stack.Screen name="order-confirmation" />
       <Stack.Screen name="order/[id]" />
       <Stack.Screen name="tracking/[id]" />
@@ -18,6 +27,7 @@ export default function CustomerLayout() {
       <Stack.Screen name="support" />
       <Stack.Screen name="settings" />
       <Stack.Screen name="wishlist" />
+      <Stack.Screen name="newStockNotifications" />
       <Stack.Screen name="orders" />
       <Stack.Screen name="addresses" />
       <Stack.Screen name="taste-feedback" />

@@ -42,6 +42,11 @@ import {
   matchListingToOpenRequests,
 } from '@/services/fpoRankingEngine';
 import {
+  dedupeById,
+  mergeNotificationsWithProcurement,
+  validateProcurementRequirementInput,
+} from '@/services/procurementWorkflow';
+import {
   INITIAL_MANUFACTURER_INVENTORY_LOTS,
   INITIAL_PICKLE_RECIPES,
   INITIAL_PLANT_EMPLOYEES,
@@ -140,6 +145,12 @@ import {
   RepackagingJob,
   WholesaleOffer,
   WholesaleOrder,
+  ShopOwnerProfile,
+  ManufacturerOutletShop,
+  OutletStockOffer,
+  OutletShopRequest,
+  OutletOrder,
+  OutletOrderStatus,
 } from '@/types';
 import {
   INITIAL_WHOLESALE_SHOPS,
@@ -173,6 +184,9 @@ interface AppState {
   selectedAddress: string;
   addresses: DeliveryAddress[];
   promoCode: string;
+  exploreCarouselIndex: number;
+  stockAlertProductIds: string[];
+  localAvailabilityOverrides: Record<string, { isAvailable: boolean; manualOutOfStock: boolean }>;
 
   // Supplier
   supplierIngredients: SupplierIngredient[];
@@ -211,6 +225,11 @@ interface AppState {
   repackagingJobs: RepackagingJob[];
   wholesaleOffers: WholesaleOffer[];
   wholesaleOrders: WholesaleOrder[];
+  shopProfile: ShopOwnerProfile | null;
+  outletShops: ManufacturerOutletShop[];
+  outletOffers: OutletStockOffer[];
+  outletRequests: OutletShopRequest[];
+  outletOrders: OutletOrder[];
 
   // Two-Way Marketplace
   myFpoListings: FpoProductListing[];
@@ -237,6 +256,7 @@ interface AppState {
   signIn: (role: Role) => void;
   signOut: () => void;
   setCustomerUser: (user: CustomerAuthUser | null) => void;
+  updateCustomerAvatarUrl: (avatarUrl: string | null) => Promise<void>;
   setAuthorizedRoles: (roles: Role[]) => void;
   setSupplierProfile: (profile: SupplierProfile | null) => void;
   setManufacturerProfile: (profile: ManufacturerProfile | null) => void;
@@ -259,7 +279,8 @@ interface AppState {
   clearToast: () => void;
 
   // Customer actions
-  addToCart: (product: CustomerProduct, sizeLabel?: string, unitPrice?: number) => void;
+  setExploreCarouselIndex: (index: number) => void;
+  addToCart: (product: CustomerProduct, sizeLabel?: string, unitPrice?: number, quantity?: number) => void;
   addComboToCart: (offer: ComboOffer, products: CustomerProduct[]) => void;
   updateCartQty: (productId: string, sizeLabel: string, delta: number) => void;
   removeFromCart: (productId: string, sizeLabel: string) => void;
@@ -271,6 +292,16 @@ interface AppState {
   deleteAddress: (id: string) => void;
   setDefaultAddress: (id: string) => void;
   toggleWishlist: (productId: string) => void;
+  setProductAvailabilityLocal: (
+    productId: string,
+    isAvailable: boolean,
+    manualOutOfStock?: boolean,
+    isLocalDemoOverride?: boolean
+  ) => void;
+  syncLiveProductAvailability: (updates: Array<{ id: string; isAvailable: boolean; manualOutOfStock?: boolean }>) => void;
+  setStockAlertProductIds: (ids: string[]) => void;
+  addStockAlertProductId: (productId: string) => void;
+  removeStockAlertProductId: (productId: string) => void;
   saveTasteProfile: (profile: TasteProfile) => Promise<{ ok: boolean; error?: string }>;
   placeCustomerOrder: (paymentMethod: string) => CustomerOrder | null;
   cancelCustomerOrder: (orderId: string) => void;
@@ -282,9 +313,6 @@ interface AppState {
   addTasteInternalNote: (id: string, author: string, note: string) => void;
 
   // Supplier actions
-  addSupplierIngredient: (item: Omit<SupplierIngredient, 'id' | 'lastUpdated' | 'reservedKg'>) => SupplierIngredient;
-  updateSupplierIngredient: (id: string, patch: Partial<SupplierIngredient>) => void;
-  adjustIngredientStock: (id: string, type: 'received' | 'dispatched' | 'spoilage' | 'correction', qtyKg: number) => void;
   submitQuotationOffer: (id: string, offeredPricePerKg: number, deliveryCharge: number, paymentTerms: string, isDraft?: boolean) => void;
   declineQuotation: (id: string) => void;
   acceptSupplierOrder: (orderId: string) => void;
@@ -296,7 +324,21 @@ interface AppState {
 
   // Manufacturer actions
   setActivePlantStaff: (staffId: string) => void;
-  createProductionBatch: (productName: string, recipeVersion: string, targetKg: number, operator: string) => ProductionBatch;
+  createProductionBatch: (
+    productName: string,
+    recipeVersion: string,
+    targetKg: number,
+    operator: string,
+    options?: {
+      id?: string;
+      productId?: string;
+      recipeId?: string;
+      productionLocation?: string;
+      productionNotes?: string;
+      lotsUsed?: ProductionBatch['lotsUsed'];
+      packagingPlan?: BatchPackagingPlan;
+    }
+  ) => ProductionBatch;
   initOrLoadBatchDraft: (forceNew?: boolean) => BatchCreationDraft;
   updateBatchDraft: (patch: Partial<BatchCreationDraft>) => void;
   clearBatchDraft: () => void;
@@ -453,6 +495,7 @@ interface AppState {
     paymentTerms?: string;
     note?: string;
   }) => Promise<{ ok: boolean; quote?: FpoMarketplaceQuote; error?: string }>;
+  markIncomingRequestViewedAction: (recipientId: string) => Promise<void>;
   respondToListingQuoteAction: (params: {
     quoteId: string;
     action: 'QUOTE' | 'ACCEPT' | 'DECLINE';
@@ -551,6 +594,9 @@ export const useAppStore = create<AppState>()(
         { id: 'addr-3', label: 'Friend', line1: 'Jubilee Hills Check Post', line2: 'Hyderabad, Telangana 500033', isDefault: false },
       ],
       promoCode: '',
+      exploreCarouselIndex: 0,
+      stockAlertProductIds: [],
+      localAvailabilityOverrides: {},
 
       supplierIngredients: INITIAL_SUPPLIER_INGREDIENTS,
       quotations: INITIAL_QUOTATIONS,
@@ -587,6 +633,11 @@ export const useAppStore = create<AppState>()(
       repackagingJobs: INITIAL_REPACKAGING_JOBS,
       wholesaleOffers: INITIAL_WHOLESALE_OFFERS,
       wholesaleOrders: INITIAL_WHOLESALE_ORDERS,
+      shopProfile: null,
+      outletShops: [],
+      outletOffers: [],
+      outletRequests: [],
+      outletOrders: [],
 
       myFpoListings: [],
       marketplaceListings: [],
@@ -639,12 +690,27 @@ export const useAppStore = create<AppState>()(
           listingMatches: [],
           fpoQuotes: [],
           procurementNotifications: [],
+          notifications: customerSupabaseRepository.isConfigured() ? [] : INITIAL_NOTIFICATIONS,
           marketplaceLoading: false,
           marketplaceDataError: null,
           marketplaceMigrationPending: false,
         });
       },
       setCustomerUser: (customerUser) => set({ customerUser }),
+      updateCustomerAvatarUrl: async (avatarUrl) => {
+        const current = get().customerUser;
+        if (current) {
+          set({
+            customerUser: {
+              ...current,
+              avatarUrl,
+            },
+          });
+        }
+        if (customerSupabaseRepository.isConfigured()) {
+          await customerSupabaseRepository.updateCustomerProfile({ avatarUrl }).catch(() => {});
+        }
+      },
       setAuthorizedRoles: (authorizedRoles) => set({ authorizedRoles }),
       setSupplierProfile: (supplierProfile) => set({ supplierProfile }),
       setManufacturerProfile: (manufacturerProfile) => set({ manufacturerProfile }),
@@ -689,13 +755,16 @@ export const useAppStore = create<AppState>()(
             if (def) updates.selectedAddress = `${def.line1}, ${def.line2}`;
           }
           if (payload.wishlistIds) updates.wishlistIds = payload.wishlistIds;
-          if (payload.cart) updates.cart = payload.cart;
+          if (payload.cart && payload.cart.length > 0) updates.cart = payload.cart;
           if (payload.orders) updates.customerOrders = payload.orders;
           if (payload.returns) updates.returns = payload.returns;
           if (payload.complaints) updates.customerComplaints = payload.complaints;
           const remoteNotifs = await b2bSupabaseRepository.hydrateNotifications();
-          if (remoteNotifs && remoteNotifs.length > 0) {
-            updates.notifications = remoteNotifs;
+          if (remoteNotifs !== null) {
+            updates.notifications = mergeNotificationsWithProcurement(
+              remoteNotifs,
+              get().procurementNotifications
+            );
           }
           if (Object.keys(updates).length > 0) {
             set(updates);
@@ -778,7 +847,12 @@ export const useAppStore = create<AppState>()(
         if (payload.auditLogs) updates.auditLogs = payload.auditLogs;
         if (payload.conversations) updates.conversations = payload.conversations;
         if (payload.chatMessages) updates.chatMessages = payload.chatMessages;
-        if (payload.notifications) updates.notifications = payload.notifications;
+        if (payload.notifications !== undefined) {
+          updates.notifications = mergeNotificationsWithProcurement(
+            payload.notifications,
+            get().procurementNotifications
+          );
+        }
         if (payload.procurementRequests) updates.procurementRequests = payload.procurementRequests;
         if (Object.keys(updates).length > 0) {
           set(updates);
@@ -788,7 +862,18 @@ export const useAppStore = create<AppState>()(
       showToast: (toastMessage) => set({ toastMessage }),
       clearToast: () => set({ toastMessage: null }),
 
-      addToCart: (product, sizeLabel, unitPrice) => {
+      setExploreCarouselIndex: (exploreCarouselIndex) => set({ exploreCarouselIndex }),
+
+      addToCart: (product, sizeLabel, unitPrice, quantity = 1) => {
+        const liveProduct = get().customerProducts.find((p) => p.id === product.id) ?? product;
+        if (liveProduct.isAvailable === false || liveProduct.manualOutOfStock === true) {
+          set({
+            toastMessage: `${liveProduct.name} is currently Out of Stock and cannot be added to cart.`,
+          });
+          return;
+        }
+
+        const addQty = Math.max(1, Math.round(quantity));
         const chosenSize = sizeLabel ?? product.weightLabel;
         const chosenPrice = unitPrice ?? product.price;
         const current = get().cart;
@@ -807,7 +892,7 @@ export const useAppStore = create<AppState>()(
             set({ toastMessage: `${product.name} (${chosenSize}) has no published released jars available.` });
             return;
           }
-          if (existingQty + 1 > maxAvail) {
+          if (existingQty + addQty > maxAvail) {
             set({ toastMessage: `Only ${maxAvail} released jar(s) available for ${product.name} (${chosenSize}).` });
             return;
           }
@@ -816,9 +901,15 @@ export const useAppStore = create<AppState>()(
         let syncedItem: CartItem;
         if (idx >= 0) {
           const updated = [...current];
-          syncedItem = { ...updated[idx], quantity: updated[idx].quantity + 1 };
+          syncedItem = { ...updated[idx], quantity: updated[idx].quantity + addQty };
           updated[idx] = syncedItem;
-          set({ cart: updated, toastMessage: `Added another ${product.name} (${chosenSize})` });
+          set({
+            cart: updated,
+            toastMessage:
+              addQty > 1
+                ? `Added ${addQty} × ${product.name} (${chosenSize})`
+                : `Added another ${product.name} (${chosenSize})`,
+          });
         } else {
           syncedItem = {
             productId: product.id,
@@ -826,18 +917,32 @@ export const useAppStore = create<AppState>()(
             maker: product.maker,
             sizeLabel: chosenSize,
             unitPrice: chosenPrice,
-            quantity: 1,
+            quantity: addQty,
             image: product.image,
           };
           set({
             cart: [...current, syncedItem],
-            toastMessage: `${product.name} added to cart`,
+            toastMessage:
+              addQty > 1
+                ? `${addQty} × ${product.name} added to cart`
+                : `${product.name} added to cart`,
           });
         }
         customerSupabaseRepository.upsertCartItem(syncedItem).catch(() => {});
       },
 
       addComboToCart: (offer, products) => {
+        const storeProducts = get().customerProducts;
+        const unavailableComponent = offer.items.find((comp) => {
+          const matched = storeProducts.find((p) => p.id === comp.productId) ?? products.find((p) => p.id === comp.productId);
+          return matched ? matched.isAvailable === false || matched.manualOutOfStock === true : false;
+        });
+        if (unavailableComponent) {
+          set({
+            toastMessage: `${offer.title} cannot be added because ${unavailableComponent.name} is currently Out of Stock.`,
+          });
+          return;
+        }
         const comboItem = createComboCartItem(offer, products);
         const current = get().cart;
         const existing = current.find(
@@ -987,6 +1092,79 @@ export const useAppStore = create<AppState>()(
         customerSupabaseRepository.setWishlistItem(productId, !exists).catch(() => {});
       },
 
+      setProductAvailabilityLocal: (
+        productId,
+        isAvailable,
+        manualOutOfStock,
+        isLocalDemoOverride = false
+      ) =>
+        set((state) => {
+          const nextManual = manualOutOfStock !== undefined ? manualOutOfStock : !isAvailable;
+          const nextOverrides = { ...(state.localAvailabilityOverrides || {}) };
+          if (isLocalDemoOverride) {
+            nextOverrides[productId] = { isAvailable, manualOutOfStock: nextManual };
+          } else {
+            delete nextOverrides[productId];
+          }
+          return {
+            localAvailabilityOverrides: nextOverrides,
+            customerProducts: state.customerProducts.map((p) =>
+              p.id === productId
+                ? {
+                    ...p,
+                    isAvailable,
+                    manualOutOfStock: nextManual,
+                  }
+                : p
+            ),
+          };
+        }),
+
+      syncLiveProductAvailability: (updates) => {
+        if (!updates.length) return;
+        const map = new Map(updates.map((u) => [u.id, u]));
+        set((state) => {
+          const overrides = state.localAvailabilityOverrides || {};
+          return {
+            customerProducts: state.customerProducts.map((p) => {
+              const override = overrides[p.id];
+              if (override) {
+                return {
+                  ...p,
+                  isAvailable: override.isAvailable,
+                  manualOutOfStock: override.manualOutOfStock,
+                };
+              }
+              const match = map.get(p.id);
+              if (!match) return p;
+              return {
+                ...p,
+                isAvailable: match.isAvailable,
+                manualOutOfStock:
+                  match.manualOutOfStock !== undefined
+                    ? match.manualOutOfStock
+                    : p.manualOutOfStock,
+              };
+            }),
+          };
+        });
+      },
+
+      setStockAlertProductIds: (stockAlertProductIds) =>
+        set({ stockAlertProductIds: Array.from(new Set(stockAlertProductIds)) }),
+
+      addStockAlertProductId: (productId) =>
+        set((state) => ({
+          stockAlertProductIds: state.stockAlertProductIds.includes(productId)
+            ? state.stockAlertProductIds
+            : [...state.stockAlertProductIds, productId],
+        })),
+
+      removeStockAlertProductId: (productId) =>
+        set((state) => ({
+          stockAlertProductIds: state.stockAlertProductIds.filter((id) => id !== productId),
+        })),
+
       saveTasteProfile: async (tasteProfile) => {
         const result = await customerSupabaseRepository.saveTasteProfile(tasteProfile);
         if (!result.ok) return result;
@@ -998,7 +1176,17 @@ export const useAppStore = create<AppState>()(
       },
 
       placeCustomerOrder: (paymentMethod) => {
-        const { cart, promoCode, selectedAddress, customerOrders, finishedInventoryLots } = get();
+        const { cart, promoCode, selectedAddress, customerOrders, finishedInventoryLots, customerProducts } = get();
+        const unavailableCartItem = cart.find((item) => {
+          const prod = customerProducts.find((p) => p.id === item.productId);
+          return prod ? prod.isAvailable === false || prod.manualOutOfStock === true : false;
+        });
+        if (unavailableCartItem) {
+          set({
+            toastMessage: `${unavailableCartItem.name} is currently Out of Stock. Remove it from your cart before ordering.`,
+          });
+          return null;
+        }
         const fefoCheck = allocateFefoDeductions(finishedInventoryLots, cart);
         if (!fefoCheck.ok) {
           set({ toastMessage: fefoCheck.error || 'Selected items exceed released stock.' });
@@ -1031,7 +1219,19 @@ export const useAppStore = create<AppState>()(
             { label: 'Delivered', timestamp: 'Expected in 5 days', completed: false },
           ],
         };
+        // Automatic stock-zero rule: if any purchased product's tracked finished stock hits 0, mark Out of Stock
+        const updatedProducts = customerProducts.map((p) => {
+          const lotsForProd = fefoCheck.updatedLots.filter((l) => l.productId === p.id);
+          if (lotsForProd.length === 0) return p;
+          const remainingTotal = lotsForProd.reduce((sum, l) => sum + getRemainingJarsInLot(l), 0);
+          if (remainingTotal <= 0) {
+            return { ...p, isAvailable: false };
+          }
+          return p;
+        });
+
         set({
+          customerProducts: updatedProducts,
           customerOrders: [newOrder, ...customerOrders],
           finishedInventoryLots: fefoCheck.updatedLots,
           cart: [],
@@ -1262,67 +1462,6 @@ export const useAppStore = create<AppState>()(
         });
       },
 
-      addSupplierIngredient: (item) => {
-        const newItem: SupplierIngredient = {
-          ...item,
-          id: `ing-${Date.now()}`,
-          reservedKg: 0,
-          lastUpdated: '16 Jun 2026',
-        };
-        set({
-          supplierIngredients: [newItem, ...get().supplierIngredients],
-          toastMessage: `${item.name} listing published`,
-        });
-        b2bSupabaseRepository.upsertIngredient(newItem).catch(() => {});
-        return newItem;
-      },
-
-      updateSupplierIngredient: (id, patch) => {
-        let updatedItem: SupplierIngredient | undefined;
-        set({
-          supplierIngredients: get().supplierIngredients.map((i) => {
-            if (i.id !== id) return i;
-            updatedItem = { ...i, ...patch, lastUpdated: '16 Jun 2026' };
-            return updatedItem;
-          }),
-          toastMessage: 'Ingredient listing updated',
-        });
-        if (updatedItem) {
-          b2bSupabaseRepository.upsertIngredient(updatedItem).catch(() => {});
-        }
-      },
-
-      adjustIngredientStock: (id, type, qtyKg) => {
-        let updatedItem: SupplierIngredient | undefined;
-        set({
-          supplierIngredients: get().supplierIngredients.map((i) => {
-            if (i.id !== id) return i;
-            let nextAvail = i.availableKg;
-            if (type === 'received') nextAvail += qtyKg;
-            else if (type === 'dispatched' || type === 'spoilage')
-              nextAvail = Math.max(0, nextAvail - qtyKg);
-            else nextAvail = qtyKg;
-            const status =
-              nextAvail === 0
-                ? 'Unavailable'
-                : nextAvail < 500
-                ? 'Low stock'
-                : 'Available';
-            updatedItem = {
-              ...i,
-              availableKg: nextAvail,
-              status,
-              lastUpdated: '16 Jun 2026',
-            };
-            return updatedItem;
-          }),
-          toastMessage: 'Stock adjustment recorded',
-        });
-        if (updatedItem) {
-          b2bSupabaseRepository.upsertIngredient(updatedItem).catch(() => {});
-        }
-      },
-
       submitQuotationOffer: (id, offeredPricePerKg, deliveryCharge, paymentTerms, isDraft = false) => {
         let updatedQ: QuotationRequest | undefined;
         set({
@@ -1516,10 +1655,15 @@ export const useAppStore = create<AppState>()(
         b2bSupabaseRepository.upsertQualityRecord(rec).catch(() => {});
       },
 
-      createProductionBatch: (productName, recipeVersion, targetKg, operator) => {
-        const code = productName.slice(0, 3).toUpperCase();
+      createProductionBatch: (productName, recipeVersion, targetKg, operator, options) => {
+        const code = productName.replace(/[^a-zA-Z0-9]/g, '').slice(0, 3).toUpperCase() || 'PPK';
+        const resolvedId = options?.id || `BAT-${code}-260616-${Math.floor(10 + Math.random() * 89)}`;
+        const existingBatch = get().batches.find((b) => b.id === resolvedId);
+        if (existingBatch) {
+          return existingBatch;
+        }
         const batch: ProductionBatch = {
-          id: `BAT-${code}-260616-${Math.floor(10 + Math.random() * 89)}`,
+          id: resolvedId,
           productName,
           recipeVersion,
           targetKg,
@@ -1527,15 +1671,22 @@ export const useAppStore = create<AppState>()(
           operator,
           startedAt: 'Just created',
           status: 'IN PROGRESS',
+          productId: options?.productId,
+          recipeId: options?.recipeId,
+          productionLocation: options?.productionLocation,
+          productionNotes: options?.productionNotes,
+          packagingPlan: options?.packagingPlan,
           validations: [
-            { id: 'v1', title: 'Required ingredients recorded', detail: '6 of 6', status: 'PASS' },
-            { id: 'v2', title: 'Source lots documented', detail: 'LOT-MNG-2026-032 linked', status: 'PASS' },
+            { id: 'v1', title: 'Required ingredients recorded', detail: `${options?.lotsUsed?.length ?? 6} verified`, status: 'PASS' },
+            { id: 'v2', title: 'Source lots documented', detail: 'Cost simulator allocation linked', status: 'PASS' },
             { id: 'v3', title: 'Final quality review', detail: 'Pending production completion', status: 'NOT CHECKED' },
           ],
-          lotsUsed: [
-            { ingredient: 'Raw Mango', lotId: 'LOT-MNG-2026-032', quantityLabel: `${Math.round(targetKg * 0.62)} kg` },
-            { ingredient: 'Groundnut Oil', lotId: 'LOT-OIL-2026-021', quantityLabel: `${Math.round(targetKg * 0.16)} L` },
-          ],
+          lotsUsed: options?.lotsUsed && options.lotsUsed.length > 0
+            ? options.lotsUsed
+            : [
+                { ingredient: 'Raw Mango', lotId: 'LOT-MNG-2026-032', quantityLabel: `${Math.round(targetKg * 0.62)} kg` },
+                { ingredient: 'Groundnut Oil', lotId: 'LOT-OIL-2026-021', quantityLabel: `${Math.round(targetKg * 0.16)} L` },
+              ],
         };
         const audit: AuditLogEntry = {
           id: `aud-${Date.now()}`,
@@ -3652,27 +3803,51 @@ export const useAppStore = create<AppState>()(
       },
 
       evaluateAndSaveProcurementRequest: async (input) => {
+        const validation = validateProcurementRequirementInput(input);
+        if (!validation.valid) {
+          return { ok: false, results: [], dispatchedCount: 0, error: validation.error };
+        }
+
+        const manufacturerId = input.manufacturerId ?? get().customerUser?.id;
+        if (!manufacturerId) {
+          return {
+            ok: false,
+            results: [],
+            dispatchedCount: 0,
+            error: 'Authenticated manufacturer session is required to submit a procurement request.',
+          };
+        }
+
+        if (!b2bSupabaseRepository.isConfigured()) {
+          return {
+            ok: false,
+            results: [],
+            dispatchedCount: 0,
+            error: 'Supabase connection is not configured. Cannot persist procurement request.',
+          };
+        }
+
         set({ fpoLoading: true, fpoDataError: null });
-        let fpos = get().registeredFpos;
-        if (fpos.length === 0) {
-          const fetched = await b2bSupabaseRepository.fetchRegisteredFposForProcurement();
-          fpos = fetched.fpos;
+        const fetched = await b2bSupabaseRepository.fetchRegisteredFposForProcurement();
+        if (fetched.error) {
           set({
-            registeredFpos: fpos,
-            fpoDataError: fetched.error ?? null,
+            fpoLoading: false,
+            fpoDataError: fetched.error,
             fpoMigrationPending: Boolean(fetched.migrationPending),
           });
-        } else {
-          // Refresh live stock/quotes from Supabase before evaluating
-          const refreshed = await b2bSupabaseRepository.fetchRegisteredFposForProcurement();
-          if (!refreshed.error) {
-            fpos = refreshed.fpos;
-            set({
-              registeredFpos: fpos,
-              fpoMigrationPending: Boolean(refreshed.migrationPending),
-            });
-          }
+          return {
+            ok: false,
+            results: [],
+            dispatchedCount: 0,
+            error: `Unable to load registered FPOs from Supabase: ${fetched.error}`,
+          };
         }
+
+        const fpos = fetched.fpos;
+        set({
+          registeredFpos: fpos,
+          fpoMigrationPending: Boolean(fetched.migrationPending),
+        });
 
         const prevReqs = get().procurementRequests;
         const prevRankings = get().fpoRankingsByRequest;
@@ -3681,51 +3856,48 @@ export const useAppStore = create<AppState>()(
           get().customerUser?.fullName ||
           'Manufacturer';
 
+        const nowIso = new Date().toISOString();
         const req: ProcurementRequirement = {
           ...input,
-          manufacturerId: input.manufacturerId ?? get().customerUser?.id,
+          manufacturerId,
           status: input.status ?? 'EVALUATED',
+          createdAt: input.createdAt ?? nowIso,
+          updatedAt: nowIso,
         };
 
         const results = evaluateFposForRequirement(req, fpos);
-        const existingReqs = prevReqs;
-        const exists = existingReqs.some((r) => r.id === req.id);
-        const nextReqs = exists
-          ? existingReqs.map((r) => (r.id === req.id ? req : r))
-          : [req, ...existingReqs];
 
-        set({
-          procurementRequests: nextReqs,
-          fpoRankingsByRequest: {
-            ...prevRankings,
-            [req.id]: results,
-          },
-          fpoLoading: false,
-        });
-
+        // Step 1: Persist procurement_requests in Supabase first (never local-only)
         const saveReq = await b2bSupabaseRepository.saveProcurementRequest(req, manufacturerName);
         if (!saveReq.ok) {
           set({
-            procurementRequests: prevReqs,
-            fpoRankingsByRequest: prevRankings,
+            fpoLoading: false,
             fpoDataError: saveReq.error ?? 'Unable to save procurement request',
           });
           return {
             ok: false,
             results,
-            error: saveReq.error,
+            dispatchedCount: 0,
+            error: saveReq.error ?? 'Unable to save procurement request in Supabase.',
           };
         }
 
+        // Step 2: Persist fpo_ranking_results in Supabase
         const saveRanks = await b2bSupabaseRepository.saveFpoRankingResults(req.id, results);
         if (!saveRanks.ok) {
+          set({
+            fpoLoading: false,
+            fpoDataError: saveRanks.error ?? 'Unable to save FPO ranking results',
+          });
           return {
             ok: false,
             results,
-            error: saveRanks.error,
+            dispatchedCount: 0,
+            error: saveRanks.error ?? 'Saved request, but failed to persist FPO ranking results.',
           };
         }
 
+        // Step 3: Atomically dispatch to matched eligible & partially eligible suppliers + notify them
         const dispatchRes = await b2bSupabaseRepository.dispatchProcurementRequestToFpos(
           req.id,
           results
@@ -3734,21 +3906,39 @@ export const useAppStore = create<AppState>()(
           set({ marketplaceMigrationPending: true });
         }
         if (dispatchRes.error) {
+          set({
+            fpoLoading: false,
+            fpoDataError: dispatchRes.error,
+          });
           return {
             ok: false,
             results,
             dispatchedCount: 0,
-            error: `Saved request, but failed to notify matching FPOs: ${dispatchRes.error}`,
+            error: `Saved request, but failed to dispatch and notify matching FPOs: ${dispatchRes.error}`,
           };
         }
+
         const dispatchedCount = dispatchRes.dispatchedCount;
+        const exists = prevReqs.some((r) => r.id === req.id);
+        const nextReqs = exists
+          ? prevReqs.map((r) => (r.id === req.id ? req : r))
+          : [req, ...prevReqs];
 
         set({
+          procurementRequests: nextReqs,
+          fpoRankingsByRequest: {
+            ...prevRankings,
+            [req.id]: results,
+          },
+          fpoLoading: false,
+          fpoDataError: null,
           toastMessage:
             dispatchedCount > 0
-              ? `Evaluated ${results.length} FPOs · Dispatched to ${dispatchedCount} matching FPO${dispatchedCount === 1 ? '' : 's'}`
-              : `Evaluated ${results.length} registered FPOs for ${req.rawMaterial}`,
+              ? `Saved & dispatched to ${dispatchedCount} matching FPO${dispatchedCount === 1 ? '' : 's'} (out of ${results.length} evaluated)`
+              : `Saved requirement · 0 eligible FPOs currently match ${req.rawMaterial}`,
         });
+
+        get().loadMarketplaceData().catch(() => {});
         return { ok: true, results, dispatchedCount };
       },
 
@@ -3784,8 +3974,9 @@ export const useAppStore = create<AppState>()(
           procurementRequests: get().procurementRequests.map((r) =>
             r.id === request.id ? { ...r, status: 'QUOTED' } : r
           ),
-          toastMessage: `RFQ ${res.quotation.id} sent to ${ranking.fpoName}`,
+          toastMessage: `RFQ ${res.quotation.id} sent to ${ranking.fpoName} & delivered to Incoming Requests`,
         });
+        get().loadMarketplaceData().catch(() => {});
         return { ok: true };
       },
 
@@ -3878,6 +4069,7 @@ export const useAppStore = create<AppState>()(
             matchesRes,
             quotesRes,
             procNotifsRes,
+            baseNotifsRes,
           ] = await Promise.all([
             b2bSupabaseRepository.fetchMyFpoListings(),
             b2bSupabaseRepository.fetchActiveMarketplaceListings(),
@@ -3885,6 +4077,7 @@ export const useAppStore = create<AppState>()(
             b2bSupabaseRepository.fetchManufacturerListingMatches(),
             b2bSupabaseRepository.fetchFpoQuotes(),
             b2bSupabaseRepository.fetchProcurementNotifications(),
+            b2bSupabaseRepository.hydrateNotifications(),
           ]);
 
           const migrationPending = Boolean(
@@ -3902,48 +4095,27 @@ export const useAppStore = create<AppState>()(
                 quotesRes.error ||
                 procNotifsRes.error;
 
-          const iconMap: Record<ProcurementNotification['eventType'], string> = {
-            REQUEST_SENT_TO_FPO: 'git-compare-outline',
-            LISTING_MATCHED_MANUFACTURER: 'sparkles-outline',
-            QUOTE_SUBMITTED: 'document-text-outline',
-            SUPPLY_REQUESTED: 'chatbubble-ellipses-outline',
-            PO_CREATED: 'clipboard-outline',
-            PO_STATUS_CHANGED: 'cube-outline',
-          };
+          const nextProcNotifs = procNotifsRes.error
+            ? get().procurementNotifications
+            : dedupeById(procNotifsRes.notifications);
 
-          const mappedNotifs: AppNotification[] = procNotifsRes.notifications.map((n) => ({
-            id: n.id,
-            role: n.recipientRole,
-            icon: iconMap[n.eventType] ?? 'notifications-outline',
-            title: n.title,
-            body: n.body,
-            time: new Date(n.createdAt).toLocaleString('en-IN', {
-              day: 'numeric',
-              month: 'short',
-              hour: '2-digit',
-              minute: '2-digit',
-            }),
-            targetRoute: n.targetRoute,
-            unread: !n.isRead,
-          }));
-
-          const existingIds = new Set(mappedNotifs.map((n) => n.id));
-          const mergedNotifs = [
-            ...mappedNotifs,
-            ...get().notifications.filter((n) => !existingIds.has(n.id)),
-          ];
+          const baseNotifs = baseNotifsRes !== null ? baseNotifsRes : get().notifications;
+          const mergedNotifs = mergeNotificationsWithProcurement(
+            baseNotifs,
+            nextProcNotifs
+          );
 
           set({
-            myFpoListings: myListingsRes.error ? get().myFpoListings : myListingsRes.listings,
+            myFpoListings: myListingsRes.error ? get().myFpoListings : dedupeById(myListingsRes.listings),
             marketplaceListings: activeListingsRes.error
               ? get().marketplaceListings
-              : activeListingsRes.listings,
-            incomingRequests: incomingRes.error ? get().incomingRequests : incomingRes.requests,
-            listingMatches: matchesRes.error ? get().listingMatches : matchesRes.matches,
-            fpoQuotes: quotesRes.error ? get().fpoQuotes : quotesRes.quotes,
-            procurementNotifications: procNotifsRes.error
-              ? get().procurementNotifications
-              : procNotifsRes.notifications,
+              : dedupeById(activeListingsRes.listings),
+            incomingRequests: incomingRes.error
+              ? get().incomingRequests
+              : dedupeById(incomingRes.requests),
+            listingMatches: matchesRes.error ? get().listingMatches : dedupeById(matchesRes.matches),
+            fpoQuotes: quotesRes.error ? get().fpoQuotes : dedupeById(quotesRes.quotes),
+            procurementNotifications: nextProcNotifs,
             notifications: mergedNotifs,
             marketplaceDataError: prioritizedError ?? null,
             marketplaceMigrationPending: migrationPending,
@@ -4031,6 +4203,17 @@ export const useAppStore = create<AppState>()(
         });
         await get().loadMarketplaceData();
         return { ok: true, quote: res.quote };
+      },
+
+      markIncomingRequestViewedAction: async (recipientId) => {
+        const target = get().incomingRequests.find((r) => r.id === recipientId);
+        if (!target || target.status !== 'NEW') return;
+        set({
+          incomingRequests: get().incomingRequests.map((r) =>
+            r.id === recipientId ? { ...r, status: 'VIEWED' } : r
+          ),
+        });
+        await b2bSupabaseRepository.markIncomingRequestViewed(recipientId);
       },
 
       respondToListingQuoteAction: async (params) => {
@@ -4247,6 +4430,60 @@ export const useAppStore = create<AppState>()(
         const target = updatedOffers.find((o) => o.id === offerId);
         if (target) b2bSupabaseRepository.upsertWholesaleOffer(target).catch(() => {});
       },
+
+      saveShopProfile: (profile) => set({ shopProfile: profile, toastMessage: 'Shop profile saved' }),
+      addOutletShop: (shop) => set({ outletShops: [shop, ...get().outletShops], toastMessage: `Registered shop ${shop.shopName} added` }),
+      createOutletOffer: (offer) => set({ outletOffers: [offer, ...get().outletOffers], toastMessage: 'Outlet offer published' }),
+      createOutletRequest: (req) => set({ outletRequests: [req, ...get().outletRequests], toastMessage: 'Stock request sent to manufacturer' }),
+      respondOutletRequest: (id, status, revised) => set({
+        outletRequests: get().outletRequests.map((r) => r.id === id ? { ...r, status, ...(revised || {}) } : r),
+        toastMessage: `Request ${status.toLowerCase()}`,
+      }),
+      convertOutletRequestToOrder: (requestId) => {
+        const req = get().outletRequests.find((r) => r.id === requestId);
+        if (!req) return null;
+        const subtotal = req.estimatedAmountInr;
+        const order: OutletOrder = {
+          id: `OR-${Date.now().toString().slice(-6)}`,
+          requestId: req.id,
+          shopId: req.shopId,
+          shopName: req.shopName,
+          manufacturerId: req.manufacturerId,
+          productId: req.productId,
+          productName: req.productName,
+          batchId: 'BATCH-2026-042',
+          packetSize: req.packetSize,
+          packetCount: req.revisedPacketCount ?? req.packetCount,
+          totalQuantityKg: ((req.revisedPacketCount ?? req.packetCount) * 100) / 1000,
+          unitPricePerPacket: req.revisedPricePerPacket ?? Math.round(req.estimatedAmountInr / req.packetCount),
+          subtotal,
+          taxInr: Math.round(subtotal * 0.05),
+          deliveryChargeInr: req.revisedDeliveryCharge ?? 100,
+          grandTotalInr: subtotal + Math.round(subtotal * 0.05) + (req.revisedDeliveryCharge ?? 100),
+          expectedDeliveryDate: req.revisedDeliveryDate ?? req.preferredDeliveryDate,
+          status: 'Confirmed',
+          paymentStatus: 'Unpaid',
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          timeline: [
+            { label: 'Order Confirmed', timestamp: 'Just now', completed: true, current: true },
+            { label: 'Processing', timestamp: 'Pending', completed: false },
+            { label: 'Packing', timestamp: 'Pending', completed: false },
+            { label: 'Dispatched', timestamp: 'Pending', completed: false },
+            { label: 'Delivered', timestamp: 'Pending', completed: false },
+          ],
+        };
+        set({
+          outletOrders: [order, ...get().outletOrders],
+          outletRequests: get().outletRequests.map((r) => r.id === requestId ? { ...r, status: 'CONVERTED_TO_ORDER' } : r),
+          toastMessage: `Order ${order.id} confirmed and stock reserved`,
+        });
+        return order;
+      },
+      updateOutletOrderStatus: (orderId, status) => set({
+        outletOrders: get().outletOrders.map((o) => o.id === orderId ? { ...o, status, updatedAt: new Date().toISOString() } : o),
+        toastMessage: `Order status updated to ${status}`,
+      }),
       createWholesaleOrderFromOffer: (offerId, agreedPrice, paymentTerms) => {
         const offer = get().wholesaleOffers.find((o) => o.id === offerId);
         const shopName = offer ? offer.shopName : 'Wholesale Retailer';
@@ -4347,6 +4584,8 @@ export const useAppStore = create<AppState>()(
         customerUser: state.customerUser,
         cart: state.cart,
         wishlistIds: state.wishlistIds,
+        stockAlertProductIds: state.stockAlertProductIds,
+        localAvailabilityOverrides: state.localAvailabilityOverrides,
         customerOrders: state.customerOrders,
         returns: state.returns,
         customerComplaints: state.customerComplaints,

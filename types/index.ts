@@ -1,11 +1,12 @@
-export type Role = 'customer' | 'supplier' | 'manufacturer' | 'verification_admin';
+export type Role = 'customer' | 'supplier' | 'manufacturer' | 'verification_admin' | 'shop_owner';
 
 export type PlatformRoleId =
   | 'super_admin'
   | 'verification_admin'
   | 'manufacturer'
   | 'supplier'
-  | 'customer';
+  | 'customer'
+  | 'shop_owner';
 
 export interface VerificationAdminMember {
   userId: string;
@@ -128,6 +129,7 @@ export interface CustomerProduct {
   traceability: string;
   sizes: ProductSizeOption[];
   isAvailable: boolean;
+  manualOutOfStock?: boolean;
   tasteAttributes?: ProductTasteAttributes;
   galleryImages?: ProductImageRecord[];
   activeBatchStockJars?: number;
@@ -1566,25 +1568,118 @@ export type WholesaleOrderStatus =
   | 'Delivered'
   | 'Cancelled';
 
-export interface WholesaleOrder {
+export interface ShopOwnerProfile {
   id: string;
+  userId: string;
+  shopName: string;
+  ownerName: string;
+  mobile: string;
+  email: string;
+  shopType: string;
+  address: string;
+  city: string;
+  state: string;
+  pinCode: string;
+  linkedManufacturerId?: string;
+  createdAt: string;
+}
+
+export interface ManufacturerOutletShop {
+  id: string;
+  manufacturerId: string;
+  shopName: string;
+  ownerName: string;
+  mobile: string;
+  email: string;
+  shopType: string;
+  address: string;
+  city: string;
+  state: string;
+  pinCode: string;
+  linkedUserId?: string;
+  createdAt: string;
+}
+
+export interface OutletStockOffer {
+  id: string;
+  manufacturerId: string;
+  productId: string;
+  productName: string;
+  batchId: string;
+  packetSize: string; // e.g. '20 g', '100 g', '1 kg'
+  packetCount: number;
+  pricePerPacket: number;
+  totalQuantityKg: number;
+  totalValueInr: number;
+  reportingPeriod: string;
+  manufacturingDate: string;
+  expiryDate: string;
+  notes?: string;
+  status: 'Active' | 'Sold Out' | 'Expired';
+  createdAt: string;
+}
+
+export interface OutletShopRequest {
+  id: string;
+  shopId: string;
+  shopName: string;
+  ownerName: string;
+  manufacturerId: string;
+  productId: string;
+  productName: string;
+  packetSize: string;
+  packetCount: number;
+  preferredDeliveryDate: string;
+  estimatedAmountInr: number;
+  message?: string;
+  status: 'NEW' | 'REVISED_OFFER_SENT' | 'ACCEPTED' | 'REJECTED' | 'CONVERTED_TO_ORDER';
+  revisedPacketCount?: number;
+  revisedPricePerPacket?: number;
+  revisedDeliveryDate?: string;
+  revisedDeliveryCharge?: number;
+  createdAt: string;
+}
+
+export type OutletOrderStatus =
+  | 'Confirmed'
+  | 'Processing'
+  | 'Packing'
+  | 'Ready for Dispatch'
+  | 'Dispatched'
+  | 'In Transit'
+  | 'Delivered'
+  | 'Delivery Confirmed'
+  | 'Cancelled'
+  | 'Returned';
+
+export interface OutletOrder {
+  id: string;
+  requestId?: string;
   offerId?: string;
   shopId: string;
   shopName: string;
+  manufacturerId: string;
   productId: string;
   productName: string;
   batchId: string;
   packetSize: string;
   packetCount: number;
   totalQuantityKg: number;
-  agreedPricePerPacket: number;
-  totalValueInr: number;
+  unitPricePerPacket: number;
+  subtotalInr: number;
+  taxInr: number;
+  deliveryChargeInr: number;
+  grandTotalInr: number;
   expectedDeliveryDate: string;
-  status: WholesaleOrderStatus;
-  paymentTerms: string;
+  status: OutletOrderStatus;
+  paymentStatus: 'Unpaid' | 'Partially Paid' | 'Paid' | 'Refunded' | 'Payment Failed';
+  vehicleRef?: string;
+  deliveryPartner?: string;
+  trackingNumber?: string;
   createdAt: string;
   updatedAt: string;
   timeline: OrderTimelineStep[];
 }
+
 
 

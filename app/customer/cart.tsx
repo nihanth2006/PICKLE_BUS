@@ -1,11 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
-import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { BrandPalette, Burgundy, Fonts, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
+import {
+  CustomerThemePalette,
+  NewCustomerThemeCanvas,
+} from '@/components/common/newCustomerThemeCanvas';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
@@ -16,6 +19,8 @@ import { getProductImageSource, IMAGES } from '@/data/mock/images';
 import { getComboOffer } from '@/data/mock/comboOffers';
 import { CartItem, CustomerProduct } from '@/types';
 import { translateCombo, translateProductName, translateWeight, useTranslation } from '@/lib/i18n';
+import { validateCartAvailability } from '@/services/newOutOfStockRules';
+import { newOutOfStockService } from '@/services/newOutOfStockService';
 
 interface ComboCartRowProps {
   item: CartItem;
@@ -109,6 +114,8 @@ export default function CustomerCartScreen() {
   const removeFromCart = useAppStore((s) => s.removeFromCart);
   const applyPromoCode = useAppStore((s) => s.applyPromoCode);
   const clearPromoCode = useAppStore((s) => s.clearPromoCode);
+  const syncLiveProductAvailability = useAppStore((s) => s.syncLiveProductAvailability);
+  const showToast = useAppStore((s) => s.showToast);
 
   const [promoInput, setPromoInput] = useState(promoCode);
   const [showPromoBox, setShowPromoBox] = useState(false);
@@ -117,52 +124,143 @@ export default function CustomerCartScreen() {
     setPromoInput(promoCode);
   }, [promoCode]);
 
+  // Refresh live availability whenever Cart comes into focus
+  useFocusEffect(
+    useCallback(() => {
+      if (cart.length === 0) return;
+      newOutOfStockService.fetchLiveProducts().then((res) => {
+        if (res.ok && res.products.length > 0) {
+          syncLiveProductAvailability(
+            res.products.map((p) => ({
+              id: p.id,
+              isAvailable: p.isAvailable,
+              manualOutOfStock: p.manualOutOfStock,
+            }))
+          );
+        }
+      });
+    }, [cart.length, syncLiveProductAvailability])
+  );
+
+  const cartAvailability = useMemo(
+    () =>
+      validateCartAvailability(
+        cart.map((c) => ({
+          productId: c.productId,
+          name: c.name,
+          sizeLabel: c.sizeLabel,
+          quantity: c.quantity,
+        })),
+        products.map((p) => ({
+          id: p.id,
+          name: p.name,
+          isAvailable: p.isAvailable,
+          manualOutOfStock: p.manualOutOfStock,
+          sizeStockMap: p.sizeStockMap,
+          activeBatchStockJars: p.activeBatchStockJars,
+        })),
+        (pid) => {
+          const offer = getComboOffer(pid);
+          return offer ? offer.items.map((i) => i.productId) : null;
+        }
+      ),
+    [cart, products]
+  );
+
+  const unavailableKeySet = useMemo(
+    () =>
+      new Set(
+        cartAvailability.unavailableItems.map((u) => `${u.productId}::${u.sizeLabel}`)
+      ),
+    [cartAvailability.unavailableItems]
+  );
+
   const subtotal = cart.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
   const discount = promoCode ? Math.round(subtotal * 0.1) : 0;
   const tax = Math.round((subtotal - discount) * 0.085);
   const total = subtotal - discount + tax;
 
   return (
-    <BurgundyCanvas style={styles.root}>
+    <NewCustomerThemeCanvas variant="shopping" style={styles.root}>
       <TopBar title={t('customer.cart.title', 'Your cart')} showBack />
       {cart.length === 0 ? (
-        <EmptyState
-          icon="cart-outline"
-          title={t('customer.cart.emptyTitle', 'Your cart is empty')}
-          description={t('customer.cart.emptyDesc', 'Add small-batch Andhra, Lemon, or Gongura pickles to get started.')}
-          actionLabel={t('customer.cart.browsePickles', 'Explore pickles')}
-          onAction={() => router.replace('/customer/(tabs)/explore')}
-        />
+        <View style={styles.emptyOuter}>
+          <View style={styles.emptyCard}>
+            <EmptyState
+              icon="cart-outline"
+              title={t('customer.cart.emptyTitle', 'Your cart is empty')}
+              description={t('customer.cart.emptyDesc', 'Add small-batch Andhra, Lemon, or Gongura pickles to get started.')}
+              actionLabel={t('customer.cart.browsePickles', 'Explore pickles')}
+              onAction={() => router.replace('/customer/(tabs)/explore')}
+            />
+          </View>
+        </View>
       ) : (
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={{ flex: 1 }}
         >
           <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+            {!cartAvailability.valid && (
+              <View style={styles.outOfStockWarningCard} testID="cart-out-of-stock-banner">
+                <Ionicons name="alert-circle" size={20} color={BrandPalette.dangerDark} />
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={styles.outOfStockWarningTitle}>Unavailable Item in Cart</Text>
+                  <Text style={styles.outOfStockWarningText}>
+                    {cartAvailability.summaryMessage}
+                  </Text>
+                </View>
+              </View>
+            )}
+
             {cart.map((item) => {
+              const isItemUnavailable = unavailableKeySet.has(
+                `${item.productId}::${item.sizeLabel}`
+              );
               const offer = getComboOffer(item.productId);
               if (offer) {
                 return (
-                  <ComboCartRow
-                    key={`${item.productId}-${item.sizeLabel}`}
-                    item={item}
-                    offer={offer}
-                    products={products}
-                    language={language}
-                    onRemove={() => removeFromCart(item.productId, item.sizeLabel)}
-                    onChangeQuantity={(delta) =>
-                      updateCartQty(item.productId, item.sizeLabel, delta)
-                    }
-                  />
+                  <View key={`${item.productId}-${item.sizeLabel}`}>
+                    {isItemUnavailable && (
+                      <View style={styles.itemUnavailableStrip}>
+                        <Ionicons name="ban-outline" size={13} color="#FFFFFF" />
+                        <Text style={styles.itemUnavailableStripText}>
+                          OUT OF STOCK — Remove to proceed to checkout
+                        </Text>
+                      </View>
+                    )}
+                    <ComboCartRow
+                      item={item}
+                      offer={offer}
+                      products={products}
+                      language={language}
+                      onRemove={() => removeFromCart(item.productId, item.sizeLabel)}
+                      onChangeQuantity={(delta) =>
+                        updateCartQty(item.productId, item.sizeLabel, delta)
+                      }
+                    />
+                  </View>
                 );
               }
 
               return (
-                <View key={`${item.productId}-${item.sizeLabel}`} style={[styles.cartRow, WebGlassStyle.card(22)]}>
+                <View
+                  key={`${item.productId}-${item.sizeLabel}`}
+                  style={[
+                    styles.cartRow,
+                    WebGlassStyle.card(22),
+                    isItemUnavailable && styles.cartRowUnavailable,
+                  ]}
+                >
                   <FrostedBackdrop intensity={24} variant="default" highlightOpacity={0.2} />
                   <Image source={getProductImageSource(item.image)} style={styles.thumb} contentFit="cover" />
                   <View style={styles.itemCopy}>
                     <Text style={styles.itemName}>{translateProductName(item.name, language)}</Text>
+                    {isItemUnavailable && (
+                      <View style={styles.itemOutOfStockBadge} testID={`cart-item-oos-${item.productId}`}>
+                        <Text style={styles.itemOutOfStockBadgeText}>OUT OF STOCK</Text>
+                      </View>
+                    )}
                     <Text style={styles.itemMeta}>{translateWeight(item.sizeLabel, language)} · {item.maker}</Text>
                     <Text style={styles.itemPrice}>
                       {formatINR(item.unitPrice * item.quantity)}
@@ -279,21 +377,49 @@ export default function CustomerCartScreen() {
               </View>
               <View style={styles.checkoutBtn}>
                 <Button
-                  title={t('customer.cart.checkout', 'Proceed to checkout')}
+                  title={
+                    cartAvailability.valid
+                      ? t('customer.cart.checkout', 'Proceed to checkout')
+                      : 'Remove Out of Stock items'
+                  }
+                  disabled={!cartAvailability.valid}
                   fullWidth
-                  onPress={() => router.push('/customer/checkout')}
+                  testID="cart-proceed-checkout-btn"
+                  onPress={() => {
+                    if (!cartAvailability.valid) {
+                      showToast(
+                        cartAvailability.summaryMessage ||
+                          'Remove Out of Stock items before checkout.'
+                      );
+                      return;
+                    }
+                    router.push('/customer/checkout');
+                  }}
                 />
               </View>
             </View>
           </View>
         </KeyboardAvoidingView>
       )}
-    </BurgundyCanvas>
+    </NewCustomerThemeCanvas>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  emptyOuter: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 18,
+  },
+  emptyCard: {
+    borderRadius: Radii.xl,
+    backgroundColor: CustomerThemePalette.elevatedSurface,
+    borderWidth: 1,
+    borderColor: CustomerThemePalette.warmBorder,
+    paddingHorizontal: 8,
+    ...WebGlassStyle.card(Radii.xl),
+  },
   scroll: {
     paddingHorizontal: 18,
     paddingTop: 12,
@@ -308,11 +434,12 @@ const styles = StyleSheet.create({
     padding: 12,
     marginBottom: 10,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorderBright,
+    borderColor: CustomerThemePalette.warmBorder,
     borderRadius: 18,
-    backgroundColor: Burgundy.glass,
+    backgroundColor: CustomerThemePalette.cardSurface,
     overflow: 'hidden',
     position: 'relative',
+    ...Shadows.card,
   },
   comboCartRow: {
     flexDirection: 'row',
@@ -321,11 +448,12 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     padding: 10,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorderStrong,
+    borderColor: BrandPalette.borderPurple,
     borderRadius: 18,
-    backgroundColor: Burgundy.glassElevated,
+    backgroundColor: BrandPalette.warmCream,
     overflow: 'hidden',
     position: 'relative',
+    ...Shadows.card,
   },
   comboCartImages: {
     width: 70,
@@ -339,7 +467,7 @@ const styles = StyleSheet.create({
     width: 50,
     height: 78,
     borderRadius: 8,
-    backgroundColor: '#2A0807',
+    backgroundColor: BrandPalette.white,
   },
   comboCartCopy: { flex: 1, minWidth: 0, gap: 3 },
   comboCartBadges: {
@@ -349,63 +477,63 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   comboCartBadge: {
-    color: '#F8D070',
-    backgroundColor: 'rgba(242, 181, 58, 0.22)',
+    color: BrandPalette.white,
+    backgroundColor: BrandPalette.purple,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
     fontFamily: Fonts.sansBold,
-    fontSize: 8,
+    fontSize: 8.5,
   },
   comboSavingsBadge: {
-    color: '#A7E3B8',
-    backgroundColor: 'rgba(36, 128, 76, 0.30)',
+    color: BrandPalette.emeraldDeep,
+    backgroundColor: BrandPalette.emeraldSoft,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 7,
     fontFamily: Fonts.sansBold,
-    fontSize: 8,
+    fontSize: 8.5,
   },
-  comboCartTitle: { color: '#FFF3DF', fontFamily: Fonts.serif, fontSize: 14 },
-  comboCartDescription: { color: 'rgba(255, 243, 223, 0.78)', fontFamily: Fonts.sans, fontSize: 10 },
-  comboCartIncluded: { color: '#FFF3DF', fontFamily: Fonts.sans, fontSize: 10 },
+  comboCartTitle: { color: BrandPalette.darkText, fontFamily: Fonts.serif, fontSize: 14 },
+  comboCartDescription: { color: BrandPalette.textSecondary, fontFamily: Fonts.sans, fontSize: 10.5 },
+  comboCartIncluded: { color: BrandPalette.darkText, fontFamily: Fonts.sansMedium, fontSize: 10 },
   comboCartPrices: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
   comboOriginalPrice: {
-    color: 'rgba(255, 243, 223, 0.54)',
+    color: BrandPalette.textMuted,
     fontFamily: Fonts.sans,
     fontSize: 10,
     textDecorationLine: 'line-through',
   },
-  comboOfferPrice: { color: '#F8D070', fontFamily: Fonts.sansBold, fontSize: 14 },
+  comboOfferPrice: { color: BrandPalette.blueDark, fontFamily: Fonts.sansBold, fontSize: 14 },
   comboCartActions: {
     alignItems: 'flex-end',
     justifyContent: 'space-between',
     height: 78,
   },
-  thumb: { width: 76, height: 84, borderRadius: 12, backgroundColor: '#2A0807' },
+  thumb: { width: 76, height: 84, borderRadius: 12, backgroundColor: BrandPalette.warmCream },
   itemCopy: { flex: 1, justifyContent: 'center', gap: 4 },
-  itemName: { fontFamily: Fonts.serif, fontSize: 16, color: '#FFF3DF' },
-  itemMeta: { fontFamily: Fonts.sans, fontSize: 11, color: 'rgba(255, 243, 223, 0.74)' },
-  itemPrice: { fontFamily: Fonts.sansBold, fontSize: 14, color: '#F8D070' },
+  itemName: { fontFamily: Fonts.serif, fontSize: 16, color: BrandPalette.darkText },
+  itemMeta: { fontFamily: Fonts.sans, fontSize: 11, color: BrandPalette.textSecondary },
+  itemPrice: { fontFamily: Fonts.sansBold, fontSize: 14, color: BrandPalette.blueDark },
   qtyColumn: { alignItems: 'flex-end', justifyContent: 'space-between' },
   stepper: {
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255, 224, 190, 0.24)',
+    borderColor: BrandPalette.border,
     borderRadius: 12,
-    backgroundColor: 'rgba(42, 8, 7, 0.76)',
+    backgroundColor: BrandPalette.surfaceMuted,
     height: 32,
   },
   stepBtn: { width: 28, height: '100%', alignItems: 'center', justifyContent: 'center' },
-  stepSymbol: { fontFamily: Fonts.sansBold, fontSize: 15, color: '#FFF3DF' },
-  qtyText: { fontFamily: Fonts.sansBold, fontSize: 12, color: '#FFF3DF', minWidth: 18, textAlign: 'center' },
+  stepSymbol: { fontFamily: Fonts.sansBold, fontSize: 15, color: BrandPalette.darkText },
+  qtyText: { fontFamily: Fonts.sansBold, fontSize: 12, color: BrandPalette.darkText, minWidth: 18, textAlign: 'center' },
   couponLine: {
     height: 56,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorderBright,
-    backgroundColor: Burgundy.glass,
+    borderColor: BrandPalette.borderBlue,
+    backgroundColor: BrandPalette.white,
     paddingHorizontal: 12,
     marginTop: 4,
     flexDirection: 'row',
@@ -413,69 +541,72 @@ const styles = StyleSheet.create({
     gap: 10,
     overflow: 'hidden',
     position: 'relative',
+    ...Shadows.card,
   },
   couponBadge: {
     width: 34,
     height: 34,
     borderRadius: 10,
-    backgroundColor: 'rgba(242, 181, 58, 0.22)',
+    backgroundColor: BrandPalette.blueSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  couponPct: { fontFamily: Fonts.sansBold, fontSize: 14, color: '#F8D070' },
-  couponText: { flex: 1, fontFamily: Fonts.sansBold, fontSize: 12, color: '#FFF3DF' },
+  couponPct: { fontFamily: Fonts.sansBold, fontSize: 14, color: BrandPalette.blue },
+  couponText: { flex: 1, fontFamily: Fonts.sansBold, fontSize: 12, color: BrandPalette.darkText },
   promoBox: { flexDirection: 'row', gap: 8, paddingVertical: 10 },
   promoInput: {
     flex: 1,
     height: 40,
     borderWidth: 1,
-    borderColor: 'rgba(255, 224, 190, 0.24)',
+    borderColor: BrandPalette.border,
     borderRadius: 12,
-    backgroundColor: 'rgba(42, 8, 7, 0.72)',
+    backgroundColor: BrandPalette.white,
     paddingHorizontal: 12,
     fontFamily: Fonts.sans,
     fontSize: 12,
-    color: '#FFF3DF',
+    color: BrandPalette.darkText,
   },
   summaryCard: {
-    backgroundColor: Burgundy.glassElevated,
+    backgroundColor: CustomerThemePalette.elevatedSurface,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorderBright,
+    borderColor: CustomerThemePalette.warmBorder,
     borderRadius: Radii.xl,
     padding: 16,
     marginTop: 14,
     gap: 8,
     overflow: 'hidden',
     position: 'relative',
+    ...Shadows.card,
   },
-  summaryHeading: { fontFamily: Fonts.serif, fontSize: 18, color: '#FFF3DF', marginBottom: 4 },
+  summaryHeading: { fontFamily: Fonts.serif, fontSize: 18, color: BrandPalette.darkText, marginBottom: 4 },
   priceRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  priceLabel: { fontFamily: Fonts.sans, fontSize: 12, color: 'rgba(255, 243, 223, 0.76)' },
-  priceValue: { fontFamily: Fonts.sansBold, fontSize: 12, color: '#FFF3DF' },
-  greenText: { color: '#A7E3B8' },
+  priceLabel: { fontFamily: Fonts.sans, fontSize: 12, color: BrandPalette.textSecondary },
+  priceValue: { fontFamily: Fonts.sansBold, fontSize: 12, color: BrandPalette.darkText },
+  greenText: { color: BrandPalette.emeraldDeep },
   totalRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 224, 190, 0.20)',
+    borderTopColor: BrandPalette.border,
     paddingTop: 10,
     marginTop: 4,
   },
-  totalLabel: { fontFamily: Fonts.sansBold, fontSize: 13, color: '#FFF3DF' },
-  totalValue: { fontFamily: Fonts.serif, fontSize: 21, color: '#F8D070' },
+  totalLabel: { fontFamily: Fonts.sansBold, fontSize: 13, color: BrandPalette.darkText },
+  totalValue: { fontFamily: Fonts.serif, fontSize: 21, color: BrandPalette.blueDark },
   footer: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: Burgundy.glassCapsule,
+    backgroundColor: BrandPalette.purple,
     borderTopWidth: 1,
-    borderTopColor: Burgundy.glassBorderBright,
+    borderTopColor: 'rgba(255, 255, 255, 0.2)',
     paddingHorizontal: 18,
     paddingTop: 12,
     alignItems: 'center',
     overflow: 'hidden',
+    ...Shadows.elevated,
   },
   footerInner: {
     width: '100%',
@@ -484,7 +615,61 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 16,
   },
-  footerSmall: { fontFamily: Fonts.sans, fontSize: 11, color: 'rgba(255, 243, 223, 0.72)' },
-  footerTotal: { fontFamily: Fonts.serif, fontSize: 21, color: '#FFF3DF' },
+  footerSmall: { fontFamily: Fonts.sans, fontSize: 11, color: 'rgba(255, 255, 255, 0.84)' },
+  footerTotal: { fontFamily: Fonts.serif, fontSize: 21, color: BrandPalette.white },
   checkoutBtn: { flex: 1 },
+  outOfStockWarningCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: BrandPalette.dangerSoft,
+    borderWidth: 1.5,
+    borderColor: '#FCA5A5',
+    borderRadius: Radii.lg,
+    padding: 13,
+    marginBottom: 12,
+  },
+  outOfStockWarningTitle: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 12.5,
+    color: BrandPalette.dangerDark,
+  },
+  outOfStockWarningText: {
+    fontFamily: Fonts.sans,
+    fontSize: 11.5,
+    lineHeight: 17,
+    color: BrandPalette.darkText,
+  },
+  cartRowUnavailable: {
+    borderColor: '#FCA5A5',
+    borderWidth: 1.5,
+  },
+  itemOutOfStockBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: BrandPalette.danger,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  itemOutOfStockBadgeText: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 9.5,
+    letterSpacing: 0.6,
+    color: BrandPalette.white,
+  },
+  itemUnavailableStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: BrandPalette.danger,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    marginBottom: 4,
+  },
+  itemUnavailableStripText: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 10,
+    color: BrandPalette.white,
+  },
 });

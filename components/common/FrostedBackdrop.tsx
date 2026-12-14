@@ -1,6 +1,5 @@
 import React from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
-import { BlurView } from 'expo-blur';
+import { StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 
 export type FrostedVariant = 'default' | 'elevated' | 'dark' | 'capsule' | 'input' | 'pill';
@@ -12,66 +11,33 @@ interface FrostedBackdropProps {
 }
 
 export function FrostedBackdrop({
-  intensity = 26,
   variant = 'default',
   highlightOpacity,
 }: FrostedBackdropProps) {
-  const topSheenAlpha =
-    highlightOpacity ??
-    (variant === 'capsule'
-      ? 0.28
-      : variant === 'elevated'
-      ? 0.26
-      : variant === 'pill'
-      ? 0.24
-      : variant === 'input'
-      ? 0.14
-      : variant === 'dark'
-      ? 0.16
-      : 0.2);
-
-  const midSheenAlpha = topSheenAlpha * 0.28;
-  const bottomTint =
-    variant === 'dark'
-      ? 'rgba(26, 4, 4, 0.24)'
+  const sheenAlpha =
+    highlightOpacity !== undefined
+      ? Math.min(highlightOpacity * 0.6, 0.24)
       : variant === 'capsule'
-      ? 'rgba(168, 22, 26, 0.12)'
-      : 'rgba(68, 12, 10, 0.10)';
+      ? 0.16
+      : variant === 'elevated'
+      ? 0.22
+      : 0.12;
+
+  const bottomTint =
+    variant === 'capsule'
+      ? 'rgba(91, 33, 182, 0.08)'
+      : variant === 'dark'
+      ? 'rgba(37, 99, 235, 0.04)'
+      : 'rgba(15, 23, 42, 0.015)';
 
   return (
     <View pointerEvents="none" style={styles.fill}>
-      {Platform.OS !== 'web' && (
-        <BlurView
-          intensity={intensity}
-          tint="dark"
-          experimentalBlurMethod="dimezisBlurView"
-          style={styles.fill}
-        />
-      )}
-
-      {/* Multi-layer translucent specular glass sheen */}
       <LinearGradient
-        colors={[
-          `rgba(255, 244, 228, ${topSheenAlpha})`,
-          `rgba(255, 232, 204, ${midSheenAlpha})`,
-          bottomTint,
-        ]}
-        locations={[0, 0.36, 1]}
-        start={{ x: 0.15, y: 0 }}
-        end={{ x: 0.85, y: 1 }}
+        colors={[`rgba(255, 255, 255, ${sheenAlpha})`, 'rgba(255, 255, 255, 0)', bottomTint]}
+        locations={[0, 0.45, 1]}
+        start={{ x: 0.5, y: 0 }}
+        end={{ x: 0.5, y: 1 }}
         style={styles.fill}
-      />
-
-      {/* Crisp upper-edge light reflection */}
-      <LinearGradient
-        colors={[
-          'rgba(255, 248, 238, 0.04)',
-          `rgba(255, 246, 232, ${Math.min(topSheenAlpha + 0.18, 0.48)})`,
-          'rgba(255, 248, 238, 0.04)',
-        ]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 0 }}
-        style={styles.topEdgeCatch}
       />
     </View>
   );
@@ -84,12 +50,5 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-  },
-  topEdgeCatch: {
-    position: 'absolute',
-    top: 0,
-    left: 10,
-    right: 10,
-    height: 1.5,
   },
 });

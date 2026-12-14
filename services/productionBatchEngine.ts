@@ -841,9 +841,11 @@ export function projectCustomerProductAvailability(
       }
     }
 
+    const manuallyUnavailable = product.manualOutOfStock === true || product.isAvailable === false;
+
     return {
       ...product,
-      isAvailable: totalSellableJars > 0,
+      isAvailable: manuallyUnavailable ? false : totalSellableJars > 0,
       activeBatchStockJars: totalSellableJars,
       sizeStockMap,
       shelfLifeInfo: bestShelfLife || product.shelfLifeInfo,

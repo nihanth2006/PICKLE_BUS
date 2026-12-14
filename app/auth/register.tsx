@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -9,64 +9,36 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Burgundy, Colors, Fonts, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
+import { BrandPalette, Burgundy, Colors, Fonts, Radii, Shadows, WebGlassStyle, ZoneGradients } from '@/constants/theme';
 import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
-import { BrandMark } from '@/components/common/BrandMark';
 import { ManufacturerOnboardingWizard } from '@/components/manufacturer/ManufacturerOnboardingWizard';
+import { RoleSelectionCarousel } from '@/components/auth/RoleSelectionCarousel';
 import { useAppStore } from '@/store/useAppStore';
 import {
+  CUSTOMER_GENDER_OPTIONS,
+  type CustomerGender,
   customerRegisterSchema,
   supplierRegisterSchema,
 } from '@/services';
+import {
+  ADMIN_SECURITY_NOTICE,
+  type RoleSlideId,
+} from '@/services/roleCarouselEngine';
 import { customerSupabaseRepository } from '@/data/repositories/customerSupabaseRepository';
+import { IMAGES } from '@/data/mock/images';
 
 type PublicRegistrationRole = 'customer' | 'supplier' | 'manufacturer';
 
-const PUBLIC_REGISTRATION_OPTIONS: {
-  role: PublicRegistrationRole;
-  title: string;
-  subtitle: string;
-  badge: string;
-  icon: keyof typeof Ionicons.glyphMap;
-  iconBg: string;
-  iconColor: string;
-}[] = [
-  {
-    role: 'customer',
-    title: 'Customer',
-    subtitle: 'Shop authentic Andhra pickles, save preferences & track deliveries',
-    badge: 'INSTANT ACCESS',
-    icon: 'cart-outline',
-    iconBg: Burgundy.goldSoft,
-    iconColor: Burgundy.goldLight,
-  },
-  {
-    role: 'supplier',
-    title: 'FPO / Supplier',
-    subtitle: 'Supply mangoes, chillies & cold-pressed oils with bank & Aadhaar KYC',
-    badge: 'B2B PARTNER',
-    icon: 'cube-outline',
-    iconBg: Burgundy.mintBg,
-    iconColor: Burgundy.mintText,
-  },
-  {
-    role: 'manufacturer',
-    title: 'Manufacturer',
-    subtitle: 'Register your pickle facility with GST, PAN, FSSAI & verification docs',
-    badge: 'APPROVAL REQUIRED',
-    icon: 'flask-outline',
-    iconBg: Burgundy.redBg,
-    iconColor: Burgundy.redText,
-  },
-];
 
 const SUPPLIER_TYPES = [
   'Farmer Producer Organization',
@@ -74,8 +46,20 @@ const SUPPLIER_TYPES = [
   'Individual Farmer',
 ];
 
+function parsePublicRegisterRoleParam(
+  raw?: string | string[] | null
+): PublicRegistrationRole | null {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (normalized === 'customer' || normalized === 'supplier' || normalized === 'manufacturer') {
+    return normalized;
+  }
+  return null;
+}
+
 export default function RegisterScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ role?: string | string[] }>();
   const insets = useSafeAreaInsets();
   const signIn = useAppStore((s) => s.signIn);
   const setCustomerUser = useAppStore((s) => s.setCustomerUser);
@@ -84,7 +68,9 @@ export default function RegisterScreen() {
   const hydrateCustomerFromSupabase = useAppStore((s) => s.hydrateCustomerFromSupabase);
   const showToast = useAppStore((s) => s.showToast);
 
-  const [selectedRole, setSelectedRole] = useState<PublicRegistrationRole | null>(null);
+  const [selectedRole, setSelectedRole] = useState<PublicRegistrationRole | null>(() =>
+    parsePublicRegisterRoleParam(params.role)
+  );
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [showCustomerPassword, setShowCustomerPassword] = useState(false);
@@ -92,10 +78,25 @@ export default function RegisterScreen() {
   const [supplierStep, setSupplierStep] = useState<1 | 2>(1);
   const [pendingEmailConfirm, setPendingEmailConfirm] = useState(false);
 
+  useEffect(() => {
+    const next = parsePublicRegisterRoleParam(params.role);
+    if (next) {
+      setSelectedRole(next);
+    }
+  }, [params.role]);
+
+  const handleRoleContinue = useCallback((roleId: RoleSlideId) => {
+    setSubmitError(null);
+    setPendingEmailConfirm(false);
+    setSupplierStep(1);
+    setSelectedRole(roleId);
+  }, []);
+
   const customerForm = useForm({
     resolver: zodResolver(customerRegisterSchema),
     defaultValues: {
       fullName: '',
+      gender: '' as CustomerGender,
       mobile: '',
       email: '',
       password: '',
@@ -130,6 +131,7 @@ export default function RegisterScreen() {
 
   const completeCustomer = async (values: {
     fullName: string;
+    gender: CustomerGender;
     mobile: string;
     email: string;
     password: string;
@@ -167,6 +169,7 @@ export default function RegisterScreen() {
       id: `demo-${values.email.trim().toLowerCase()}`,
       email: values.email.trim(),
       fullName: values.fullName.trim(),
+      gender: values.gender,
       mobile: values.mobile.trim(),
       role: 'customer',
       authorizedRoles: ['customer'],
@@ -338,78 +341,149 @@ export default function RegisterScreen() {
     }
   };
 
-  // Role Selection Landing (3 Public Roles Only)
+  // Role Selection Landing — Mobile-First 3D Sliding Role Carousel
   if (!selectedRole) {
     return (
-      <BurgundyCanvas style={styles.root}>
-        <TopBar
-          title="Create New Account"
-          showBack
-          onBack={() => (router.canGoBack() ? router.back() : router.replace('/auth/login'))}
+      <View style={styles.carouselScreenRoot}>
+        <LinearGradient
+          colors={[BrandPalette.emerald, BrandPalette.blue, BrandPalette.purple]}
+          locations={[0, 0.5, 1]}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+          style={StyleSheet.absoluteFill}
         />
+
+        {/* Subtle luminous studio sheen */}
+        <LinearGradient
+          colors={['rgba(255, 255, 255, 0.14)', 'rgba(255, 255, 255, 0.02)', 'rgba(124, 58, 237, 0.18)']}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        />
+
         <ScrollView
           contentContainerStyle={[
-            styles.pickerScroll,
-            { paddingBottom: Math.max(insets.bottom, 24) + 16 },
+            styles.carouselScrollContent,
+            {
+              paddingTop: Math.max(insets.top, 10) + 6,
+              paddingBottom: Math.max(insets.bottom, 16) + 14,
+            },
           ]}
           showsVerticalScrollIndicator={false}
+          bounces={false}
         >
-          <View style={styles.brandMini}>
-            <BrandMark />
+          {/* 1 & 2. Mobile Brand Header (MA INTI PACHALLU + PicklePro) */}
+          <View style={styles.mobileHeaderRow}>
+            <View style={styles.brandLockup}>
+              <View style={styles.brandJarBadge}>
+                <Image
+                  source={{ uri: IMAGES.brandJar }}
+                  style={styles.brandJarImg}
+                  contentFit="cover"
+                />
+              </View>
+              <View style={styles.brandTextCol}>
+                <Text style={styles.brandTelugu} numberOfLines={1}>
+                  మా ఇంటి పచ్చళ్ళు
+                </Text>
+                <Text style={styles.brandEnglish} numberOfLines={1}>
+                  MA INTI PACHALLU
+                </Text>
+                <View style={styles.brandSubRow}>
+                  <View style={styles.brandGoldRule} />
+                  <Text style={styles.brandPicklePro}>PicklePro</Text>
+                  <View style={styles.brandGoldRule} />
+                </View>
+              </View>
+            </View>
+
+            <Pressable
+              onPress={() =>
+                router.canGoBack() ? router.back() : router.replace('/auth/login')
+              }
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Back to Sign In"
+              style={({ pressed }) => [
+                styles.headerBackBtn,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Ionicons name="arrow-back" size={18} color={BrandPalette.white} />
+            </Pressable>
           </View>
 
-          <Text style={styles.kicker}>ROLE-BASED REGISTRATION</Text>
-          <Text style={styles.title}>Choose your account type</Text>
-          <Text style={styles.subtitle}>
-            Select how you participate in the MA INTI PACHALLU ecosystem. Each registration collects only the verification details required for your role.
+          {/* 3. Small Badge: ROLE-BASED REGISTRATION */}
+          <View style={styles.kickerPill}>
+            <Text style={styles.kickerPillText}>ROLE-BASED REGISTRATION</Text>
+          </View>
+
+          {/* 4. Main Heading */}
+          <Text style={styles.heroHeading}>Choose Your Account Type</Text>
+
+          {/* 5. Subtitle + Subtle White Flourish */}
+          <Text style={styles.heroSubtitle}>
+            Swipe and select the role that fits you in the MA INTI PACHALLU ecosystem.
           </Text>
+          <LinearGradient
+            colors={['rgba(255, 255, 255, 0)', 'rgba(255, 255, 255, 0.85)', 'rgba(255, 255, 255, 0)']}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            style={styles.heroFlourish}
+          />
 
-          <View style={styles.roleCards}>
-            {PUBLIC_REGISTRATION_OPTIONS.map((option) => (
+          {/* 6 & 7. Horizontal 3D Sliding Card Carousel + Pagination Dots */}
+          <RoleSelectionCarousel
+            initialIndex={0}
+            onSelectRoleContinue={handleRoleContinue}
+          />
+
+          {/* 8. Invitation-Only Administrator Security Notice */}
+          <View style={styles.securityNoticeCard}>
+            <View style={styles.securityIconWrap}>
+              <Ionicons name="lock-closed-outline" size={18} color={BrandPalette.purple} />
+            </View>
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={styles.securityNoticeText}>
+                {ADMIN_SECURITY_NOTICE}
+              </Text>
               <Pressable
-                key={option.role}
-                onPress={() => {
-                  setSubmitError(null);
-                  setPendingEmailConfirm(false);
-                  setSupplierStep(1);
-                  setSelectedRole(option.role);
-                }}
-                style={({ pressed }) => [styles.roleCard, pressed && styles.pressed]}
+                onPress={() =>
+                  router.push({
+                    pathname: '/auth/login',
+                    params: { role: 'verification_admin' },
+                  })
+                }
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel="Authorized Super Admin Sign In"
+                testID="register-admin-signin-link"
               >
-                <FrostedBackdrop intensity={24} />
-                <View style={[styles.roleIconBox, { backgroundColor: option.iconBg }]}>
-                  <Ionicons name={option.icon} size={23} color={option.iconColor} />
-                </View>
-                <View style={styles.roleCopy}>
-                  <View style={styles.roleHeadRow}>
-                    <Text style={styles.roleTitle}>{option.title}</Text>
-                    <View style={styles.roleTag}>
-                      <Text style={styles.roleTagText}>{option.badge}</Text>
-                    </View>
-                  </View>
-                  <Text style={styles.roleSub}>{option.subtitle}</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={Burgundy.creamMuted} />
+                <Text style={styles.adminPortalLink}>Authorized Super Admin Sign In →</Text>
               </Pressable>
-            ))}
+            </View>
           </View>
 
-          <View style={styles.adminInviteNotice}>
-            <FrostedBackdrop variant="elevated" intensity={24} />
-            <Ionicons name="lock-closed-outline" size={16} color={Burgundy.goldLight} />
-            <Text style={styles.adminInviteText}>
-              Verification Administrator accounts are invitation-only and assigned exclusively by an authorized Super Admin.
-            </Text>
-          </View>
-
-          <View style={styles.loginBackRow}>
-            <Text style={styles.loginBackLabel}>Already have an account? </Text>
-            <Pressable onPress={() => router.replace('/auth/login')}>
-              <Text style={styles.loginBackLink}>Sign In</Text>
+          {/* 9. Already have an account? Sign In */}
+          <View style={styles.bottomSignInRow}>
+            <Text style={styles.bottomSignInPrompt}>Already have an account?</Text>
+            <Pressable
+              onPress={() => router.replace('/auth/login')}
+              accessibilityRole="button"
+              accessibilityLabel="Sign In"
+              testID="role-signin-btn"
+              style={({ pressed }) => [
+                styles.bottomSignInPill,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.bottomSignInBtnText}>Sign In</Text>
+              <Ionicons name="arrow-forward" size={14} color={BrandPalette.purple} />
             </Pressable>
           </View>
         </ScrollView>
-      </BurgundyCanvas>
+      </View>
     );
   }
 
@@ -489,6 +563,54 @@ export default function RegisterScreen() {
                 {customerForm.formState.errors.fullName && (
                   <Text style={styles.err}>
                     {customerForm.formState.errors.fullName.message}
+                  </Text>
+                )}
+              </View>
+
+              <View style={styles.field}>
+                <Text style={styles.label}>Gender *</Text>
+                <Controller
+                  control={customerForm.control}
+                  name="gender"
+                  render={({ field: { onChange, value } }) => (
+                    <View style={styles.genderRow} accessibilityRole="radiogroup" accessibilityLabel="Gender">
+                      {CUSTOMER_GENDER_OPTIONS.map((option) => {
+                        const selected = value === option;
+                        return (
+                          <Pressable
+                            key={option}
+                            onPress={() => onChange(option)}
+                            accessibilityRole="radio"
+                            accessibilityLabel={option}
+                            accessibilityState={{ checked: selected, selected }}
+                            testID={`customer-gender-${option.toLowerCase()}`}
+                            style={({ pressed }) => [
+                              styles.genderOption,
+                              selected && styles.genderOptionSelected,
+                              customerForm.formState.errors.gender && !selected && styles.genderOptionErr,
+                              pressed && styles.pressed,
+                            ]}
+                          >
+                            <View style={[styles.genderRadio, selected && styles.genderRadioSelected]}>
+                              {selected && <View style={styles.genderRadioDot} />}
+                            </View>
+                            <Text
+                              style={[
+                                styles.genderOptionText,
+                                selected && styles.genderOptionTextSelected,
+                              ]}
+                            >
+                              {option}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  )}
+                />
+                {customerForm.formState.errors.gender && (
+                  <Text style={styles.err}>
+                    {customerForm.formState.errors.gender.message}
                   </Text>
                 )}
               </View>
@@ -1097,12 +1219,192 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'transparent',
   },
-  pickerScroll: {
-    paddingHorizontal: 20,
-    paddingTop: 14,
+  carouselScreenRoot: {
+    flex: 1,
+    backgroundColor: BrandPalette.emerald,
+  },
+  carouselScrollContent: {
     width: '100%',
-    maxWidth: 460,
+    maxWidth: 430,
     alignSelf: 'center',
+    alignItems: 'center',
+    flexGrow: 1,
+    justifyContent: 'space-between',
+  },
+  mobileHeaderRow: {
+    width: '100%',
+    paddingHorizontal: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  brandLockup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  brandJarBadge: {
+    width: 42,
+    height: 42,
+    borderRadius: 11,
+    overflow: 'hidden',
+    borderWidth: 1.5,
+    borderColor: BrandPalette.white,
+    backgroundColor: BrandPalette.warmCream,
+    ...Shadows.card,
+  },
+  brandJarImg: {
+    width: '100%',
+    height: '100%',
+  },
+  brandTextCol: {
+    alignItems: 'flex-start',
+  },
+  brandTelugu: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 10.5,
+    color: BrandPalette.warmCream,
+    lineHeight: 13,
+  },
+  brandEnglish: {
+    fontFamily: Fonts.serif,
+    fontSize: 15,
+    color: BrandPalette.white,
+    letterSpacing: 0.7,
+    lineHeight: 17,
+  },
+  brandSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 1,
+  },
+  brandGoldRule: {
+    width: 24,
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.55)',
+  },
+  brandPicklePro: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 10.5,
+    color: BrandPalette.warmCream,
+    letterSpacing: 0.4,
+  },
+  headerBackBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.36)',
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  kickerPill: {
+    backgroundColor: BrandPalette.white,
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+    borderRadius: 999,
+    marginBottom: 8,
+    ...Shadows.card,
+  },
+  kickerPillText: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 10.5,
+    letterSpacing: 1.1,
+    color: BrandPalette.emeraldDark,
+  },
+  heroHeading: {
+    fontFamily: Fonts.serif,
+    fontSize: 27,
+    lineHeight: 32,
+    color: BrandPalette.white,
+    textAlign: 'center',
+    paddingHorizontal: 18,
+    marginBottom: 5,
+  },
+  heroSubtitle: {
+    fontFamily: Fonts.sans,
+    fontSize: 12.5,
+    lineHeight: 17.5,
+    color: 'rgba(255, 255, 255, 0.90)',
+    textAlign: 'center',
+    paddingHorizontal: 26,
+    maxWidth: 344,
+  },
+  heroFlourish: {
+    width: 82,
+    height: 2,
+    borderRadius: 99,
+    marginTop: 7,
+    marginBottom: 4,
+  },
+  securityNoticeCard: {
+    width: '90%',
+    maxWidth: 368,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
+    borderWidth: 1,
+    borderColor: BrandPalette.borderPurple,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 11,
+  },
+  securityIconWrap: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: BrandPalette.purpleSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  securityNoticeText: {
+    fontFamily: Fonts.sans,
+    fontSize: 11.2,
+    lineHeight: 15.5,
+    color: BrandPalette.textSecondary,
+  },
+  adminPortalLink: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 11.5,
+    color: BrandPalette.purple,
+  },
+  bottomSignInRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    paddingHorizontal: 18,
+  },
+  bottomSignInPrompt: {
+    fontFamily: Fonts.sans,
+    fontSize: 13,
+    color: 'rgba(255, 255, 255, 0.92)',
+  },
+  bottomSignInPill: {
+    minHeight: 40,
+    paddingHorizontal: 18,
+    borderRadius: 999,
+    borderWidth: 1.3,
+    borderColor: BrandPalette.white,
+    backgroundColor: BrandPalette.white,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  bottomSignInBtnText: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 13,
+    color: BrandPalette.purple,
+  },
+  pressed: {
+    opacity: 0.85,
   },
   scroll: {
     paddingHorizontal: 20,
@@ -1110,9 +1412,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 460,
     alignSelf: 'center',
-  },
-  brandMini: {
-    marginBottom: 14,
   },
   kicker: {
     fontFamily: Fonts.sansBold,
@@ -1134,104 +1433,6 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     color: Burgundy.creamSoft,
     marginBottom: 18,
-  },
-  roleCards: {
-    gap: 11,
-  },
-  roleCard: {
-    backgroundColor: Burgundy.glass,
-    borderWidth: 1,
-    borderColor: Burgundy.glassBorderBright,
-    borderRadius: Radii.lg,
-    padding: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    overflow: 'hidden',
-    position: 'relative',
-    ...Shadows.card,
-    ...WebGlassStyle.card(22),
-  },
-  pressed: {
-    opacity: 0.85,
-  },
-  roleIconBox: {
-    width: 46,
-    height: 46,
-    borderRadius: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  roleCopy: {
-    flex: 1,
-    gap: 4,
-  },
-  roleHeadRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flexWrap: 'wrap',
-  },
-  roleTitle: {
-    fontFamily: Fonts.sansBold,
-    fontSize: 14,
-    color: Burgundy.cream,
-  },
-  roleTag: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: Radii.pill,
-    backgroundColor: Burgundy.glassDark,
-    borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
-  },
-  roleTagText: {
-    fontFamily: Fonts.sansBold,
-    fontSize: 9,
-    color: Burgundy.goldLight,
-  },
-  roleSub: {
-    fontFamily: Fonts.sans,
-    fontSize: 11,
-    lineHeight: 16,
-    color: Burgundy.creamSoft,
-  },
-  adminInviteNotice: {
-    marginTop: 16,
-    padding: 13,
-    borderRadius: Radii.md,
-    backgroundColor: Burgundy.glassElevated,
-    borderWidth: 1,
-    borderColor: Burgundy.glassBorderStrong,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    overflow: 'hidden',
-    position: 'relative',
-    ...WebGlassStyle.card(20),
-  },
-  adminInviteText: {
-    flex: 1,
-    fontFamily: Fonts.sans,
-    fontSize: 11,
-    lineHeight: 16,
-    color: Burgundy.creamSoft,
-  },
-  loginBackRow: {
-    marginTop: 22,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  loginBackLabel: {
-    fontFamily: Fonts.sans,
-    fontSize: 13,
-    color: Burgundy.creamSoft,
-  },
-  loginBackLink: {
-    fontFamily: Fonts.sansBold,
-    fontSize: 13,
-    color: Burgundy.goldLight,
   },
   progressWrap: {
     paddingBottom: 10,
@@ -1352,6 +1553,58 @@ const styles = StyleSheet.create({
     color: Burgundy.mintText,
     marginTop: 5,
   },
+  genderRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  genderOption: {
+    flex: 1,
+    height: 47,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
+    borderRadius: Radii.md,
+    backgroundColor: Burgundy.glassInput,
+    paddingHorizontal: 13,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  genderOptionSelected: {
+    borderWidth: 1.5,
+    borderColor: BrandPalette.blue,
+    backgroundColor: BrandPalette.blueSoft,
+  },
+  genderOptionErr: {
+    borderColor: Colors.chiliRed,
+  },
+  genderRadio: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 1.5,
+    borderColor: Burgundy.glassBorderBright,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: BrandPalette.white,
+  },
+  genderRadioSelected: {
+    borderColor: BrandPalette.blue,
+  },
+  genderRadioDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    backgroundColor: BrandPalette.blue,
+  },
+  genderOptionText: {
+    fontFamily: Fonts.sansMedium,
+    fontSize: 13,
+    color: Burgundy.cream,
+  },
+  genderOptionTextSelected: {
+    fontFamily: Fonts.sansBold,
+    color: BrandPalette.blueDark,
+  },
   pillRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1366,8 +1619,8 @@ const styles = StyleSheet.create({
     backgroundColor: Burgundy.glassDark,
   },
   typeChipOn: {
-    backgroundColor: Burgundy.chilliRed,
-    borderColor: Burgundy.gold,
+    backgroundColor: BrandPalette.blue,
+    borderColor: BrandPalette.blue,
   },
   typeText: {
     fontFamily: Fonts.sansMedium,
@@ -1375,7 +1628,7 @@ const styles = StyleSheet.create({
     color: Burgundy.creamSoft,
   },
   typeTextOn: {
-    color: Burgundy.cream,
+    color: BrandPalette.white,
     fontFamily: Fonts.sansBold,
   },
   checkRow: {

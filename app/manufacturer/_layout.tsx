@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { Stack, usePathname, useRouter } from 'expo-router';
 import { Colors } from '@/constants/theme';
+import { ManufacturerThemePalette } from '@/components/common/newManufacturerThemeCanvas';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { useAppStore } from '@/store/useAppStore';
 
@@ -28,31 +29,51 @@ export default function ManufacturerLayout() {
   }, [isLoggedInSupabaseMfg, isApproved, pathname, router]);
 
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#300B0A' } }}>
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        contentStyle: {
+          backgroundColor: isAdmin ? Colors.cream : ManufacturerThemePalette.creamBase,
+        },
+      }}
+    >
       <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="newSupplierHub" />
+      <Stack.Screen name="newSupplierIngredientDetails" />
+      <Stack.Screen name="newMyIngredientRequests" />
+      <Stack.Screen name="newManufacturerChatInbox" />
+      <Stack.Screen name="newManufacturerChatConversation" />
+      <Stack.Screen name="newOpenRequests" />
+      <Stack.Screen name="newOpenRequestDetails" />
+      <Stack.Screen name="newCreateOpenRequest" />
+      <Stack.Screen name="newBatchDetails" />
+      <Stack.Screen name="newVerifiedBatches" />
+      <Stack.Screen name="newBatchRecipeVerification" />
+      <Stack.Screen name="newRecipeManagement" />
+      <Stack.Screen name="newRecipeDetails" />
+      <Stack.Screen name="newRecipeVersion" />
+      <Stack.Screen name="newMonthlySalesPlanner" />
+      <Stack.Screen name="newPurchaseOrders" />
+      <Stack.Screen name="newPurchaseOrderDetails" />
+      <Stack.Screen name="newMaterialReceiving" />
+      <Stack.Screen name="newRawMaterialInventory" />
+      <Stack.Screen name="newProductionManagement" />
+      <Stack.Screen name="newPreservationManagement" />
+      <Stack.Screen name="newQualityFinishedStock" />
+      <Stack.Screen name="newCustomerExploreStock" />
+      <Stack.Screen name="newOutStockManagement" />
+      <Stack.Screen name="newCustomerOrders" />
+      <Stack.Screen name="newCustomerOrderDetails" />
       <Stack.Screen name="onboarding-status" />
-      <Stack.Screen name="products" />
       <Stack.Screen name="admin-approvals" />
       <Stack.Screen name="taste-submissions" />
       <Stack.Screen name="taste-approvals" />
-      <Stack.Screen name="create-batch" />
-      <Stack.Screen name="batch/[id]" />
-      <Stack.Screen name="production/batches/[batchId]/index" />
-      <Stack.Screen name="production/batches/[batchId]/reconciliation" />
-      <Stack.Screen name="production/batches/[batchId]/release" />
-      <Stack.Screen name="procurement" />
-      <Stack.Screen name="supplier-marketplace" />
-      <Stack.Screen name="quotation-comparison" />
-      <Stack.Screen name="purchase-orders" />
       <Stack.Screen name="complaints" />
       <Stack.Screen name="profile" />
       <Stack.Screen name="settings" />
-      <Stack.Screen name="tools/packaging-inspection" />
-      <Stack.Screen name="tools/invoice-ocr" />
       <Stack.Screen name="tools/cost-simulator" />
       <Stack.Screen name="tools/notebook-digitization" />
       <Stack.Screen name="demand-forecasting" />
-      <Stack.Screen name="slow-moving-stock" />
       <Stack.Screen name="taste-complaint-classification" />
     </Stack>
   );

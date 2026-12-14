@@ -4,7 +4,10 @@ import { useLocalSearchParams } from 'expo-router';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
-import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import {
+  CustomerThemePalette,
+  NewCustomerThemeCanvas,
+} from '@/components/common/newCustomerThemeCanvas';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
@@ -15,6 +18,23 @@ import { pickLocalFile, uploadCustomerMedia } from '@/lib/supabaseStorage';
 import { useAppStore } from '@/store/useAppStore';
 
 const REASONS = ['Damaged jar', 'Oil leakage', 'Wrong item delivered', 'Seal broken'];
+
+function formatOrderDate(dateStr?: string): string {
+  if (!dateStr) return 'Recent';
+  const trimmed = dateStr.trim();
+  if (/^\d{1,2}\s+[A-Za-z]{3}\s+\d{4}$/.test(trimmed)) {
+    return trimmed;
+  }
+  const parsed = new Date(trimmed);
+  if (!isNaN(parsed.getTime())) {
+    const day = String(parsed.getDate()).padStart(2, '0');
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const month = months[parsed.getMonth()];
+    const year = parsed.getFullYear();
+    return `${day} ${month} ${year}`;
+  }
+  return trimmed;
+}
 
 export default function CustomerReturnsScreen() {
   const params = useLocalSearchParams<{ orderId?: string }>();
@@ -107,24 +127,54 @@ export default function CustomerReturnsScreen() {
   };
 
   return (
-    <BurgundyCanvas style={styles.root}>
+    <NewCustomerThemeCanvas variant="account" style={styles.root}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={{ flex: 1 }}
       >
         <TopBar title="Returns & refunds" showBack />
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-          <Text style={styles.title}>Request a return or replacement</Text>
-          <Text style={styles.subtitle}>
-            Select the order and item bought from your account to log an issue with photo evidence.
-          </Text>
+          <View style={styles.formCard}>
+            <Text style={styles.title}>Request a return or replacement</Text>
+            <Text style={styles.subtitle}>
+              Select the order and item bought from your account to log an issue with photo evidence.
+            </Text>
 
-          <Text style={styles.label}>Select order</Text>
-          <FilterChips
-            options={orders.map((o) => `#${o.id}`)}
-            selected={`#${selectedOrder}`}
-            onSelect={(val) => setSelectedOrder(val.replace('#', ''))}
-          />
+            <Text style={styles.label}>Select order</Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.orderChipsContainer}
+          >
+            {orders.map((o) => {
+              const isSelected = o.id === selectedOrder;
+              return (
+                <Pressable
+                  key={o.id}
+                  onPress={() => setSelectedOrder(o.id)}
+                  style={[
+                    styles.orderChipCard,
+                    isSelected && styles.orderChipCardSelected,
+                    isSelected &&
+                      Platform.OS === 'web' &&
+                      ({
+                        boxShadow: '0 8px 24px rgba(16, 185, 129, 0.40), 0 0 0 1px #10B981',
+                      } as any),
+                  ]}
+                >
+                  <Text style={[styles.orderChipId, isSelected && styles.orderChipIdSelected]}>
+                    #{o.id}
+                  </Text>
+                  <Text style={[styles.orderChipDateLabel, isSelected && styles.orderChipDateLabelSelected]}>
+                    Order date
+                  </Text>
+                  <Text style={[styles.orderChipDate, isSelected && styles.orderChipDateSelected]}>
+                    {formatOrderDate(o.date)}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
 
           <Text style={styles.label}>Select item from order</Text>
           <View style={styles.itemList}>
@@ -187,8 +237,11 @@ export default function CustomerReturnsScreen() {
           </Pressable>
 
           <Button title="Submit return request" fullWidth onPress={handleSubmit} />
+          </View>
 
-          <Text style={styles.sectionTitle}>Your return requests</Text>
+          <View style={styles.sectionHeaderPill}>
+            <Text style={styles.sectionTitle}>Your return requests</Text>
+          </View>
           {returns.map((r) => (
             <View key={r.id} style={styles.card}>
               <FrostedBackdrop />
@@ -212,15 +265,33 @@ export default function CustomerReturnsScreen() {
           ))}
         </ScrollView>
       </KeyboardAvoidingView>
-    </BurgundyCanvas>
+    </NewCustomerThemeCanvas>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
   scroll: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 34 },
-  title: { fontFamily: Fonts.serif, fontSize: 25, color: Burgundy.cream },
-  subtitle: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft, marginTop: 4, marginBottom: 14 },
+  formCard: {
+    backgroundColor: CustomerThemePalette.elevatedSurface,
+    borderWidth: 1,
+    borderColor: CustomerThemePalette.warmBorder,
+    borderRadius: Radii.xl,
+    padding: 16,
+  },
+  sectionHeaderPill: {
+    alignSelf: 'flex-start',
+    backgroundColor: CustomerThemePalette.elevatedSurface,
+    borderWidth: 1,
+    borderColor: CustomerThemePalette.warmBorder,
+    borderRadius: Radii.lg,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    marginTop: 20,
+    marginBottom: 10,
+  },
+  title: { fontFamily: Fonts.serif, fontSize: 23, color: Burgundy.cream },
+  subtitle: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft, marginTop: 4, marginBottom: 10 },
   label: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream, marginTop: 12, marginBottom: 6 },
   itemList: { gap: 8, marginBottom: 4 },
   itemCard: {
@@ -228,17 +299,17 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Burgundy.glass,
+    backgroundColor: CustomerThemePalette.cardSurface,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
+    borderColor: CustomerThemePalette.warmBorder,
     borderRadius: Radii.md,
     padding: 10,
     gap: 12,
     ...WebGlassStyle.card(Radii.md),
   },
   itemCardActive: {
-    borderColor: Burgundy.goldLight,
-    backgroundColor: 'rgba(168, 22, 26, 0.45)',
+    borderColor: '#2563EB',
+    backgroundColor: '#EFF6FF',
   },
   itemThumb: { width: 44, height: 44, borderRadius: 8, backgroundColor: Burgundy.wineDeep },
   itemInfo: { flex: 1, gap: 2 },
@@ -275,13 +346,13 @@ const styles = StyleSheet.create({
   },
   uploadTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.goldLight },
   uploadSub: { fontFamily: Fonts.sans, fontSize: 10, color: Burgundy.creamSoft },
-  sectionTitle: { fontFamily: Fonts.serif, fontSize: 20, color: Burgundy.cream, marginTop: 24, marginBottom: 10 },
+  sectionTitle: { fontFamily: Fonts.serif, fontSize: 19, color: Burgundy.cream },
   card: {
     position: 'relative',
     overflow: 'hidden',
-    backgroundColor: Burgundy.glass,
+    backgroundColor: CustomerThemePalette.cardSurface,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
+    borderColor: CustomerThemePalette.warmBorder,
     borderRadius: Radii.xl,
     padding: 13,
     marginBottom: 10,
@@ -296,4 +367,68 @@ const styles = StyleSheet.create({
   cardProduct: { fontFamily: Fonts.serif, fontSize: 16, color: Burgundy.cream },
   cardMeta: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight },
   cardNotes: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft },
+  orderChipsContainer: {
+    gap: 12,
+    paddingVertical: 6,
+    paddingHorizontal: 2,
+    marginBottom: 10,
+  },
+  orderChipCard: {
+    minWidth: 142,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: 'rgba(214, 184, 146, 0.65)',
+    borderRadius: Radii.lg,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    overflow: 'hidden',
+    position: 'relative',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    elevation: 2,
+    ...(Platform.OS === 'web'
+      ? ({
+          boxShadow: '0 2px 8px rgba(0, 0, 0, 0.04)',
+          transition: 'all 0.2s ease-in-out',
+        } as any)
+      : {}),
+  },
+  orderChipCardSelected: {
+    borderColor: '#10B981',
+    borderWidth: 2,
+    backgroundColor: '#F0FDF4',
+    shadowColor: '#10B981',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.45,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  orderChipId: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 13,
+    color: '#1F2937',
+    marginBottom: 4,
+  },
+  orderChipIdSelected: {
+    color: '#065F46',
+  },
+  orderChipDateLabel: {
+    fontFamily: Fonts.sansMedium,
+    fontSize: 11,
+    color: '#6B7280',
+  },
+  orderChipDateLabelSelected: {
+    color: '#047857',
+  },
+  orderChipDate: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 12,
+    color: '#111827',
+    marginTop: 2,
+  },
+  orderChipDateSelected: {
+    color: '#064E3B',
+  },
 });

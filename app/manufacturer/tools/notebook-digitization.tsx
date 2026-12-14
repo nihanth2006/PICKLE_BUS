@@ -25,6 +25,7 @@ import {
   downloadNotebookExcelFile,
   roundAmount,
 } from '@/services/notebookExcelService';
+import { classifyNonJsonOcrResponse } from '@/services/notebookOcrParser';
 import { translateStatus, useTranslation } from '@/lib/i18n';
 
 const SAMPLE_LEDGER_ASSET = '/assets/aistudio/Handwritten_Pickle_Sales_Register_de547fc2.png';
@@ -182,25 +183,42 @@ export default function NotebookDigitizationScreen() {
         headers.Authorization = `Bearer ${bearerToken}`;
       }
 
-      const response = await fetch('/api/manufacturer/tools/notebook-ocr', {
-        method: 'POST',
-        headers,
-        cache: 'no-store',
-        body: JSON.stringify({
-          base64Data: payloadBase64,
-          mimeType: payloadMime,
-          fileName,
-        }),
+      const requestBody = JSON.stringify({
+        base64Data: payloadBase64,
+        mimeType: payloadMime,
+        fileName,
       });
 
-      const rawBody = await response.text();
+      let response: Response | null = null;
+      let rawBody = '';
       let data: any = null;
-      try {
-        data = rawBody ? JSON.parse(rawBody) : null;
-      } catch {
-        throw new Error(
-          `OCR endpoint returned non-JSON response (HTTP ${response.status}).`
-        );
+
+      for (let attempt = 0; attempt < 2; attempt++) {
+        response = await fetch('/api/manufacturer/tools/notebook-ocr', {
+          method: 'POST',
+          headers,
+          cache: 'no-store',
+          body: requestBody,
+        });
+
+        rawBody = await response.text();
+        try {
+          data = rawBody ? JSON.parse(rawBody) : null;
+          break;
+        } catch {
+          const isWarmup =
+            rawBody.toLowerCase().includes('starting server') ||
+            rawBody.toLowerCase().includes('warmup');
+          if (isWarmup && attempt === 0) {
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+            continue;
+          }
+          throw new Error(classifyNonJsonOcrResponse(rawBody, response.status));
+        }
+      }
+
+      if (!response) {
+        throw new Error(t('manufacturer.notebookOcr.ocrFailed'));
       }
 
       if (!response.ok || !data?.ok) {

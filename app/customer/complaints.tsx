@@ -4,7 +4,10 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
-import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import {
+  CustomerThemePalette,
+  NewCustomerThemeCanvas,
+} from '@/components/common/newCustomerThemeCanvas';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
@@ -98,19 +101,20 @@ export default function CustomerComplaintsScreen() {
   };
 
   return (
-    <BurgundyCanvas style={styles.root}>
+    <NewCustomerThemeCanvas variant="account" style={styles.root}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={{ flex: 1 }}
       >
         <TopBar title="Product complaints" showBack />
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-          <Text style={styles.title}>Report a product concern</Text>
-          <Text style={styles.subtitle}>
-            Share accurate details and batch/lot reference if visible on the jar label.
-          </Text>
+          <View style={styles.formCard}>
+            <Text style={styles.title}>Report a product concern</Text>
+            <Text style={styles.subtitle}>
+              Share accurate details and batch/lot reference if visible on the jar label.
+            </Text>
 
-          <View style={styles.tasteCallout}>
+            <View style={styles.tasteCallout}>
             <FrostedBackdrop variant="elevated" intensity={24} />
             <Text style={styles.tasteCalloutTitle}>
               Looking for specific Taste & Sensory Feedback?
@@ -188,8 +192,11 @@ export default function CustomerComplaintsScreen() {
               onPress={handleSubmit(onSubmit)}
             />
           </View>
+          </View>
 
-          <Text style={styles.sectionTitle}>Recorded complaints</Text>
+          <View style={styles.sectionHeaderPill}>
+            <Text style={styles.sectionTitle}>Recorded complaints</Text>
+          </View>
           {complaints.map((c) => (
             <View key={c.id} style={styles.card}>
               <FrostedBackdrop />
@@ -209,14 +216,32 @@ export default function CustomerComplaintsScreen() {
           ))}
         </ScrollView>
       </KeyboardAvoidingView>
-    </BurgundyCanvas>
+    </NewCustomerThemeCanvas>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
   scroll: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 34 },
-  title: { fontFamily: Fonts.serif, fontSize: 25, color: Burgundy.cream },
+  formCard: {
+    backgroundColor: CustomerThemePalette.elevatedSurface,
+    borderWidth: 1,
+    borderColor: CustomerThemePalette.warmBorder,
+    borderRadius: Radii.xl,
+    padding: 16,
+  },
+  sectionHeaderPill: {
+    alignSelf: 'flex-start',
+    backgroundColor: CustomerThemePalette.elevatedSurface,
+    borderWidth: 1,
+    borderColor: CustomerThemePalette.warmBorder,
+    borderRadius: Radii.lg,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    marginTop: 20,
+    marginBottom: 10,
+  },
+  title: { fontFamily: Fonts.serif, fontSize: 23, color: Burgundy.cream },
   subtitle: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft, marginTop: 4, marginBottom: 10 },
   tasteCallout: {
     position: 'relative',
@@ -260,13 +285,13 @@ const styles = StyleSheet.create({
   },
   err: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.redText, marginTop: 4 },
   btnWrap: { marginTop: 16 },
-  sectionTitle: { fontFamily: Fonts.serif, fontSize: 20, color: Burgundy.cream, marginTop: 24, marginBottom: 10 },
+  sectionTitle: { fontFamily: Fonts.serif, fontSize: 19, color: Burgundy.cream },
   card: {
     position: 'relative',
     overflow: 'hidden',
-    backgroundColor: Burgundy.glass,
+    backgroundColor: CustomerThemePalette.cardSurface,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
+    borderColor: CustomerThemePalette.warmBorder,
     borderRadius: Radii.xl,
     padding: 13,
     marginBottom: 10,

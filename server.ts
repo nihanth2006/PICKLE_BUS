@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -5,9 +6,56 @@ import { createRequire } from 'node:module';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { createProxyMiddleware } from 'http-proxy-middleware';
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import type * as RazorpayHelpers from './services/newRazorpayHelpers';
+import type * as OutOfStockRules from './services/newOutOfStockRules';
+import type * as ProcurementChainRules from './services/newProcurementChainRules';
+import type * as ManufacturerAnalyticsEngine from './services/newManufacturerAnalyticsEngine';
+import type * as CustomerOrderRules from './services/newCustomerOrderRules';
+import type * as OrderInvoicePdf from './services/newOrderInvoicePdf';
 
 const require = createRequire(import.meta.url);
+const {
+  computeRazorpayOrderTotals,
+  isCustomerOrdersCheckConstraintError,
+  isMissingPaymentColumnError,
+  isPermissionDeniedError,
+  resolveRazorpayCredentials,
+  verifyRazorpaySignature,
+} = require('./services/newRazorpayHelpers.ts') as typeof RazorpayHelpers;
+const {
+  canManufacturerMarkAvailable,
+  evaluateProductAvailability,
+  planBackInStockNotifications,
+  validateCartAvailability,
+} = require('./services/newOutOfStockRules.ts') as typeof OutOfStockRules;
+const {
+  buildReceiptIdempotencyKey,
+  calculateMaterialReceiptUpdate,
+  resolveReceivingActionMode,
+  validatePrivateRequestRouting,
+} = require('./services/newProcurementChainRules.ts') as typeof ProcurementChainRules;
+const {
+  computeManufacturerAnalytics,
+  resolveDateRange,
+} = require('./services/newManufacturerAnalyticsEngine.ts') as typeof ManufacturerAnalyticsEngine;
+const {
+  buildAuthoritativeInvoiceSnapshot,
+  buildOrderTrackingTimeline,
+  calculateAuthoritativeOrderTotals,
+  filterManufacturerCustomerOrders,
+  formatWeightFromGrams,
+  generateInvoiceNumber,
+  generateOrderNumber,
+  getOrderStatusLabel,
+  groupCheckoutItemsByManufacturer,
+  normalizeOrderStatus,
+  parseSizeWeightGrams,
+  validateOrderStatusTransition,
+} = require('./services/newCustomerOrderRules.ts') as typeof CustomerOrderRules;
+const {
+  generateOrderInvoicePdfBytes,
+} = require('./services/newOrderInvoicePdf.ts') as typeof OrderInvoicePdf;
 const ROOT_DIR = process.cwd();
 
 function loadLocalEnvFiles(): void {
@@ -51,6 +99,11 @@ const SUPABASE_URL = (
   ''
 ).trim();
 const SUPABASE_SERVICE_ROLE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+const SUPABASE_ANON_KEY = (
+  process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ||
+  process.env.SUPABASE_ANON_KEY ||
+  ''
+).trim();
 
 function getSupabaseAdminClient(): SupabaseClient | null {
   if (!SUPABASE_URL.startsWith('http') || SUPABASE_SERVICE_ROLE_KEY.length < 20) {
@@ -64,8 +117,47 @@ function getSupabaseAdminClient(): SupabaseClient | null {
   });
 }
 
+function getSupabaseUserClient(token: string): SupabaseClient | null {
+  const apiKey = SUPABASE_ANON_KEY || SUPABASE_SERVICE_ROLE_KEY;
+  if (!SUPABASE_URL.startsWith('http') || apiKey.length < 20 || !token) {
+    return null;
+  }
+  return createClient(SUPABASE_URL, apiKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+    global: {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    },
+  });
+}
+
+function getSupabaseAnonClient(): SupabaseClient | null {
+  if (!SUPABASE_URL.startsWith('http') || SUPABASE_ANON_KEY.length < 20) {
+    return null;
+  }
+  return createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  });
+}
+
+function getGeminiApiKey(): string {
+  return (
+    process.env.GEMINI_API_KEY ||
+    process.env.GOOGLE_API_KEY ||
+    process.env.API_KEY ||
+    ''
+  ).trim();
+}
+
 function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  const apiKey = getGeminiApiKey();
   if (!apiKey) return null;
   return new GoogleGenAI({
     apiKey,
@@ -75,6 +167,38 @@ function getGeminiClient(): GoogleGenAI | null {
       },
     },
   });
+}
+
+function toProxySafeApiStatus(status: number): number {
+  if (status === 403) return 401;
+  if (status === 502 || status === 503 || status === 504) return 500;
+  if (status >= 400 && status < 600) return status;
+  return 500;
+}
+
+function parseGeminiJsonOutput(rawText: string): Record<string, any> | null {
+  const trimmed = (rawText || '').trim();
+  if (!trimmed) return null;
+  const withoutFences = trimmed
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    const parsed = JSON.parse(withoutFences);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    const firstBrace = withoutFences.indexOf('{');
+    const lastBrace = withoutFences.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      try {
+        const sliced = JSON.parse(withoutFences.slice(firstBrace, lastBrace + 1));
+        return sliced && typeof sliced === 'object' ? sliced : null;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
 }
 
 const ALLOWED_OCR_MIME_TYPES = new Set([
@@ -93,6 +217,8 @@ const VERIFICATION_ROLE_IDS = ['manufacturer_verification_admin', 'verification_
 
 interface AuthenticatedRequest extends Request {
   callerUser?: User;
+  callerToken?: string;
+  userClient?: SupabaseClient | null;
   supabaseAdmin?: SupabaseClient;
 }
 
@@ -239,31 +365,106 @@ app.post(
       const supabaseAdmin = getSupabaseAdminClient();
       const authHeader = req.headers.authorization || '';
       const token = authHeader.replace(/^Bearer\s+/i, '').trim();
-      if (supabaseAdmin && token) {
-        const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(token);
+      const userClient = token ? getSupabaseUserClient(token) : null;
+      const authClient = userClient || supabaseAdmin;
+
+      if (authClient && token) {
+        const { data: userData, error: userErr } = await authClient.auth.getUser(token);
         if (userErr || !userData.user) {
-          res.status(401).json({ error: 'Invalid or expired authentication session.' });
+          res.status(401).json({
+            ok: false,
+            error: 'Invalid or expired authentication session. Please sign in again.',
+          });
           return;
         }
-        const isAdmin = await isCallerSuperAdmin(supabaseAdmin, userData.user.id);
-        if (!isAdmin) {
-          const { data: prof } = await supabaseAdmin
-            .from('customer_profiles')
-            .select('role')
-            .eq('id', userData.user.id)
-            .maybeSingle();
-          if (prof?.role && prof.role !== 'manufacturer' && prof.role !== 'admin') {
-            res.status(403).json({ error: 'Manufacturer or Admin permissions required.' });
-            return;
-          }
+
+        const uid = userData.user.id;
+        const allowedRoles = new Set([
+          'manufacturer',
+          'admin',
+          'super_admin',
+          'verification_admin',
+          'manufacturer_verification_admin',
+        ]);
+
+        const [ctxRes, userProfRes, userRolesRes, userMfgRes, userAdminRes, adminProfRes, adminRolesRes, adminMfgRes] =
+          await Promise.all([
+            userClient
+              ? userClient.rpc('get_my_auth_context')
+              : Promise.resolve({ data: null, error: null }),
+            userClient
+              ? userClient.from('customer_profiles').select('role').eq('id', uid).maybeSingle()
+              : Promise.resolve({ data: null, error: null }),
+            userClient
+              ? userClient.from('platform_user_roles').select('role_id').eq('user_id', uid)
+              : Promise.resolve({ data: null, error: null }),
+            userClient
+              ? userClient.from('manufacturer_profiles').select('id, status').eq('id', uid).maybeSingle()
+              : Promise.resolve({ data: null, error: null }),
+            userClient
+              ? userClient.from('admin_users').select('user_id').eq('user_id', uid).maybeSingle()
+              : Promise.resolve({ data: null, error: null }),
+            supabaseAdmin
+              ? supabaseAdmin.from('customer_profiles').select('role').eq('id', uid).maybeSingle()
+              : Promise.resolve({ data: null, error: null }),
+            supabaseAdmin
+              ? supabaseAdmin.from('platform_user_roles').select('role_id').eq('user_id', uid)
+              : Promise.resolve({ data: null, error: null }),
+            supabaseAdmin
+              ? supabaseAdmin.from('manufacturer_profiles').select('id, status').eq('id', uid).maybeSingle()
+              : Promise.resolve({ data: null, error: null }),
+          ]);
+
+        const ctx = (ctxRes?.data && typeof ctxRes.data === 'object' ? ctxRes.data : null) as Record<
+          string,
+          any
+        > | null;
+
+        const collectedRoles = new Set<string>();
+        if (Array.isArray(ctx?.roles)) {
+          for (const r of ctx.roles) collectedRoles.add(String(r));
+        }
+        for (const r of userRolesRes?.data ?? []) {
+          if (r?.role_id) collectedRoles.add(String(r.role_id));
+        }
+        for (const r of adminRolesRes?.data ?? []) {
+          if (r?.role_id) collectedRoles.add(String(r.role_id));
+        }
+        if (userProfRes?.data?.role) collectedRoles.add(String(userProfRes.data.role));
+        if (adminProfRes?.data?.role) collectedRoles.add(String(adminProfRes.data.role));
+
+        const hasAllowedRole =
+          Boolean(ctx?.is_super_admin) ||
+          Boolean(ctx?.is_verification_admin) ||
+          Boolean(ctx?.manufacturer_status) ||
+          Boolean(userMfgRes?.data?.id) ||
+          Boolean(adminMfgRes?.data?.id) ||
+          Boolean(userAdminRes?.data?.user_id) ||
+          Array.from(collectedRoles).some((r) => allowedRoles.has(r));
+
+        const resolvedAnyRoleRecord =
+          Boolean(ctx) ||
+          Boolean(userProfRes?.data) ||
+          Boolean(adminProfRes?.data) ||
+          (Array.isArray(userRolesRes?.data) && userRolesRes.data.length > 0) ||
+          (Array.isArray(adminRolesRes?.data) && adminRolesRes.data.length > 0);
+
+        if (resolvedAnyRoleRecord && !hasAllowedRole) {
+          res.status(401).json({
+            ok: false,
+            error: 'Manufacturer or Admin permissions required to run Notebook OCR.',
+          });
+          return;
         }
       }
 
       const ai = getGeminiClient();
       if (!ai) {
-        res.status(503).json({
+        res.status(500).json({
+          ok: false,
+          code: 'GEMINI_KEY_MISSING',
           error:
-            'Gemini API key is not configured on the server. Please add GEMINI_API_KEY in Settings > Secrets.',
+            'Gemini API key is not configured on the server. Please add GEMINI_API_KEY in Settings > Secrets and restart the server.',
         });
         return;
       }
@@ -316,6 +517,7 @@ app.post(
               ],
             },
             config: {
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
               systemInstruction:
                 'You are an accurate accounting OCR specialist digitizing handwritten Indian pickle manufacturing & wholesale sales notebooks into structured JSON.',
               responseMimeType: 'application/json',
@@ -403,11 +605,12 @@ app.post(
       if (lastGeminiErr) throw lastGeminiErr;
 
       const rawText = (response?.text ?? '{}').trim();
-      let parsed: any;
-      try {
-        parsed = JSON.parse(rawText);
-      } catch {
-        res.status(502).json({ error: 'Gemini returned an unreadable OCR payload. Please retry.' });
+      const parsed = parseGeminiJsonOutput(rawText);
+      if (!parsed) {
+        res.status(500).json({
+          ok: false,
+          error: 'Gemini returned an unreadable OCR payload. Please retry.',
+        });
         return;
       }
 
@@ -468,7 +671,8 @@ app.post(
         // Keep original message when not JSON-wrapped
       }
       if (status === 403 || msg.includes('PERMISSION_DENIED') || msg.includes('API_KEY_INVALID')) {
-        res.status(403).json({
+        res.status(400).json({
+          ok: false,
           error:
             'Gemini API permission denied or invalid key. Please verify GEMINI_API_KEY in Settings > Secrets.',
         });
@@ -476,17 +680,19 @@ app.post(
       }
       if (status === 429 || msg.includes('RESOURCE_EXHAUSTED')) {
         res.status(429).json({
+          ok: false,
           error: 'Gemini OCR rate limit reached. Please wait a few seconds and try again.',
         });
         return;
       }
       if (status === 503 || msg.includes('UNAVAILABLE') || msg.includes('high demand')) {
-        res.status(503).json({
+        res.status(500).json({
+          ok: false,
           error: 'Gemini Vision AI is temporarily busy. Please click Run AI OCR again in a moment.',
         });
         return;
       }
-      res.status(status >= 400 && status < 600 ? status : 500).json({ error: msg });
+      res.status(toProxySafeApiStatus(status)).json({ ok: false, error: msg });
     }
   }
 );
@@ -495,10 +701,14 @@ app.use('/api', express.json({ limit: '64kb' }));
 
 app.get('/api/health', (_req: Request, res: Response) => {
   const supabaseAdmin = getSupabaseAdminClient();
+  const rzpCreds = resolveRazorpayCredentials();
   res.json({
     ok: true,
     inviteServiceConfigured: Boolean(supabaseAdmin),
-    geminiConfigured: Boolean((process.env.GEMINI_API_KEY || '').trim()),
+    geminiConfigured: Boolean(getGeminiApiKey()),
+    razorpayConfigured: rzpCreds.diagnostics.configured,
+    razorpayMode: rzpCreds.diagnostics.mode,
+    razorpayKeyPrefix: rzpCreds.diagnostics.keyPrefix,
   });
 });
 
@@ -875,23 +1085,66 @@ async function requireManufacturerOrAdmin(
   const userId = userData.user.id;
   const isAdmin = await isCallerSuperAdmin(supabaseAdmin, userId);
   if (!isAdmin) {
-    const [profileRes, mfgRes] = await Promise.all([
+    const [profileRes, mfgRes, roleRes] = await Promise.all([
       supabaseAdmin.from('customer_profiles').select('role').eq('id', userId).maybeSingle(),
       supabaseAdmin.from('manufacturer_profiles').select('status').eq('id', userId).maybeSingle(),
+      supabaseAdmin
+        .from('platform_user_roles')
+        .select('role_id')
+        .eq('user_id', userId)
+        .eq('role_id', 'manufacturer')
+        .maybeSingle(),
     ]);
     const role = profileRes.data?.role;
     const mfgStatus = mfgRes.data?.status;
-    if (role !== 'manufacturer' && mfgStatus !== 'Approved') {
+    const hasMfgRole = role === 'manufacturer' || Boolean(roleRes.data) || mfgStatus === 'Approved';
+    if (!hasMfgRole) {
       res.status(403).json({ error: 'Approved Manufacturer account required.' });
       return;
     }
     if (mfgRes.data && mfgStatus !== 'Approved') {
-      res.status(403).json({ error: `Manufacturer account status (${mfgStatus}) cannot release stock.` });
+      res.status(403).json({ error: `Manufacturer account status (${mfgStatus}) is not approved.` });
       return;
     }
   }
 
   req.callerUser = userData.user;
+  req.callerToken = token;
+  req.userClient = getSupabaseUserClient(token);
+  req.supabaseAdmin = supabaseAdmin;
+  next();
+}
+
+async function requireAuthenticatedSupabaseUser(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  const supabaseAdmin = getSupabaseAdminClient();
+  if (!supabaseAdmin) {
+    res.status(503).json({
+      error: 'Server database integration requires SUPABASE_SERVICE_ROLE_KEY.',
+    });
+    return;
+  }
+
+  const authHeader = req.headers.authorization || '';
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  const token = match?.[1]?.trim();
+  if (!token) {
+    res.status(401).json({ error: 'Authenticated session token required.' });
+    return;
+  }
+
+  const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(token);
+  if (userErr || !userData.user) {
+    res.status(401).json({ error: 'Invalid or expired authentication session.' });
+    return;
+  }
+
+  req.callerUser = userData.user;
+  req.callerToken = token;
+  req.userClient = getSupabaseUserClient(token);
   req.supabaseAdmin = supabaseAdmin;
   next();
 }
@@ -1039,6 +1292,7797 @@ app.post('/api/shop/fefo-checkout', async (req: Request, res: Response) => {
   }
 });
 
+interface PendingRazorpayCheckout {
+  orderId: string;
+  userId: string;
+  address: string;
+  dateLabel: string;
+  expectedDate: string;
+  items: RazorpayHelpers.NormalizedOrderItem[];
+  subtotal: number;
+  discount: number;
+  tax: number;
+  total: number;
+  amountInPaise: number;
+  timeline: Array<{ label: string; timestamp: string; completed: boolean; current?: boolean }>;
+  createdAtMs: number;
+}
+
+const pendingRazorpayCheckouts = new Map<string, PendingRazorpayCheckout>();
+
+function prunePendingRazorpayCheckouts(): void {
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  for (const [key, entry] of pendingRazorpayCheckouts.entries()) {
+    if (entry.createdAtMs < cutoff) {
+      pendingRazorpayCheckouts.delete(key);
+    }
+  }
+}
+
+function getRazorpayOrderDbClients(supabaseAdmin: SupabaseClient, token: string): SupabaseClient[] {
+  const clients: SupabaseClient[] = [];
+  const userClient = getSupabaseUserClient(token);
+  if (supabaseAdmin) clients.push(supabaseAdmin);
+  if (userClient) clients.push(userClient);
+  return clients;
+}
+
+async function fetchLiveProductStockMetrics(
+  supabaseAdmin: SupabaseClient | null,
+  token?: string
+) {
+  const candidates: SupabaseClient[] = [];
+  if (supabaseAdmin) candidates.push(supabaseAdmin);
+  if (token) {
+    const userClient = getSupabaseUserClient(token);
+    if (userClient) candidates.push(userClient);
+  }
+  const anonClient = getSupabaseAnonClient();
+  if (anonClient) candidates.push(anonClient);
+
+  let products: any[] = [];
+  let workingClient: SupabaseClient | null = null;
+  let lastErr: string | null = null;
+
+  for (const client of candidates) {
+    const { data, error } = await client
+      .from('customer_products')
+      .select('*')
+      .order('name', { ascending: true });
+    if (!error && Array.isArray(data)) {
+      products = data;
+      workingClient = client;
+      lastErr = null;
+      break;
+    }
+    lastErr = error?.message || 'Unable to load customer_products.';
+    if (!isPermissionDeniedError(error?.message, error?.code)) {
+      break;
+    }
+  }
+
+  if (!workingClient) {
+    throw new Error(lastErr || 'Unable to load customer_products.');
+  }
+
+  const todayIso = new Date().toISOString().split('T')[0];
+  const lotStatsByProduct = new Map<string, { hasLots: boolean; sellableJars: number }>();
+
+  const { data: lots, error: lotsErr } = await workingClient
+    .from('finished_inventory_lots')
+    .select('product_id, accepted_jars, reserved_jars, sold_jars, published_to_customer_shop, expiry_date, release_status');
+
+  if (!lotsErr && Array.isArray(lots)) {
+    for (const lot of lots) {
+      const pid = String(lot.product_id || '');
+      if (!pid) continue;
+      const entry = lotStatsByProduct.get(pid) || { hasLots: false, sellableJars: 0 };
+      entry.hasLots = true;
+      const published = lot.published_to_customer_shop !== false;
+      const notExpired = !lot.expiry_date || String(lot.expiry_date) >= todayIso;
+      const released = !lot.release_status || String(lot.release_status).toUpperCase() === 'RELEASED';
+      if (published && notExpired && released) {
+        const remaining = Math.max(
+          0,
+          Number(lot.accepted_jars || 0) - Number(lot.reserved_jars || 0) - Number(lot.sold_jars || 0)
+        );
+        entry.sellableJars += remaining;
+      }
+      lotStatsByProduct.set(pid, entry);
+    }
+  }
+
+  const subscriberCountByProduct = new Map<string, number>();
+  const { data: subs, error: subsErr } = await workingClient
+    .from('new_customer_stock_notifications')
+    .select('product_id, user_id, status')
+    .eq('status', 'SUBSCRIBED');
+
+  if (!subsErr && Array.isArray(subs)) {
+    const seen = new Map<string, Set<string>>();
+    for (const row of subs) {
+      const pid = String(row.product_id || '');
+      const uid = String(row.user_id || '');
+      if (!pid || !uid) continue;
+      if (!seen.has(pid)) seen.set(pid, new Set<string>());
+      seen.get(pid)!.add(uid);
+    }
+    for (const [pid, userSet] of seen.entries()) {
+      subscriberCountByProduct.set(pid, userSet.size);
+    }
+  }
+
+  return (products || []).map((row: any) => {
+    const pid = String(row.id);
+    const lotStat = lotStatsByProduct.get(pid) || { hasLots: false, sellableJars: 0 };
+    const manualOutOfStock = Boolean(row.manual_out_of_stock);
+    const rawIsAvailable = row.is_available !== false;
+    const evaluation = evaluateProductAvailability({
+      isAvailable: rawIsAvailable,
+      manualOutOfStock,
+      hasTrackedFinishedLots: lotStat.hasLots,
+      saleableFinishedJars: lotStat.sellableJars,
+    });
+    return {
+      id: pid,
+      name: String(row.name || ''),
+      subtitle: String(row.subtitle || ''),
+      category: String(row.category || ''),
+      price: Number(row.price || 0),
+      weightLabel: String(row.weight_label || '250 g'),
+      image: String(row.image || ''),
+      isAvailable: evaluation.isAvailable,
+      manualOutOfStock,
+      availabilityReason: evaluation.reason,
+      hasTrackedFinishedLots: lotStat.hasLots,
+      saleableFinishedJars: lotStat.sellableJars,
+      subscriberCount: subscriberCountByProduct.get(pid) || 0,
+      availabilityUpdatedAt: row.availability_updated_at || null,
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// OUT OF STOCK MANAGEMENT & NOTIFY ME ENDPOINTS
+// ---------------------------------------------------------------------------
+
+app.get('/api/stock-availability/products', async (req: Request, res: Response) => {
+  try {
+    const supabaseAdmin = getSupabaseAdminClient();
+    const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim() || undefined;
+    if (!supabaseAdmin && !getSupabaseAnonClient()) {
+      res.status(503).json({ ok: false, error: 'Supabase database service not configured.' });
+      return;
+    }
+    const products = await fetchLiveProductStockMetrics(supabaseAdmin, token);
+    res.json({ ok: true, products });
+  } catch (err: any) {
+    res.status(500).json({ ok: false, error: err?.message || 'Unable to fetch product availability.' });
+  }
+});
+
+app.post(
+  '/api/stock-availability/manufacturer/update',
+  requireManufacturerOrAdmin,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerUser = req.callerUser!;
+      const productId = typeof req.body?.productId === 'string' ? req.body.productId.trim() : '';
+      const isAvailable = req.body?.isAvailable;
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 240) : '';
+
+      if (!productId || typeof isAvailable !== 'boolean') {
+        res.status(400).json({
+          ok: false,
+          error: 'Valid productId and boolean isAvailable are required.',
+        });
+        return;
+      }
+
+      const { data: existingProduct, error: lookupErr } = await supabaseAdmin
+        .from('customer_products')
+        .select('*')
+        .eq('id', productId)
+        .maybeSingle();
+
+      if (lookupErr) {
+        res.status(500).json({ ok: false, error: lookupErr.message });
+        return;
+      }
+      if (!existingProduct) {
+        res.status(404).json({ ok: false, error: 'Selected pickle product does not exist.' });
+        return;
+      }
+
+      const productName = String(existingProduct.name || productId);
+
+      // Verify saleable finished stock before restoring availability
+      if (isAvailable) {
+        const todayIso = new Date().toISOString().split('T')[0];
+        const { data: productLots, error: lotErr } = await supabaseAdmin
+          .from('finished_inventory_lots')
+          .select('accepted_jars, reserved_jars, sold_jars, published_to_customer_shop, expiry_date, release_status')
+          .eq('product_id', productId);
+
+        let hasTrackedFinishedLots = false;
+        let saleableFinishedJars = 0;
+        if (!lotErr && Array.isArray(productLots) && productLots.length > 0) {
+          hasTrackedFinishedLots = true;
+          for (const lot of productLots) {
+            const published = lot.published_to_customer_shop !== false;
+            const notExpired = !lot.expiry_date || String(lot.expiry_date) >= todayIso;
+            const released = !lot.release_status || String(lot.release_status).toUpperCase() === 'RELEASED';
+            if (published && notExpired && released) {
+              saleableFinishedJars += Math.max(
+                0,
+                Number(lot.accepted_jars || 0) - Number(lot.reserved_jars || 0) - Number(lot.sold_jars || 0)
+              );
+            }
+          }
+        }
+
+        const stockCheck = canManufacturerMarkAvailable({
+          productName,
+          hasTrackedFinishedLots,
+          saleableFinishedJars,
+        });
+
+        if (!stockCheck.allowed) {
+          res.status(409).json({
+            ok: false,
+            code: 'NO_SALEABLE_FINISHED_STOCK',
+            error: stockCheck.error,
+          });
+          return;
+        }
+      }
+
+      const fullPayload: Record<string, any> = {
+        is_available: isAvailable,
+        manual_out_of_stock: !isAvailable,
+        out_of_stock_reason: isAvailable ? null : reason || 'Marked Out of Stock by Manufacturer',
+        availability_updated_at: new Date().toISOString(),
+        availability_updated_by: callerUser.id,
+      };
+
+      let updateRes: any = { error: { message: 'No database client available.' } };
+      const writeClients = [supabaseAdmin, req.userClient].filter(Boolean) as SupabaseClient[];
+
+      for (const client of writeClients) {
+        updateRes = await client
+          .from('customer_products')
+          .update(fullPayload)
+          .eq('id', productId)
+          .select('*')
+          .maybeSingle();
+
+        // Fallback cleanly if optional audit columns haven't been added via SQL migration yet
+        if (updateRes.error && /column .* does not exist|schema cache/i.test(updateRes.error.message || '')) {
+          updateRes = await client
+            .from('customer_products')
+            .update({ is_available: isAvailable })
+            .eq('id', productId)
+            .select('*')
+            .maybeSingle();
+        }
+
+        if (!updateRes.error) {
+          break;
+        }
+        if (!isPermissionDeniedError(updateRes.error.message, updateRes.error.code)) {
+          break;
+        }
+      }
+
+      if (updateRes.error) {
+        res.status(500).json({ ok: false, error: updateRes.error.message });
+        return;
+      }
+
+      let notifiedCount = 0;
+      if (isAvailable) {
+        const { data: activeSubs, error: subErr } = await supabaseAdmin
+          .from('new_customer_stock_notifications')
+          .select('id, user_id, product_id, status')
+          .eq('product_id', productId)
+          .eq('status', 'SUBSCRIBED');
+
+        if (!subErr && Array.isArray(activeSubs) && activeSubs.length > 0) {
+          const plan = planBackInStockNotifications(
+            activeSubs.map((s: any) => ({
+              id: String(s.id),
+              userId: String(s.user_id),
+              productId: String(s.product_id),
+              status: s.status === 'NOTIFIED' ? 'NOTIFIED' : 'SUBSCRIBED',
+            })),
+            productId,
+            productName
+          );
+
+          if (plan.subscriptionIdsToMarkNotified.length > 0) {
+            // Atomically mark subscriptions NOTIFIED first to prevent duplicate notifications
+            const { data: markedRows, error: markErr } = await supabaseAdmin
+              .from('new_customer_stock_notifications')
+              .update({
+                status: 'NOTIFIED',
+                updated_at: new Date().toISOString(),
+              })
+              .in('id', plan.subscriptionIdsToMarkNotified)
+              .eq('status', 'SUBSCRIBED')
+              .select('id, user_id');
+
+            const markedUserIds = new Set(
+              (!markErr && Array.isArray(markedRows) ? markedRows : []).map((r: any) => String(r.user_id))
+            );
+
+            for (const notif of plan.notifications) {
+              if (!markErr && markedUserIds.size > 0 && !markedUserIds.has(notif.userId)) {
+                continue;
+              }
+              const { error: notifErr } = await supabaseAdmin.from('notifications').insert({
+                id: `stock-notif-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+                user_id: notif.userId,
+                role: 'customer',
+                icon: 'basket-outline',
+                title: notif.title,
+                body: notif.body,
+                time_label: 'Just now',
+                target_route: `/customer/product/${productId}`,
+                unread: true,
+              });
+              if (!notifErr) {
+                notifiedCount += 1;
+              }
+            }
+          }
+        }
+      }
+
+      const message = isAvailable
+        ? notifiedCount > 0
+          ? `${productName} is now Available. ${notifiedCount} waiting customer${notifiedCount === 1 ? '' : 's'} notified.`
+          : `${productName} has been marked Available and is purchasable again.`
+        : `${productName} has been marked Out of Stock. Customers will no longer be able to purchase it.`;
+
+      res.json({
+        ok: true,
+        product: {
+          id: productId,
+          name: productName,
+          isAvailable,
+          manualOutOfStock: !isAvailable,
+        },
+        notifiedCount,
+        message,
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to update product availability.' });
+    }
+  }
+);
+
+app.get(
+  '/api/stock-availability/customer/subscriptions',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const userId = req.callerUser!.id;
+
+      const { data: rows, error } = await supabaseAdmin
+        .from('new_customer_stock_notifications')
+        .select('id, user_id, product_id, status, created_at, updated_at')
+        .eq('user_id', userId)
+        .order('updated_at', { ascending: false });
+
+      if (error) {
+        if (/does not exist|relation/i.test(error.message || '')) {
+          res.json({ ok: true, subscriptions: [] });
+          return;
+        }
+        res.status(500).json({ ok: false, error: error.message });
+        return;
+      }
+
+      const productIds = Array.from(new Set((rows || []).map((r: any) => String(r.product_id))));
+      const productsById = new Map<string, any>();
+      if (productIds.length > 0) {
+        const { data: prods } = await supabaseAdmin
+          .from('customer_products')
+          .select('id, name, price, weight_label, image, is_available')
+          .in('id', productIds);
+        for (const p of prods || []) {
+          productsById.set(String(p.id), p);
+        }
+      }
+
+      const subscriptions = (rows || []).map((r: any) => {
+        const prod = productsById.get(String(r.product_id));
+        return {
+          id: String(r.id),
+          userId: String(r.user_id),
+          productId: String(r.product_id),
+          status: r.status === 'NOTIFIED' ? 'NOTIFIED' : 'SUBSCRIBED',
+          createdAt: r.created_at,
+          updatedAt: r.updated_at,
+          productName: prod?.name || r.product_id,
+          productPrice: Number(prod?.price || 0),
+          productWeight: prod?.weight_label || '250 g',
+          productImage: prod?.image || '',
+          productIsAvailable: prod ? prod.is_available !== false : false,
+        };
+      });
+
+      res.json({ ok: true, subscriptions });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to load stock subscriptions.' });
+    }
+  }
+);
+
+app.post(
+  '/api/stock-availability/customer/notify-me',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const userId = req.callerUser!.id;
+      const productId = typeof req.body?.productId === 'string' ? req.body.productId.trim() : '';
+
+      if (!productId) {
+        res.status(400).json({ ok: false, error: 'Product ID is required.' });
+        return;
+      }
+
+      const { data: product, error: prodErr } = await supabaseAdmin
+        .from('customer_products')
+        .select('id, name, is_available')
+        .eq('id', productId)
+        .maybeSingle();
+
+      if (prodErr) {
+        res.status(500).json({ ok: false, error: prodErr.message });
+        return;
+      }
+      if (!product) {
+        res.status(404).json({ ok: false, error: 'Product not found.' });
+        return;
+      }
+
+      const { data: existing, error: existErr } = await supabaseAdmin
+        .from('new_customer_stock_notifications')
+        .select('id, status')
+        .eq('user_id', userId)
+        .eq('product_id', productId)
+        .maybeSingle();
+
+      if (existErr && !/does not exist/i.test(existErr.message || '')) {
+        res.status(500).json({ ok: false, error: existErr.message });
+        return;
+      }
+
+      if (existing && existing.status === 'SUBSCRIBED') {
+        res.json({
+          ok: true,
+          alreadySubscribed: true,
+          subscription: {
+            id: String(existing.id),
+            userId,
+            productId,
+            status: 'SUBSCRIBED',
+          },
+          message: `We'll notify you when ${product.name} is available again.`,
+        });
+        return;
+      }
+
+      const subId = existing?.id
+        ? String(existing.id)
+        : `sub-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+
+      const { error: upsertErr } = await supabaseAdmin
+        .from('new_customer_stock_notifications')
+        .upsert(
+          {
+            id: subId,
+            user_id: userId,
+            product_id: productId,
+            status: 'SUBSCRIBED',
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'user_id,product_id' }
+        );
+
+      if (upsertErr) {
+        res.status(500).json({ ok: false, error: upsertErr.message });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        alreadySubscribed: false,
+        subscription: {
+          id: subId,
+          userId,
+          productId,
+          status: 'SUBSCRIBED',
+        },
+        message: `We'll notify you when ${product.name} is available again.`,
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to save Notify Me subscription.' });
+    }
+  }
+);
+
+app.delete(
+  '/api/stock-availability/customer/notify-me/:productId',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const userId = req.callerUser!.id;
+      const productId = String(req.params.productId || '').trim();
+      if (!productId) {
+        res.status(400).json({ ok: false, error: 'Product ID is required.' });
+        return;
+      }
+      const { error } = await supabaseAdmin
+        .from('new_customer_stock_notifications')
+        .delete()
+        .eq('user_id', userId)
+        .eq('product_id', productId);
+
+      if (error) {
+        res.status(500).json({ ok: false, error: error.message });
+        return;
+      }
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to remove stock alert.' });
+    }
+  }
+);
+
+app.post('/api/stock-availability/customer/validate-cart', async (req: Request, res: Response) => {
+  try {
+    const supabaseAdmin = getSupabaseAdminClient();
+    if (!supabaseAdmin) {
+      res.status(503).json({ ok: false, error: 'Supabase database service not configured.' });
+      return;
+    }
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    const liveProducts = await fetchLiveProductStockMetrics(supabaseAdmin);
+    const result = validateCartAvailability(
+      items.map((i: any) => ({
+        productId: String(i.productId || ''),
+        name: String(i.name || ''),
+        sizeLabel: String(i.sizeLabel || ''),
+        quantity: Math.max(1, Number(i.quantity || 1)),
+      })),
+      liveProducts.map((p: any) => ({
+        id: p.id,
+        name: p.name,
+        isAvailable: p.isAvailable,
+        manualOutOfStock: p.manualOutOfStock,
+        activeBatchStockJars: p.hasTrackedFinishedLots ? p.saleableFinishedJars : undefined,
+      }))
+    );
+    res.json({ ok: true, ...result, products: liveProducts });
+  } catch (err: any) {
+    res.status(500).json({ ok: false, error: err?.message || 'Unable to validate cart availability.' });
+  }
+});
+
+app.post('/api/razorpay/create-order', async (req: Request, res: Response) => {
+  try {
+    const supabaseAdmin = getSupabaseAdminClient();
+    if (!supabaseAdmin) {
+      res.status(503).json({ ok: false, error: 'Supabase database service not configured.' });
+      return;
+    }
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+    if (!token) {
+      res.status(401).json({ ok: false, error: 'Authenticated customer session required.' });
+      return;
+    }
+    const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(token);
+    if (userErr || !userData.user) {
+      res.status(401).json({ ok: false, error: 'Invalid or expired customer session.' });
+      return;
+    }
+
+    const rzpCreds = resolveRazorpayCredentials();
+    if (!rzpCreds.diagnostics.configured) {
+      res.status(503).json({
+        ok: false,
+        error:
+          'Razorpay credentials are not configured on the server. Add valid RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET secrets and restart the server.',
+      });
+      return;
+    }
+
+    const dbClients = getRazorpayOrderDbClients(supabaseAdmin, token);
+    const userId = userData.user.id;
+    const address =
+      typeof req.body?.address === 'string' && req.body.address.trim()
+        ? req.body.address.trim()
+        : 'Default Delivery Address';
+    const promoCode = typeof req.body?.promoCode === 'string' ? req.body.promoCode.trim() : '';
+    const bodyItems = Array.isArray(req.body?.items) ? req.body.items : [];
+
+    let cartItems = bodyItems;
+    if (cartItems.length === 0) {
+      for (const client of dbClients) {
+        const { data: dbCart, error: cartErr } = await client
+          .from('customer_cart_items')
+          .select('*')
+          .eq('user_id', userId);
+        if (!cartErr && dbCart && dbCart.length > 0) {
+          cartItems = dbCart.map((item: any) => ({
+            productId: item.product_id,
+            name: item.name,
+            maker: item.maker || 'MA INTI PACHALLU',
+            sizeLabel: item.size_label,
+            unitPrice: Number(item.unit_price),
+            quantity: Number(item.quantity),
+            image: item.image || '',
+          }));
+          break;
+        }
+        if (cartErr && !isPermissionDeniedError(cartErr.message, cartErr.code)) {
+          break;
+        }
+      }
+    }
+
+    let totals: RazorpayHelpers.RazorpayOrderTotals;
+    try {
+      totals = computeRazorpayOrderTotals(cartItems, promoCode);
+    } catch (calcErr: any) {
+      res.status(400).json({ ok: false, error: calcErr?.message || 'Invalid cart items for checkout.' });
+      return;
+    }
+
+    // Live Out of Stock guard: reject checkout if any cart item was marked Out of Stock
+    try {
+      const liveProducts = await fetchLiveProductStockMetrics(supabaseAdmin);
+      const stockValidation = validateCartAvailability(
+        totals.items.map((i) => ({
+          productId: i.productId,
+          name: i.name,
+          sizeLabel: i.sizeLabel,
+          quantity: i.quantity,
+        })),
+        liveProducts.map((p: any) => ({
+          id: p.id,
+          name: p.name,
+          isAvailable: p.isAvailable,
+          manualOutOfStock: p.manualOutOfStock,
+          activeBatchStockJars: p.hasTrackedFinishedLots ? p.saleableFinishedJars : undefined,
+        }))
+      );
+      if (!stockValidation.valid) {
+        res.status(409).json({
+          ok: false,
+          code: 'PRODUCT_OUT_OF_STOCK',
+          error:
+            stockValidation.summaryMessage ||
+            'One or more items in your cart are currently Out of Stock.',
+          unavailableItems: stockValidation.unavailableItems,
+        });
+        return;
+      }
+    } catch (availErr: any) {
+      console.warn('[razorpay/create-order] Stock availability pre-check warning:', availErr?.message);
+    }
+
+    const orderId = `PP-C-${Math.floor(290000 + Math.random() * 90000)}`;
+    const credentials = Buffer.from(`${rzpCreds.keyId}:${rzpCreds.keySecret}`).toString('base64');
+
+    const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${credentials}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        amount: totals.amountInPaise,
+        currency: 'INR',
+        receipt: orderId,
+        notes: { user_id: userId, picklepro_order_id: orderId },
+      }),
+    });
+
+    const rzpData: any = await rzpRes.json().catch(() => null);
+    if (!rzpRes.ok || !rzpData?.id) {
+      const rzpDesc =
+        rzpData?.error?.description ||
+        rzpData?.error?.reason ||
+        `Razorpay returned HTTP ${rzpRes.status}.`;
+      console.error(
+        `[razorpay/create-order] Razorpay Orders API rejected request (status=${rzpRes.status}, code=${rzpData?.error?.code || 'unknown'}, field=${rzpData?.error?.field || 'none'}, keyPrefix=${rzpCreds.diagnostics.keyPrefix || 'none'}): ${rzpDesc}`
+      );
+      res.status(rzpRes.status === 401 ? 502 : 400).json({
+        ok: false,
+        error: `Razorpay order creation failed: ${rzpDesc}`,
+      });
+      return;
+    }
+
+    const razorpayOrderId = String(rzpData.id);
+    const dateLabel = new Date().toISOString().split('T')[0];
+    const expectedDate = new Date(Date.now() + 5 * 86400000).toISOString().split('T')[0];
+    const initialTimeline = [
+      { label: 'Order placed', timestamp: 'Just now', completed: true },
+      { label: 'Awaiting payment verification', timestamp: 'Pending', completed: false, current: true },
+    ];
+
+    prunePendingRazorpayCheckouts();
+    pendingRazorpayCheckouts.set(razorpayOrderId, {
+      orderId,
+      userId,
+      address,
+      dateLabel,
+      expectedDate,
+      items: totals.items,
+      subtotal: totals.subtotal,
+      discount: totals.discount,
+      tax: totals.tax,
+      total: totals.total,
+      amountInPaise: totals.amountInPaise,
+      timeline: initialTimeline,
+      createdAtMs: Date.now(),
+    });
+
+    let insertedClient: SupabaseClient | null = null;
+    let lastInsertErr: { message?: string; code?: string } | null = null;
+
+    for (const client of dbClients) {
+      const { error: insErr } = await client.from('customer_orders').insert({
+        id: orderId,
+        user_id: userId,
+        date_label: dateLabel,
+        status: 'PENDING',
+        payment_status: 'PENDING',
+        expected_date: expectedDate,
+        items: totals.items,
+        subtotal: totals.subtotal,
+        discount: totals.discount,
+        tax: totals.tax,
+        total: totals.total,
+        address,
+        payment_method: 'Razorpay',
+        razorpay_order_id: razorpayOrderId,
+        timeline: initialTimeline,
+      });
+
+      if (!insErr) {
+        insertedClient = client;
+        lastInsertErr = null;
+        break;
+      }
+
+      lastInsertErr = insErr;
+      if (isPermissionDeniedError(insErr.message, insErr.code)) {
+        continue;
+      }
+      if (
+        isCustomerOrdersCheckConstraintError(insErr.message) ||
+        isMissingPaymentColumnError(insErr.message)
+      ) {
+        console.warn(
+          '[razorpay/create-order] Pending customer_orders insert deferred until payment verification due to schema constraint:',
+          insErr.message
+        );
+        lastInsertErr = null;
+        break;
+      }
+      console.error('[razorpay/create-order] Failed to save pending order:', insErr.message);
+      res.status(500).json({ ok: false, error: `Unable to initialize order record: ${insErr.message}` });
+      return;
+    }
+
+    if (lastInsertErr && isPermissionDeniedError(lastInsertErr.message, lastInsertErr.code)) {
+      console.warn(
+        '[razorpay/create-order] Pending customer_orders insert deferred until payment verification due to table permissions:',
+        lastInsertErr.message
+      );
+    }
+
+    if (insertedClient) {
+      for (const item of totals.items) {
+        const { error: itemErr } = await insertedClient.from('order_items').upsert(
+          {
+            order_id: orderId,
+            product_id: item.productId,
+            product_name: item.name,
+            maker: item.maker,
+            size_label: item.sizeLabel,
+            unit_price: item.unitPrice,
+            quantity: item.quantity,
+            image: item.image,
+          },
+          { onConflict: 'order_id,product_id,size_label' }
+        );
+        if (itemErr) {
+          console.warn('[razorpay/create-order] Non-fatal order_items upsert skipped:', itemErr.message);
+          break;
+        }
+      }
+    }
+
+    res.json({
+      ok: true,
+      orderId,
+      razorpayOrderId,
+      amount: totals.amountInPaise,
+      currency: 'INR',
+      keyId: rzpCreds.keyId,
+    });
+  } catch (err: any) {
+    res.status(500).json({ ok: false, error: err?.message || 'Razorpay order creation failed.' });
+  }
+});
+
+app.post('/api/razorpay/verify-payment', async (req: Request, res: Response) => {
+  try {
+    const supabaseAdmin = getSupabaseAdminClient();
+    if (!supabaseAdmin) {
+      res.status(503).json({ ok: false, error: 'Supabase database service not configured.' });
+      return;
+    }
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+    if (!token) {
+      res.status(401).json({ ok: false, error: 'Authenticated customer session required.' });
+      return;
+    }
+    const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(token);
+    if (userErr || !userData.user) {
+      res.status(401).json({ ok: false, error: 'Invalid or expired customer session.' });
+      return;
+    }
+
+    const rzpCreds = resolveRazorpayCredentials();
+    if (!rzpCreds.diagnostics.configured) {
+      res.status(503).json({ ok: false, error: 'Razorpay server secret is not configured.' });
+      return;
+    }
+
+    const dbClients = getRazorpayOrderDbClients(supabaseAdmin, token);
+    const userId = userData.user.id;
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature, orderId } = req.body ?? {};
+
+    if (
+      typeof razorpay_order_id !== 'string' ||
+      !razorpay_order_id.trim() ||
+      typeof razorpay_payment_id !== 'string' ||
+      !razorpay_payment_id.trim() ||
+      typeof razorpay_signature !== 'string' ||
+      !razorpay_signature.trim() ||
+      typeof orderId !== 'string' ||
+      !orderId.trim()
+    ) {
+      res.status(400).json({
+        ok: false,
+        error: 'Missing required payment verification parameters (order ID, payment ID, and signature).',
+      });
+      return;
+    }
+
+    const signatureValid = verifyRazorpaySignature({
+      razorpayOrderId: razorpay_order_id,
+      razorpayPaymentId: razorpay_payment_id,
+      razorpaySignature: razorpay_signature,
+      keySecret: rzpCreds.keySecret,
+    });
+
+    if (!signatureValid) {
+      res.status(400).json({ ok: false, error: 'Invalid payment signature verification failed.' });
+      return;
+    }
+
+    let orderRow: any = null;
+    for (const client of dbClients) {
+      const { data, error: ordErr } = await client
+        .from('customer_orders')
+        .select('*')
+        .eq('id', orderId)
+        .maybeSingle();
+
+      if (!ordErr) {
+        orderRow = data ?? null;
+        break;
+      }
+      if (isPermissionDeniedError(ordErr.message, ordErr.code)) {
+        continue;
+      }
+      if (!isMissingPaymentColumnError(ordErr.message)) {
+        res.status(500).json({ ok: false, error: ordErr.message });
+        return;
+      }
+    }
+
+    const pendingSnapshot = pendingRazorpayCheckouts.get(razorpay_order_id);
+    let rzpFetchedAmountTotal = 0;
+
+    if (orderRow) {
+      if (orderRow.user_id !== userId) {
+        res.status(403).json({ ok: false, error: 'Unauthorized access to order.' });
+        return;
+      }
+      if (orderRow.razorpay_order_id && orderRow.razorpay_order_id !== razorpay_order_id) {
+        res.status(400).json({ ok: false, error: 'Razorpay order ID mismatch for this order.' });
+        return;
+      }
+    } else if (pendingSnapshot) {
+      if (pendingSnapshot.userId !== userId || pendingSnapshot.orderId !== orderId) {
+        res.status(403).json({ ok: false, error: 'Unauthorized access to pending checkout order.' });
+        return;
+      }
+    } else {
+      const credentials = Buffer.from(`${rzpCreds.keyId}:${rzpCreds.keySecret}`).toString('base64');
+      const rzpOrderRes = await fetch(
+        `https://api.razorpay.com/v1/orders/${encodeURIComponent(razorpay_order_id)}`,
+        {
+          method: 'GET',
+          headers: { Authorization: `Basic ${credentials}` },
+        }
+      );
+      const rzpOrderData: any = await rzpOrderRes.json().catch(() => null);
+      if (
+        !rzpOrderRes.ok ||
+        rzpOrderData?.notes?.user_id !== userId ||
+        rzpOrderData?.notes?.picklepro_order_id !== orderId
+      ) {
+        res.status(404).json({ ok: false, error: `Order (${orderId}) not found.` });
+        return;
+      }
+      if (typeof rzpOrderData?.amount === 'number') {
+        rzpFetchedAmountTotal = Math.round(rzpOrderData.amount / 100);
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const baseTimeline = Array.isArray(orderRow?.timeline)
+      ? orderRow.timeline.map((step: any) => ({ ...step, current: false }))
+      : pendingSnapshot?.timeline.map((step) => ({ ...step, current: false })) ?? [
+          { label: 'Order placed', timestamp: 'Just now', completed: true, current: false },
+        ];
+    const verifiedTimeline = [
+      ...baseTimeline,
+      { label: 'Payment verified via Razorpay', timestamp: 'Just now', completed: true, current: true },
+    ];
+
+    const snap = pendingSnapshot;
+    const dateLabel = orderRow?.date_label || snap?.dateLabel || nowIso.split('T')[0];
+    const expectedDate =
+      orderRow?.expected_date || snap?.expectedDate || new Date(Date.now() + 5 * 86400000).toISOString().split('T')[0];
+    const items = Array.isArray(orderRow?.items) ? orderRow.items : snap?.items || [];
+    const subtotal = Number(orderRow?.subtotal ?? snap?.subtotal ?? rzpFetchedAmountTotal);
+    const discount = Number(orderRow?.discount ?? snap?.discount ?? 0);
+    const tax = Number(orderRow?.tax ?? snap?.tax ?? 0);
+    const total = Number(orderRow?.total ?? snap?.total ?? rzpFetchedAmountTotal);
+    const address = orderRow?.address || snap?.address || 'Default Delivery Address';
+
+    let finalRow: any = null;
+    let persistenceClient: SupabaseClient | null = null;
+    let lastDbErr: { message?: string; code?: string } | null = null;
+
+    if (orderRow) {
+      for (const client of dbClients) {
+        const updateWithPaymentCols = await client
+          .from('customer_orders')
+          .update({
+            payment_status: 'SUCCESS',
+            status: 'CONFIRMED',
+            payment_method: 'Razorpay (Online)',
+            razorpay_order_id,
+            razorpay_payment_id,
+            paid_at: nowIso,
+            timeline: verifiedTimeline,
+          })
+          .eq('id', orderId)
+          .select('*')
+          .maybeSingle();
+
+        if (!updateWithPaymentCols.error) {
+          finalRow = updateWithPaymentCols.data;
+          persistenceClient = client;
+          lastDbErr = null;
+          break;
+        }
+        if (isMissingPaymentColumnError(updateWithPaymentCols.error.message)) {
+          const fallbackUpdate = await client
+            .from('customer_orders')
+            .update({
+              status: 'CONFIRMED',
+              payment_method: 'Razorpay (Online)',
+              timeline: verifiedTimeline,
+            })
+            .eq('id', orderId)
+            .select('*')
+            .maybeSingle();
+          if (!fallbackUpdate.error) {
+            finalRow = fallbackUpdate.data;
+            persistenceClient = client;
+            lastDbErr = null;
+            break;
+          }
+          lastDbErr = fallbackUpdate.error;
+          if (isPermissionDeniedError(fallbackUpdate.error.message, fallbackUpdate.error.code)) {
+            continue;
+          }
+          res.status(500).json({ ok: false, error: fallbackUpdate.error.message });
+          return;
+        }
+        lastDbErr = updateWithPaymentCols.error;
+        if (isPermissionDeniedError(updateWithPaymentCols.error.message, updateWithPaymentCols.error.code)) {
+          continue;
+        }
+        res.status(500).json({ ok: false, error: updateWithPaymentCols.error.message });
+        return;
+      }
+    } else {
+      for (const client of dbClients) {
+        const insertWithPaymentCols = await client
+          .from('customer_orders')
+          .insert({
+            id: orderId,
+            user_id: userId,
+            date_label: dateLabel,
+            status: 'CONFIRMED',
+            payment_status: 'SUCCESS',
+            expected_date: expectedDate,
+            items,
+            subtotal,
+            discount,
+            tax,
+            total,
+            address,
+            payment_method: 'Razorpay (Online)',
+            razorpay_order_id,
+            razorpay_payment_id,
+            paid_at: nowIso,
+            timeline: verifiedTimeline,
+          })
+          .select('*')
+          .maybeSingle();
+
+        if (!insertWithPaymentCols.error) {
+          finalRow = insertWithPaymentCols.data;
+          persistenceClient = client;
+          lastDbErr = null;
+          break;
+        }
+        if (isMissingPaymentColumnError(insertWithPaymentCols.error.message)) {
+          const fallbackInsert = await client
+            .from('customer_orders')
+            .insert({
+              id: orderId,
+              user_id: userId,
+              date_label: dateLabel,
+              status: 'CONFIRMED',
+              expected_date: expectedDate,
+              items,
+              subtotal,
+              discount,
+              tax,
+              total,
+              address,
+              payment_method: 'Razorpay (Online)',
+              timeline: verifiedTimeline,
+            })
+            .select('*')
+            .maybeSingle();
+          if (!fallbackInsert.error) {
+            finalRow = fallbackInsert.data;
+            persistenceClient = client;
+            lastDbErr = null;
+            break;
+          }
+          lastDbErr = fallbackInsert.error;
+          if (isPermissionDeniedError(fallbackInsert.error.message, fallbackInsert.error.code)) {
+            continue;
+          }
+          res.status(500).json({ ok: false, error: fallbackInsert.error.message });
+          return;
+        }
+        lastDbErr = insertWithPaymentCols.error;
+        if (isPermissionDeniedError(insertWithPaymentCols.error.message, insertWithPaymentCols.error.code)) {
+          continue;
+        }
+        res.status(500).json({ ok: false, error: insertWithPaymentCols.error.message });
+        return;
+      }
+    }
+
+    if (!finalRow && lastDbErr && isPermissionDeniedError(lastDbErr.message, lastDbErr.code)) {
+      for (const client of dbClients) {
+        const { data: rpcRow, error: rpcErr } = await client.rpc('confirm_razorpay_order_payment', {
+          p_razorpay_order_id: razorpay_order_id,
+          p_razorpay_payment_id: razorpay_payment_id,
+          p_payment_method: 'Razorpay (Online)',
+        });
+        if (!rpcErr && rpcRow) {
+          finalRow = rpcRow;
+          persistenceClient = client;
+          lastDbErr = null;
+          break;
+        }
+      }
+      if (!finalRow) {
+        console.warn(
+          '[razorpay/verify-payment] Order payment verified cryptographically, but customer_orders persistence was blocked by database permissions:',
+          lastDbErr?.message
+        );
+      }
+    }
+
+    if (persistenceClient && items.length > 0) {
+      for (const item of items) {
+        const { error: itemErr } = await persistenceClient.from('order_items').upsert(
+          {
+            order_id: orderId,
+            product_id: item.productId,
+            product_name: item.name,
+            maker: item.maker,
+            size_label: item.sizeLabel,
+            unit_price: item.unitPrice,
+            quantity: item.quantity,
+            image: item.image,
+          },
+          { onConflict: 'order_id,product_id,size_label' }
+        );
+        if (itemErr) break;
+      }
+    }
+
+    // Enrich verified Razorpay order with Manufacturer assignment, atomic stock reservation,
+    // authoritative invoice snapshot, and deduplicated Customer + Manufacturer notifications.
+    try {
+      const adminOrPersist = supabaseAdmin ?? persistenceClient;
+      if (adminOrPersist) {
+        await enrichVerifiedRazorpayOrder(adminOrPersist, {
+          orderId,
+          customerUser: userData.user,
+          address,
+          items,
+          subtotal,
+          discount,
+          tax,
+          total,
+          razorpayPaymentId: razorpay_payment_id,
+          nowIso,
+        });
+      }
+    } catch (enrichErr: any) {
+      console.warn('[razorpay/verify-payment] Post-verification order enrichment warning:', enrichErr?.message);
+    }
+
+    pendingRazorpayCheckouts.delete(razorpay_order_id);
+    for (const client of dbClients) {
+      const { error: clearErr } = await client.from('customer_cart_items').delete().eq('user_id', userId);
+      if (!clearErr) break;
+      if (!isPermissionDeniedError(clearErr.message, clearErr.code)) break;
+    }
+
+    const resolvedOrder = finalRow
+      ? {
+          id: finalRow.id,
+          date: finalRow.date_label,
+          status: finalRow.status,
+          expectedDate: finalRow.expected_date,
+          items: Array.isArray(finalRow.items) ? finalRow.items : [],
+          subtotal: Number(finalRow.subtotal ?? 0),
+          discount: Number(finalRow.discount ?? 0),
+          tax: Number(finalRow.tax ?? 0),
+          total: Number(finalRow.total ?? 0),
+          address: finalRow.address,
+          paymentMethod: finalRow.payment_method,
+          timeline: Array.isArray(finalRow.timeline) ? finalRow.timeline : verifiedTimeline,
+        }
+      : {
+          id: orderId,
+          date: dateLabel,
+          status: 'CONFIRMED',
+          expectedDate,
+          items,
+          subtotal,
+          discount,
+          tax,
+          total,
+          address,
+          paymentMethod: 'Razorpay (Online)',
+          timeline: verifiedTimeline,
+        };
+
+    res.json({
+      ok: true,
+      orderId,
+      paymentStatus: 'SUCCESS',
+      persisted: Boolean(finalRow),
+      order: resolvedOrder,
+    });
+  } catch (err: any) {
+    res.status(500).json({ ok: false, error: err?.message || 'Payment verification failed.' });
+  }
+});
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+app.get(
+  '/api/procurement/registered-fpos',
+  requireManufacturerOrAdmin,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const todayIso = new Date().toISOString().slice(0, 10);
+
+      const [spRes, ingRes, lstRes, qcRes, shpRes, qtRes] = await Promise.all([
+        supabaseAdmin
+          .from('supplier_profiles')
+          .select('*')
+          .order('created_at', { ascending: true }),
+        supabaseAdmin
+          .from('supplier_ingredients')
+          .select('*')
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('fpo_product_listings')
+          .select('*')
+          .in('status', ['ACTIVE', 'LOW_STOCK'])
+          .gt('available_quantity', 0)
+          .gte('expires_at', todayIso)
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('quality_records')
+          .select('*')
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('shipments')
+          .select('*')
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('quotations')
+          .select('*')
+          .order('created_at', { ascending: false }),
+      ]);
+
+      if (spRes.error) {
+        res.status(500).json({ error: spRes.error.message });
+        return;
+      }
+
+      const ingredients = Array.isArray(ingRes.data) ? ingRes.data : [];
+      const listings = Array.isArray(lstRes.data) ? lstRes.data : [];
+      const qcs = Array.isArray(qcRes.data) ? qcRes.data : [];
+      const shipments = Array.isArray(shpRes.data) ? shpRes.data : [];
+      const quotations = Array.isArray(qtRes.data) ? qtRes.data : [];
+
+      const fpos = (spRes.data ?? []).map((sp: any) => {
+        const spId = String(sp.id);
+        return {
+          id: spId,
+          org_name: sp.org_name ?? 'Registered FPO',
+          supplier_type: sp.supplier_type ?? 'Farmer Producer Organization',
+          contact_person: sp.contact_person ?? '',
+          email: sp.email ?? '',
+          mobile: sp.mobile ?? '',
+          city: sp.city ?? '',
+          district: sp.district ?? '',
+          state: sp.state ?? '',
+          pin_code: sp.pin_code ?? '',
+          serviceable_locations: Array.isArray(sp.serviceable_locations) ? sp.serviceable_locations : [],
+          estimated_lead_days: Number(sp.estimated_lead_days ?? 3),
+          fssai_or_reg_no: sp.fssai_or_reg_no ?? '',
+          verification_status: sp.verification_status ?? 'Pending',
+          aadhaar_verified: Boolean(sp.aadhaar_verified),
+          docs_verified: Boolean(sp.docs_verified || sp.verification_status === 'Verified'),
+          description: sp.description ?? '',
+          inventory: ingredients.filter(
+            (si: any) => String(si.fpo_id ?? si.owner_id ?? '') === spId
+          ),
+          listings: listings.filter((fl: any) => String(fl.fpo_id ?? '') === spId),
+          quality_records: qcs.filter(
+            (qr: any) => String(qr.fpo_id ?? qr.owner_id ?? '') === spId
+          ),
+          shipments: shipments.filter(
+            (sh: any) => String(sh.fpo_id ?? sh.owner_id ?? '') === spId
+          ),
+          quotations: quotations.filter(
+            (qt: any) => String(qt.fpo_id ?? qt.owner_id ?? '') === spId
+          ),
+        };
+      });
+
+      res.json({ ok: true, fpos });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Unable to load registered FPOs.' });
+    }
+  }
+);
+
+app.post(
+  '/api/procurement/dispatch',
+  requireManufacturerOrAdmin,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const { requestId, recipients, allowDirectInvite } = req.body ?? {};
+
+      if (!requestId || typeof requestId !== 'string' || !requestId.trim()) {
+        res.status(400).json({ error: 'Valid requestId is required.' });
+        return;
+      }
+      if (!Array.isArray(recipients) || recipients.length === 0) {
+        res.json({ ok: true, dispatchedCount: 0 });
+        return;
+      }
+
+      const { data: reqRow, error: reqErr } = await supabaseAdmin
+        .from('procurement_requests')
+        .select('*')
+        .eq('id', requestId.trim())
+        .maybeSingle();
+
+      if (reqErr) {
+        res.status(500).json({ error: reqErr.message });
+        return;
+      }
+      if (!reqRow) {
+        res.status(404).json({ error: `Procurement request (${requestId}) not found.` });
+        return;
+      }
+
+      const isAdmin = await isCallerSuperAdmin(supabaseAdmin, callerId);
+      if (String(reqRow.manufacturer_id) !== callerId && !isAdmin) {
+        res.status(403).json({ error: 'Only the procurement request owner may dispatch to FPOs.' });
+        return;
+      }
+
+      // Resolve manufacturer display name cleanly
+      let manufacturerName = String(reqRow.manufacturer_name ?? '').trim();
+      if (!manufacturerName || manufacturerName.toLowerCase() === 'manufacturer') {
+        const [mpRes, cpRes] = await Promise.all([
+          supabaseAdmin
+            .from('manufacturer_profiles')
+            .select('company_name')
+            .eq('id', reqRow.manufacturer_id)
+            .maybeSingle(),
+          supabaseAdmin
+            .from('customer_profiles')
+            .select('full_name')
+            .eq('id', reqRow.manufacturer_id)
+            .maybeSingle(),
+        ]);
+        manufacturerName =
+          String(mpRes.data?.company_name ?? '').trim() ||
+          String(cpRes.data?.full_name ?? '').trim() ||
+          'Manufacturer';
+
+        if (manufacturerName && manufacturerName !== reqRow.manufacturer_name) {
+          await supabaseAdmin
+            .from('procurement_requests')
+            .update({ manufacturer_name: manufacturerName, updated_at: new Date().toISOString() })
+            .eq('id', reqRow.id);
+        }
+      }
+
+      // Preload candidate supplier profiles and valid listing IDs in bulk
+      const candidateFpoIds = Array.from(
+        new Set(
+          recipients
+            .map((r: any) => String(r?.fpo_id ?? '').trim())
+            .filter((id: string) => UUID_RE.test(id))
+        )
+      );
+      if (candidateFpoIds.length === 0) {
+        res.json({ ok: true, dispatchedCount: 0 });
+        return;
+      }
+
+      const candidateListingIds = Array.from(
+        new Set(
+          recipients
+            .map((r: any) => String(r?.matched_listing_id ?? '').trim())
+            .filter((id: string) => id.length > 0)
+        )
+      );
+
+      const [spRes, existingRecRes, listingRes] = await Promise.all([
+        supabaseAdmin
+          .from('supplier_profiles')
+          .select('id, org_name, verification_status')
+          .in('id', candidateFpoIds),
+        supabaseAdmin
+          .from('fpo_request_recipients')
+          .select('id, fpo_id, status')
+          .eq('request_id', reqRow.id)
+          .in('fpo_id', candidateFpoIds),
+        candidateListingIds.length > 0
+          ? supabaseAdmin
+              .from('fpo_product_listings')
+              .select('id')
+              .in('id', candidateListingIds)
+          : Promise.resolve({ data: [] as any[], error: null }),
+      ]);
+
+      const supplierById = new Map<string, any>(
+        (spRes.data ?? []).map((sp: any) => [String(sp.id), sp])
+      );
+      const existingRecByFpoId = new Map<string, any>(
+        (existingRecRes.data ?? []).map((r: any) => [String(r.fpo_id), r])
+      );
+      const validListingIds = new Set<string>(
+        (listingRes.data ?? []).map((l: any) => String(l.id))
+      );
+
+      let dispatchedCount = 0;
+      const nowIso = new Date().toISOString();
+
+      for (const item of recipients) {
+        const fpoId = String(item?.fpo_id ?? '').trim();
+        if (!UUID_RE.test(fpoId)) continue;
+
+        const sp = supplierById.get(fpoId);
+        if (!sp || String(sp.verification_status ?? 'Pending') === 'Rejected') continue;
+
+        const rawElig = String(item?.eligibility_status ?? 'eligible');
+        if (rawElig === 'ineligible' && !allowDirectInvite) continue;
+
+        const safeElig =
+          rawElig === 'eligible' || rawElig === 'partially_eligible'
+            ? rawElig
+            : 'partially_eligible';
+
+        const rawListingId = String(item?.matched_listing_id ?? '').trim();
+        const safeListingId = rawListingId && validListingIds.has(rawListingId) ? rawListingId : null;
+        const rawIngredientId = String(item?.matched_ingredient_id ?? '').trim() || null;
+
+        const existingRec = existingRecByFpoId.get(fpoId);
+        const recId = existingRec?.id ? String(existingRec.id) : `rec-${reqRow.id}-${fpoId}`;
+        const fpoName =
+          String(sp.org_name ?? '').trim() || String(item?.fpo_name ?? '').trim() || 'Registered FPO';
+
+        const commonFields = {
+          manufacturer_name: manufacturerName,
+          fpo_name: fpoName,
+          matched_listing_id: safeListingId,
+          matched_ingredient_id: rawIngredientId,
+          raw_material: reqRow.raw_material,
+          quality_grade: reqRow.quality_grade,
+          required_quantity: reqRow.required_quantity,
+          unit: reqRow.unit,
+          max_price_per_unit: reqRow.max_price_per_unit,
+          required_delivery_date: reqRow.required_delivery_date,
+          delivery_address: reqRow.delivery_address,
+          delivery_city_state: reqRow.delivery_city_state ?? '',
+          notes: reqRow.notes ?? '',
+          match_score: Number(item?.match_score ?? 0) || 0,
+          eligibility_status: safeElig,
+          eligibility_summary: String(item?.eligibility_summary ?? ''),
+          updated_at: nowIso,
+        };
+
+        if (existingRec) {
+          const { error: updErr } = await supabaseAdmin
+            .from('fpo_request_recipients')
+            .update(commonFields)
+            .eq('id', recId);
+          if (updErr) {
+            res.status(500).json({ error: updErr.message });
+            return;
+          }
+        } else {
+          const { error: insErr } = await supabaseAdmin.from('fpo_request_recipients').insert({
+            id: recId,
+            request_id: reqRow.id,
+            manufacturer_id: reqRow.manufacturer_id,
+            fpo_id: fpoId,
+            status: 'NEW',
+            supplier_note: '',
+            ...commonFields,
+          });
+          if (insErr) {
+            res.status(500).json({ error: insErr.message });
+            return;
+          }
+        }
+
+        const notifId = `pn-req-${reqRow.id}-${fpoId}`;
+        const targetRoute = `/supplier/incoming-requests?recipientId=${recId}`;
+        const title = `New Procurement Request: ${reqRow.raw_material}`;
+        const body = `${manufacturerName} requested ${reqRow.required_quantity} ${reqRow.unit} ${reqRow.raw_material} (${reqRow.quality_grade}) · Budget ≤ ₹${reqRow.max_price_per_unit}/${reqRow.unit} · Deliver by ${reqRow.required_delivery_date}.`;
+
+        await supabaseAdmin.from('procurement_notifications').upsert(
+          {
+            id: notifId,
+            recipient_user_id: fpoId,
+            recipient_role: 'supplier',
+            event_type: 'REQUEST_SENT_TO_FPO',
+            title,
+            body,
+            target_route: targetRoute,
+            reference_id: recId,
+            is_read: false,
+          },
+          { onConflict: 'id', ignoreDuplicates: true }
+        );
+
+        await supabaseAdmin.from('notifications').upsert(
+          {
+            id: notifId,
+            user_id: fpoId,
+            role: 'supplier',
+            icon: 'git-compare-outline',
+            title,
+            body: `${manufacturerName} requested ${reqRow.required_quantity} ${reqRow.unit} ${reqRow.raw_material} · Budget ≤ ₹${reqRow.max_price_per_unit}/${reqRow.unit}.`,
+            time_label: 'Just now',
+            target_route: targetRoute,
+            unread: true,
+          },
+          { onConflict: 'id', ignoreDuplicates: true }
+        );
+
+        dispatchedCount += 1;
+      }
+
+      res.json({ ok: true, dispatchedCount });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Failed to dispatch procurement request.' });
+    }
+  }
+);
+
+app.get(
+  '/api/procurement/supplier-inbox',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+
+      const [recRes, qtRes, procNotifRes, notifRes] = await Promise.all([
+        supabaseAdmin
+          .from('fpo_request_recipients')
+          .select('*')
+          .eq('fpo_id', callerId)
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('fpo_quotes')
+          .select('*')
+          .or(`fpo_id.eq.${callerId},manufacturer_id.eq.${callerId}`)
+          .order('updated_at', { ascending: false }),
+        supabaseAdmin
+          .from('procurement_notifications')
+          .select('*')
+          .eq('recipient_user_id', callerId)
+          .order('created_at', { ascending: false })
+          .limit(50),
+        supabaseAdmin
+          .from('notifications')
+          .select('*')
+          .eq('user_id', callerId)
+          .order('created_at', { ascending: false })
+          .limit(50),
+      ]);
+
+      res.json({
+        ok: true,
+        recipients: recRes.error ? [] : recRes.data ?? [],
+        quotes: qtRes.error ? [] : qtRes.data ?? [],
+        procurementNotifications: procNotifRes.error ? [] : procNotifRes.data ?? [],
+        notifications: notifRes.error ? [] : notifRes.data ?? [],
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Unable to load supplier inbox.' });
+    }
+  }
+);
+
+app.post(
+  '/api/procurement/mark-viewed',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const recipientId = String(req.body?.recipientId ?? '').trim();
+      if (!recipientId) {
+        res.status(400).json({ error: 'recipientId is required.' });
+        return;
+      }
+
+      await supabaseAdmin
+        .from('fpo_request_recipients')
+        .update({ status: 'VIEWED', updated_at: new Date().toISOString() })
+        .eq('id', recipientId)
+        .eq('fpo_id', callerId)
+        .eq('status', 'NEW');
+
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Unable to mark request viewed.' });
+    }
+  }
+);
+
+app.post(
+  '/api/procurement/respond',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const { recipientId, action, quotedPrice, deliveryCharge, paymentTerms, note } = req.body ?? {};
+
+      if (!recipientId || typeof recipientId !== 'string') {
+        res.status(400).json({ error: 'Valid recipientId is required.' });
+        return;
+      }
+      if (!['QUOTE', 'ACCEPT', 'DECLINE', 'DRAFT'].includes(action)) {
+        res.status(400).json({ error: 'Valid action (QUOTE, ACCEPT, DECLINE, DRAFT) is required.' });
+        return;
+      }
+
+      const parsedPrice = quotedPrice != null ? Math.round(Number(quotedPrice)) : null;
+      if (['QUOTE', 'ACCEPT', 'DRAFT'].includes(action) && (!parsedPrice || parsedPrice <= 0)) {
+        res.status(400).json({ error: 'Quoted price per unit must be greater than zero.' });
+        return;
+      }
+
+      const { data: rec, error: recErr } = await supabaseAdmin
+        .from('fpo_request_recipients')
+        .select('*')
+        .eq('id', recipientId.trim())
+        .maybeSingle();
+
+      if (recErr) {
+        res.status(500).json({ error: recErr.message });
+        return;
+      }
+      if (!rec) {
+        res.status(404).json({ error: `Incoming request (${recipientId}) not found.` });
+        return;
+      }
+
+      const isAdmin = await isCallerSuperAdmin(supabaseAdmin, callerId);
+      if (String(rec.fpo_id) !== callerId && !isAdmin) {
+        res.status(403).json({ error: 'Not authorized to respond to this incoming request.' });
+        return;
+      }
+
+      const { data: sp } = await supabaseAdmin
+        .from('supplier_profiles')
+        .select('verification_status')
+        .eq('id', rec.fpo_id)
+        .maybeSingle();
+
+      if (sp && String(sp.verification_status ?? 'Pending') === 'Rejected' && !isAdmin) {
+        res.status(403).json({ error: 'Rejected FPO accounts cannot submit quotations.' });
+        return;
+      }
+
+      const nextRecStatus =
+        action === 'DECLINE'
+          ? 'DECLINED'
+          : action === 'ACCEPT'
+          ? 'ACCEPTED'
+          : action === 'DRAFT'
+          ? 'VIEWED'
+          : 'QUOTED';
+
+      const nextQuoteStatus =
+        action === 'DECLINE'
+          ? 'DECLINED'
+          : action === 'ACCEPT'
+          ? 'ACCEPTED'
+          : action === 'DRAFT'
+          ? 'DRAFT'
+          : 'QUOTED';
+
+      const nowIso = new Date().toISOString();
+      const trimmedNote = typeof note === 'string' ? note.trim() : '';
+
+      await supabaseAdmin
+        .from('fpo_request_recipients')
+        .update({
+          status: nextRecStatus,
+          supplier_note: trimmedNote || rec.supplier_note || '',
+          updated_at: nowIso,
+        })
+        .eq('id', rec.id);
+
+      const quoteHash = crypto
+        .createHash('sha256')
+        .update(`${rec.request_id}-${rec.fpo_id}`)
+        .digest('hex')
+        .slice(0, 10);
+      const quoteId = `FQ-${quoteHash}`;
+
+      const safeDeliveryCharge = Math.max(0, Math.round(Number(deliveryCharge ?? 0) || 0));
+      const safePaymentTerms =
+        typeof paymentTerms === 'string' && paymentTerms.trim()
+          ? paymentTerms.trim()
+          : '50% advance · Balance within 15 days';
+
+      const { data: savedQuote, error: qtErr } = await supabaseAdmin
+        .from('fpo_quotes')
+        .upsert(
+          {
+            id: quoteId,
+            request_id: rec.request_id,
+            recipient_id: rec.id,
+            listing_id: rec.matched_listing_id ?? null,
+            manufacturer_id: rec.manufacturer_id,
+            manufacturer_name: rec.manufacturer_name,
+            fpo_id: rec.fpo_id,
+            fpo_name: rec.fpo_name,
+            initiated_by: 'supplier',
+            raw_material: rec.raw_material,
+            quality_grade: rec.quality_grade,
+            quantity: rec.required_quantity,
+            unit: rec.unit,
+            target_price_per_unit: rec.max_price_per_unit,
+            quoted_price_per_unit: parsedPrice,
+            delivery_charge: safeDeliveryCharge,
+            delivery_by: rec.required_delivery_date,
+            payment_terms: safePaymentTerms,
+            notes: trimmedNote,
+            status: nextQuoteStatus,
+            updated_at: nowIso,
+          },
+          { onConflict: 'id' }
+        )
+        .select('*')
+        .single();
+
+      if (qtErr || !savedQuote) {
+        res.status(500).json({ error: qtErr?.message || 'Unable to save FPO quotation.' });
+        return;
+      }
+
+      if (action === 'QUOTE' || action === 'ACCEPT') {
+        await supabaseAdmin
+          .from('procurement_requests')
+          .update({ status: 'QUOTED', updated_at: nowIso })
+          .eq('id', rec.request_id)
+          .eq('status', 'EVALUATED');
+
+        const notifId = `pn-qtsub-${quoteId}-${Date.now()}`;
+        const mfgRoute = `/manufacturer/quotation-comparison?requestId=${rec.request_id}`;
+        const title =
+          action === 'ACCEPT' ? 'FPO Accepted Request & Quoted' : 'New FPO Quotation Submitted';
+        const body = `${rec.fpo_name} quoted ₹${parsedPrice ?? 0}/${rec.unit} for ${rec.required_quantity} ${rec.unit} ${rec.raw_material}.`;
+
+        await supabaseAdmin.from('procurement_notifications').upsert(
+          {
+            id: notifId,
+            recipient_user_id: rec.manufacturer_id,
+            recipient_role: 'manufacturer',
+            event_type: 'QUOTE_SUBMITTED',
+            title,
+            body,
+            target_route: mfgRoute,
+            reference_id: quoteId,
+            is_read: false,
+          },
+          { onConflict: 'id', ignoreDuplicates: true }
+        );
+
+        await supabaseAdmin.from('notifications').upsert(
+          {
+            id: notifId,
+            user_id: rec.manufacturer_id,
+            role: 'manufacturer',
+            icon: 'pricetag-outline',
+            title,
+            body,
+            time_label: 'Just now',
+            target_route: mfgRoute,
+            unread: true,
+          },
+          { onConflict: 'id', ignoreDuplicates: true }
+        );
+      }
+
+      res.json({ ok: true, quote: savedQuote });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Unable to respond to manufacturer request.' });
+    }
+  }
+);
+
+app.post(
+  '/api/procurement/listing-respond',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const { quoteId, action, quotedPrice, deliveryCharge, paymentTerms, note } = req.body ?? {};
+
+      if (!quoteId || typeof quoteId !== 'string') {
+        res.status(400).json({ error: 'Valid quoteId is required.' });
+        return;
+      }
+      if (!['QUOTE', 'ACCEPT', 'DECLINE'].includes(action)) {
+        res.status(400).json({ error: 'Valid action (QUOTE, ACCEPT, DECLINE) is required.' });
+        return;
+      }
+
+      const { data: existing, error: exErr } = await supabaseAdmin
+        .from('fpo_quotes')
+        .select('*')
+        .eq('id', quoteId.trim())
+        .maybeSingle();
+
+      if (exErr) {
+        res.status(500).json({ error: exErr.message });
+        return;
+      }
+      if (!existing) {
+        res.status(404).json({ error: `Supply inquiry (${quoteId}) not found.` });
+        return;
+      }
+
+      const isAdmin = await isCallerSuperAdmin(supabaseAdmin, callerId);
+      if (String(existing.fpo_id) !== callerId && !isAdmin) {
+        res.status(403).json({ error: 'Not authorized to respond to this supply inquiry.' });
+        return;
+      }
+
+      const parsedPrice = quotedPrice != null ? Math.round(Number(quotedPrice)) : null;
+      if (
+        (action === 'QUOTE' || action === 'ACCEPT') &&
+        (!parsedPrice || parsedPrice <= 0) &&
+        !(Number(existing.target_price_per_unit ?? 0) > 0)
+      ) {
+        res.status(400).json({ error: 'Quoted price per unit must be greater than zero.' });
+        return;
+      }
+
+      const nextStatus =
+        action === 'DECLINE' ? 'DECLINED' : action === 'ACCEPT' ? 'ACCEPTED' : 'QUOTED';
+      const nowIso = new Date().toISOString();
+
+      const { data: updatedQuote, error: updErr } = await supabaseAdmin
+        .from('fpo_quotes')
+        .update({
+          status: nextStatus,
+          quoted_price_per_unit:
+            parsedPrice && parsedPrice > 0 ? parsedPrice : existing.quoted_price_per_unit,
+          delivery_charge: Math.max(0, Math.round(Number(deliveryCharge ?? 0) || 0)),
+          payment_terms:
+            typeof paymentTerms === 'string' && paymentTerms.trim()
+              ? paymentTerms.trim()
+              : existing.payment_terms,
+          notes: typeof note === 'string' && note.trim() ? note.trim() : existing.notes,
+          updated_at: nowIso,
+        })
+        .eq('id', existing.id)
+        .select('*')
+        .single();
+
+      if (updErr || !updatedQuote) {
+        res.status(500).json({ error: updErr?.message || 'Unable to update supply inquiry.' });
+        return;
+      }
+
+      const notifId = `pn-qt-${existing.id}-${Date.now()}`;
+      const title =
+        nextStatus === 'DECLINED'
+          ? 'Supplier Declined Supply Inquiry'
+          : nextStatus === 'ACCEPTED'
+          ? 'Supplier Accepted Supply Request'
+          : 'FPO Submitted Counter-Quote';
+      const body = `${updatedQuote.fpo_name} ${
+        nextStatus === 'DECLINED'
+          ? 'declined'
+          : nextStatus === 'ACCEPTED'
+          ? 'accepted'
+          : `quoted ₹${updatedQuote.quoted_price_per_unit ?? 0}/${updatedQuote.unit} for`
+      } ${updatedQuote.quantity} ${updatedQuote.unit} ${updatedQuote.raw_material}.`;
+
+      await supabaseAdmin.from('procurement_notifications').upsert(
+        {
+          id: notifId,
+          recipient_user_id: updatedQuote.manufacturer_id,
+          recipient_role: 'manufacturer',
+          event_type: 'QUOTE_SUBMITTED',
+          title,
+          body,
+          target_route: '/manufacturer/supplier-marketplace',
+          reference_id: existing.id,
+          is_read: false,
+        },
+        { onConflict: 'id', ignoreDuplicates: true }
+      );
+
+      await supabaseAdmin.from('notifications').upsert(
+        {
+          id: notifId,
+          user_id: updatedQuote.manufacturer_id,
+          role: 'manufacturer',
+          icon: 'document-text-outline',
+          title,
+          body: `${updatedQuote.fpo_name} responded to your ${updatedQuote.raw_material} inquiry.`,
+          time_label: 'Just now',
+          target_route: '/manufacturer/supplier-marketplace',
+          unread: true,
+        },
+        { onConflict: 'id', ignoreDuplicates: true }
+      );
+
+      res.json({ ok: true, quote: updatedQuote });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Unable to respond to supply inquiry.' });
+    }
+  }
+);
+
+app.post(
+  '/api/business-chat/resolve-manufacturers',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const userClient = req.userClient;
+      const callerId = req.callerUser!.id;
+      const rawIds = Array.isArray(req.body?.manufacturerIds) ? req.body.manufacturerIds : [];
+      const validIds = Array.from(
+        new Set(
+          rawIds
+            .map((id: unknown) => String(id ?? '').trim())
+            .filter((id: string) => UUID_RE.test(id))
+        )
+      ).slice(0, 50) as string[];
+
+      if (validIds.length === 0) {
+        res.json({ ok: true, manufacturers: {} });
+        return;
+      }
+
+      const [mpAdminRes, cpAdminRes] = await Promise.all([
+        supabaseAdmin
+          .from('manufacturer_profiles')
+          .select('id, company_name, status')
+          .in('id', validIds),
+        supabaseAdmin
+          .from('customer_profiles')
+          .select('id, full_name')
+          .in('id', validIds),
+      ]);
+
+      let mpRows = mpAdminRes.error ? [] : (mpAdminRes.data ?? []);
+      let cpRows = cpAdminRes.error ? [] : (cpAdminRes.data ?? []);
+
+      if (mpAdminRes.error && userClient && validIds.includes(callerId)) {
+        const ownMp = await userClient
+          .from('manufacturer_profiles')
+          .select('id, company_name, status')
+          .eq('id', callerId)
+          .maybeSingle();
+        if (!ownMp.error && ownMp.data) mpRows = [ownMp.data];
+      }
+      if (cpAdminRes.error && userClient && validIds.includes(callerId)) {
+        const ownCp = await userClient
+          .from('customer_profiles')
+          .select('id, full_name')
+          .eq('id', callerId)
+          .maybeSingle();
+        if (!ownCp.error && ownCp.data) cpRows = [ownCp.data];
+      }
+
+      const cpById = new Map<string, string>();
+      for (const row of cpRows) {
+        if (row?.id) {
+          cpById.set(String(row.id), String(row.full_name ?? '').trim());
+        }
+      }
+
+      const mpById = new Map<string, { companyName: string; status: string | null }>();
+      for (const row of mpRows) {
+        if (row?.id) {
+          mpById.set(String(row.id), {
+            companyName: String(row.company_name ?? '').trim(),
+            status: row.status ? String(row.status) : null,
+          });
+        }
+      }
+
+      const manufacturers: Record<
+        string,
+        { id: string; companyName: string; fullName: string; status: string | null }
+      > = {};
+
+      // Enrich from auth.users metadata when manufacturer_profiles / customer_profiles lack service_role grant
+      const authMissingIds = validIds.filter((id) => !mpById.get(id)?.companyName && !cpById.get(id));
+      if (authMissingIds.length > 0) {
+        await Promise.all(
+          authMissingIds.slice(0, 15).map(async (id) => {
+            try {
+              const { data: uRes } = await supabaseAdmin.auth.admin.getUserById(id);
+              const meta = (uRes?.user?.user_metadata || {}) as Record<string, any>;
+              const metaCompany = String(meta.company_name || meta.business_name || '').trim();
+              const metaFull = String(meta.full_name || '').trim();
+              if (metaCompany && !mpById.has(id)) {
+                mpById.set(id, { companyName: metaCompany, status: null });
+              }
+              if (metaFull && !cpById.has(id)) {
+                cpById.set(id, metaFull);
+              }
+            } catch {
+              // ignore individual auth lookup errors
+            }
+          })
+        );
+      }
+
+      for (const id of validIds) {
+        const mp = mpById.get(id);
+        const fullName = cpById.get(id) ?? '';
+        const companyName = mp?.companyName || fullName || '';
+        if (companyName || mp || fullName) {
+          manufacturers[id] = {
+            id,
+            companyName,
+            fullName,
+            status: mp?.status ?? null,
+          };
+        }
+      }
+
+      res.json({ ok: true, manufacturers });
+    } catch (err: any) {
+      res.status(500).json({
+        error: err?.message || 'Unable to resolve manufacturer business names.',
+      });
+    }
+  }
+);
+
+let openRequestsProbeCache: {
+  checkedAt: number;
+  tableAvailable: boolean;
+  responsesTableAvailable: boolean;
+} | null = null;
+
+function isSupabaseMissingTableErr(err: any): boolean {
+  const code = String(err?.code ?? '');
+  const msg = String(err?.message ?? '').toLowerCase();
+  const status = Number(err?.status ?? 0);
+  return (
+    code === 'PGRST205' ||
+    code === '42P01' ||
+    status === 404 ||
+    msg.includes('could not find the table') ||
+    msg.includes('does not exist')
+  );
+}
+
+app.get('/api/business-chat/open-requests', async (req: Request, res: Response) => {
+  try {
+    const supabaseAdmin = getSupabaseAdminClient();
+    if (!supabaseAdmin) {
+      res.json({
+        ok: true,
+        tableAvailable: false,
+        responsesTableAvailable: false,
+        requests: [],
+      });
+      return;
+    }
+
+    const now = Date.now();
+    if (!openRequestsProbeCache || now - openRequestsProbeCache.checkedAt > 5 * 60_000) {
+      const [reqProbe, respProbe] = await Promise.all([
+        supabaseAdmin.from('manufacturer_open_requests').select('id').limit(1),
+        supabaseAdmin.from('manufacturer_open_request_responses').select('id').limit(1),
+      ]);
+      openRequestsProbeCache = {
+        checkedAt: now,
+        tableAvailable: !reqProbe.error || !isSupabaseMissingTableErr(reqProbe.error),
+        responsesTableAvailable: !respProbe.error || !isSupabaseMissingTableErr(respProbe.error),
+      };
+    }
+
+    if (!openRequestsProbeCache.tableAvailable) {
+      res.json({
+        ok: true,
+        tableAvailable: false,
+        responsesTableAvailable: openRequestsProbeCache.responsesTableAvailable,
+        requests: [],
+      });
+      return;
+    }
+
+    const authHeader = req.headers.authorization || '';
+    const match = authHeader.match(/^Bearer\s+(.+)$/i);
+    const token = match?.[1]?.trim();
+    if (!token) {
+      res.json({
+        ok: true,
+        tableAvailable: true,
+        responsesTableAvailable: openRequestsProbeCache.responsesTableAvailable,
+        requests: [],
+      });
+      return;
+    }
+
+    const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(token);
+    if (userErr || !userData.user) {
+      res.json({
+        ok: true,
+        tableAvailable: true,
+        responsesTableAvailable: openRequestsProbeCache.responsesTableAvailable,
+        requests: [],
+      });
+      return;
+    }
+
+    const callerId = userData.user.id;
+    const queryFilter = UUID_RE.test(callerId)
+      ? `status.eq.open,manufacturer_user_id.eq.${callerId}`
+      : 'status.eq.open';
+
+    const { data, error } = await supabaseAdmin
+      .from('manufacturer_open_requests')
+      .select('*')
+      .or(queryFilter)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      if (isSupabaseMissingTableErr(error)) {
+        openRequestsProbeCache = {
+          checkedAt: now,
+          tableAvailable: false,
+          responsesTableAvailable: openRequestsProbeCache.responsesTableAvailable,
+        };
+      }
+      res.json({
+        ok: true,
+        tableAvailable: false,
+        responsesTableAvailable: openRequestsProbeCache.responsesTableAvailable,
+        requests: [],
+      });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      tableAvailable: true,
+      responsesTableAvailable: openRequestsProbeCache.responsesTableAvailable,
+      requests: data ?? [],
+    });
+  } catch {
+    res.json({
+      ok: true,
+      tableAvailable: false,
+      responsesTableAvailable: false,
+      requests: [],
+    });
+  }
+});
+
+// ============================================================================
+// SUPPLIER HUB & STRICT PRIVATE BUSINESS CHAT APIS (SUPABASE SINGLE SOURCE OF TRUTH)
+// ============================================================================
+
+const HUB_MIGRATION_FILE = 'supabase/new_supplier_hub_migration.sql';
+const HUB_ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function hubMigrationPendingPayload(detail?: string) {
+  return {
+    ok: false,
+    migrationPending: true,
+    migrationFile: HUB_MIGRATION_FILE,
+    error:
+      detail ||
+      `Supplier Hub database tables are not yet provisioned. Execute ${HUB_MIGRATION_FILE} in Supabase Dashboard -> SQL Editor.`,
+  };
+}
+
+function isHubMissingColumnErr(err: any): boolean {
+  const code = String(err?.code ?? '');
+  const msg = String(err?.message ?? '').toLowerCase();
+  return code === 'PGRST204' || code === '42703' || msg.includes('column') && msg.includes('does not exist');
+}
+
+async function resolvePartyDisplayNames(
+  supabaseAdmin: SupabaseClient,
+  userClient: SupabaseClient | null | undefined,
+  callerId: string,
+  userIds: string[]
+): Promise<Map<string, { supplierName: string; manufacturerName: string; fullName: string; verificationStatus: string }>> {
+  const result = new Map<string, { supplierName: string; manufacturerName: string; fullName: string; verificationStatus: string }>();
+  const uniqueIds = Array.from(new Set(userIds.map((u) => String(u ?? '').trim()).filter((u) => UUID_RE.test(u))));
+  if (uniqueIds.length === 0) return result;
+
+  const [spRes, mpRes, cpRes] = await Promise.all([
+    supabaseAdmin
+      .from('supplier_profiles')
+      .select('id, org_name, organization_name, contact_person, verification_status')
+      .in('id', uniqueIds),
+    supabaseAdmin
+      .from('manufacturer_profiles')
+      .select('id, company_name, full_name, status')
+      .in('id', uniqueIds),
+    supabaseAdmin
+      .from('customer_profiles')
+      .select('id, full_name')
+      .in('id', uniqueIds),
+  ]);
+
+  for (const sp of spRes.data ?? []) {
+    const id = String(sp.id);
+    const cur = result.get(id) ?? { supplierName: '', manufacturerName: '', fullName: '', verificationStatus: 'Pending' };
+    cur.supplierName = String(sp.org_name || sp.organization_name || '').trim();
+    cur.fullName = cur.fullName || String(sp.contact_person || '').trim();
+    cur.verificationStatus = String(sp.verification_status || 'Pending');
+    result.set(id, cur);
+  }
+
+  let mpRows = mpRes.error ? [] : (mpRes.data ?? []);
+  if (mpRes.error && userClient && uniqueIds.includes(callerId)) {
+    const own = await userClient
+      .from('manufacturer_profiles')
+      .select('id, company_name, full_name, status')
+      .eq('id', callerId)
+      .maybeSingle();
+    if (!own.error && own.data) mpRows = [own.data];
+  }
+  for (const mp of mpRows) {
+    const id = String(mp.id);
+    const cur = result.get(id) ?? { supplierName: '', manufacturerName: '', fullName: '', verificationStatus: 'Pending' };
+    cur.manufacturerName = String(mp.company_name || mp.full_name || '').trim();
+    result.set(id, cur);
+  }
+
+  let cpRows = cpRes.error ? [] : (cpRes.data ?? []);
+  if (cpRes.error && userClient && uniqueIds.includes(callerId)) {
+    const own = await userClient.from('customer_profiles').select('id, full_name').eq('id', callerId).maybeSingle();
+    if (!own.error && own.data) cpRows = [own.data];
+  }
+  for (const cp of cpRows) {
+    const id = String(cp.id);
+    const cur = result.get(id) ?? { supplierName: '', manufacturerName: '', fullName: '', verificationStatus: 'Pending' };
+    cur.fullName = cur.fullName || String(cp.full_name || '').trim();
+    result.set(id, cur);
+  }
+
+  const stillMissing = uniqueIds.filter((id) => {
+    const e = result.get(id);
+    return !e || (!e.supplierName && !e.manufacturerName && !e.fullName);
+  });
+  if (stillMissing.length > 0) {
+    await Promise.all(
+      stillMissing.slice(0, 15).map(async (id) => {
+        try {
+          const { data: uRes } = await supabaseAdmin.auth.admin.getUserById(id);
+          const meta = (uRes?.user?.user_metadata || {}) as Record<string, any>;
+          const cur = result.get(id) ?? { supplierName: '', manufacturerName: '', fullName: '', verificationStatus: 'Pending' };
+          cur.manufacturerName = cur.manufacturerName || String(meta.company_name || meta.business_name || '').trim();
+          cur.supplierName = cur.supplierName || String(meta.org_name || meta.organization_name || '').trim();
+          cur.fullName = cur.fullName || String(meta.full_name || uRes?.user?.email?.split('@')[0] || '').trim();
+          result.set(id, cur);
+        } catch {
+          // ignore
+        }
+      })
+    );
+  }
+
+  return result;
+}
+
+function mapHubGodown(row: any) {
+  return {
+    id: String(row.id),
+    supplierUserId: String(row.supplier_user_id),
+    godownName: String(row.godown_name ?? ''),
+    address: String(row.address ?? ''),
+    city: String(row.city ?? ''),
+    state: String(row.state ?? ''),
+    postalCode: String(row.postal_code ?? ''),
+    isActive: row.is_active !== false,
+    createdAt: String(row.created_at ?? ''),
+    updatedAt: String(row.updated_at ?? ''),
+  };
+}
+
+function mapHubIngredient(row: any, supplierProfileMap?: Map<string, any>) {
+  const sp = supplierProfileMap?.get(String(row.supplier_user_id));
+  const rawImages = Array.isArray(row.image_urls) ? row.image_urls : [];
+  return {
+    id: String(row.id),
+    supplierUserId: String(row.supplier_user_id),
+    godownId: String(row.godown_id ?? ''),
+    supplierBusinessName:
+      String(row.supplier_business_name ?? '').trim() ||
+      sp?.supplierName ||
+      sp?.fullName ||
+      'Verified Supplier',
+    supplierVerificationStatus: sp?.verificationStatus || 'Pending',
+    ingredientName: String(row.ingredient_name ?? ''),
+    ingredientCategory: String(row.ingredient_category ?? ''),
+    totalQuantityKg: Number(row.total_quantity_kg ?? 0),
+    availableQuantityKg: Number(row.available_quantity_kg ?? 0),
+    reservedQuantityKg: Number(row.reserved_quantity_kg ?? 0),
+    soldQuantityKg: Number(row.sold_quantity_kg ?? 0),
+    qualityGrade: String(row.quality_grade ?? ''),
+    customQualitySpecs: String(row.custom_quality_specs ?? ''),
+    pricePerKg: row.price_per_kg != null ? Number(row.price_per_kg) : null,
+    availableFromDate: String(row.available_from_date ?? ''),
+    godownName: String(row.godown_name ?? ''),
+    godownAddress: String(row.godown_address ?? ''),
+    city: String(row.city ?? ''),
+    state: String(row.state ?? ''),
+    postalCode: String(row.postal_code ?? ''),
+    description: String(row.description ?? ''),
+    imageUrls: rawImages
+      .filter((img: any) => img && typeof img.url === 'string' && img.url.trim().length > 0)
+      .map((img: any) => ({
+        path: String(img.path ?? ''),
+        url: String(img.url),
+        name: img.name ? String(img.name) : undefined,
+      })),
+    stockStatus: (row.stock_status || 'Available') as 'Available' | 'Reserved' | 'Sold Out',
+    isActive: row.is_active !== false,
+    createdAt: String(row.created_at ?? ''),
+    updatedAt: String(row.updated_at ?? ''),
+  };
+}
+
+function mapHubRequirement(row: any, mfgProfileMap?: Map<string, any>) {
+  const mp = mfgProfileMap?.get(String(row.manufacturer_user_id));
+  const sp = mfgProfileMap?.get(String(row.supplier_user_id));
+  return {
+    id: String(row.id),
+    manufacturerUserId: String(row.manufacturer_user_id),
+    manufacturerProfileId: row.manufacturer_profile_id ? String(row.manufacturer_profile_id) : null,
+    manufacturerBusinessName:
+      String(row.manufacturer_business_name ?? '').trim() ||
+      mp?.manufacturerName ||
+      mp?.fullName ||
+      'Manufacturer Partner',
+    supplierUserId: String(row.supplier_user_id),
+    supplierProfileId: row.supplier_profile_id ? String(row.supplier_profile_id) : null,
+    supplierBusinessName:
+      sp?.supplierName ||
+      String(row.supplier_business_name ?? '').trim() ||
+      sp?.fullName ||
+      'Supplier Partner',
+    ingredientListingId: String(row.ingredient_listing_id),
+    ingredientName: String(row.ingredient_name ?? ''),
+    requiredQuantityKg: Number(row.required_quantity_kg ?? 0),
+    acceptedQuantityKg:
+      row.accepted_quantity_kg != null ? Number(row.accepted_quantity_kg) : null,
+    requiredQualityGrade: String(row.required_quality_grade ?? ''),
+    desiredPurchaseDate: String(row.desired_purchase_date ?? ''),
+    desiredDeliveryDate: String(row.desired_delivery_date ?? ''),
+    proposedDeliveryDate: row.proposed_delivery_date ? String(row.proposed_delivery_date) : null,
+    manufacturerDeliveryLocation: String(row.manufacturer_delivery_location ?? ''),
+    additionalRequirements: String(row.additional_requirements ?? ''),
+    godownName: String(row.godown_name ?? ''),
+    supplierCity: String(row.supplier_city ?? ''),
+    supplierState: String(row.supplier_state ?? ''),
+    status: String(row.status ?? 'pending'),
+    supplierResponseNote: String(row.supplier_response_note ?? ''),
+    respondedBySupplierId: row.responded_by_supplier_id ? String(row.responded_by_supplier_id) : null,
+    acceptedAt: row.accepted_at ? String(row.accepted_at) : null,
+    purchaseOrderId: row.purchase_order_id ? String(row.purchase_order_id) : null,
+    stockReservedAt: row.stock_reserved_at ? String(row.stock_reserved_at) : null,
+    createdAt: String(row.created_at ?? ''),
+    updatedAt: String(row.updated_at ?? ''),
+  };
+}
+
+function validateServerGodownBody(body: any): { ok: true; data: { godownName: string; address: string; city: string; state: string; postalCode: string } } | { ok: false; error: string } {
+  const godownName = String(body?.godownName ?? '').trim();
+  const address = String(body?.address ?? '').trim();
+  const city = String(body?.city ?? '').trim();
+  const state = String(body?.state ?? '').trim();
+  const postalCode = String(body?.postalCode ?? '').trim();
+  if (godownName.length < 2) return { ok: false, error: 'Godown / Warehouse Name is required.' };
+  if (address.length < 3) return { ok: false, error: 'Godown Location / Full Address is required.' };
+  if (city.length < 2) return { ok: false, error: 'City is mandatory for physical godown stock location.' };
+  if (state.length < 2) return { ok: false, error: 'State is mandatory for physical godown stock location.' };
+  if (postalCode && !/^[A-Za-z0-9\s-]{4,10}$/.test(postalCode)) {
+    return { ok: false, error: 'Postal Code format is invalid.' };
+  }
+  return { ok: true, data: { godownName, address, city, state, postalCode } };
+}
+
+function validateServerIngredientBody(body: any) {
+  const ingredientName = String(body?.ingredientName ?? '').trim();
+  const ingredientCategory = String(body?.ingredientCategory ?? '').trim();
+  const availableQuantityKg = Number(body?.availableQuantityKg);
+  const qualityGrade = String(body?.qualityGrade ?? '').trim();
+  const customQualitySpecs = String(body?.customQualitySpecs ?? '').trim();
+  const availableFromDate = String(body?.availableFromDate ?? '').trim();
+  const description = String(body?.description ?? '').trim();
+  const godownId = String(body?.godownId ?? '').trim();
+
+  if (ingredientName.length < 2) return { ok: false as const, error: 'Ingredient Name is required.' };
+  if (ingredientCategory.length < 2) return { ok: false as const, error: 'Ingredient Category is required.' };
+  const isLiquid = ingredientCategory.toLowerCase() === 'oils & mediums' || ingredientCategory.toLowerCase().includes('oil');
+  const unitPlural = isLiquid ? 'Liters' : 'KG';
+  const unitSingular = isLiquid ? 'Liter' : 'KG';
+  if (!Number.isFinite(availableQuantityKg) || availableQuantityKg < 0) {
+    return { ok: false as const, error: `Available Quantity (${unitPlural}) must be 0 or greater.` };
+  }
+  if (qualityGrade.length < 2) return { ok: false as const, error: 'Quality Grade is required.' };
+  if (qualityGrade === 'Custom Grade' && customQualitySpecs.length < 3) {
+    return { ok: false as const, error: 'Custom Quality Specifications are required when Custom Grade is selected.' };
+  }
+  if (!HUB_ISO_DATE_RE.test(availableFromDate)) {
+    return { ok: false as const, error: 'Available From Date must be in YYYY-MM-DD format.' };
+  }
+
+  let pricePerKg: number | null = null;
+  if (body?.pricePerKg !== undefined && body?.pricePerKg !== null && String(body.pricePerKg).trim() !== '') {
+    const p = Number(body.pricePerKg);
+    if (!Number.isFinite(p) || p <= 0) {
+      return { ok: false as const, error: `Price per ${unitSingular} must be greater than zero when provided.` };
+    }
+    pricePerKg = Math.round(p * 100) / 100;
+  }
+
+  const gCheck = validateServerGodownBody({
+    godownName: body?.godownName,
+    address: body?.godownAddress ?? body?.address,
+    city: body?.city,
+    state: body?.state,
+    postalCode: body?.postalCode,
+  });
+  if (!gCheck.ok) return { ok: false as const, error: gCheck.error };
+
+  const reqStatus = String(body?.stockStatus ?? 'Available').trim();
+  const validStatus = ['Available', 'Reserved', 'Sold Out'].includes(reqStatus) ? reqStatus : 'Available';
+  const roundedQty = Math.round(availableQuantityKg * 100) / 100;
+  const finalStatus = roundedQty === 0 || validStatus === 'Sold Out' ? 'Sold Out' : validStatus;
+  const finalQty = finalStatus === 'Sold Out' ? 0 : roundedQty;
+
+  const imageUrls = Array.isArray(body?.imageUrls)
+    ? body.imageUrls
+        .filter((img: any) => img && typeof img.url === 'string' && img.url.trim().length > 0)
+        .slice(0, 8)
+        .map((img: any) => ({
+          path: String(img.path ?? '').trim(),
+          url: String(img.url).trim(),
+          name: img.name ? String(img.name).trim() : undefined,
+        }))
+    : [];
+
+  return {
+    ok: true as const,
+    data: {
+      ingredientName,
+      ingredientCategory,
+      availableQuantityKg: finalQty,
+      qualityGrade,
+      customQualitySpecs,
+      pricePerKg,
+      availableFromDate,
+      godownId: UUID_RE.test(godownId) ? godownId : '',
+      godownName: gCheck.data.godownName,
+      godownAddress: gCheck.data.address,
+      city: gCheck.data.city,
+      state: gCheck.data.state,
+      postalCode: gCheck.data.postalCode,
+      description,
+      imageUrls,
+      stockStatus: finalStatus as 'Available' | 'Reserved' | 'Sold Out',
+    },
+  };
+}
+
+// ----------------------------------------------------------------------------
+// STRICTLY PRIVATE PARTICIPANT BUSINESS CHAT ROUTES (REUSES EXISTING TABLES)
+// ----------------------------------------------------------------------------
+
+function mapConvRowToClient(row: any, names: Map<string, { supplierName: string; manufacturerName: string; fullName: string }>) {
+  const mfgId = String(row.manufacturer_user_id ?? '');
+  const supId = String(row.supplier_user_id ?? '');
+  const mfgInfo = names.get(mfgId);
+  const supInfo = names.get(supId);
+  const rawMfgName = String(row.manufacturer_name ?? '').trim();
+  const resolvedMfgName =
+    mfgInfo?.manufacturerName ||
+    mfgInfo?.fullName ||
+    (rawMfgName && rawMfgName.toLowerCase() !== 'lakshmi pickles' ? rawMfgName : '') ||
+    rawMfgName ||
+    'Manufacturer Partner';
+  const resolvedSupName =
+    supInfo?.supplierName ||
+    String(row.supplier_name ?? '').trim() ||
+    supInfo?.fullName ||
+    'Supplier Partner';
+
+  return {
+    id: String(row.id),
+    manufacturerUserId: mfgId,
+    manufacturerName: resolvedMfgName,
+    supplierUserId: supId,
+    supplierName: resolvedSupName,
+    requestId: String(row.request_id ?? ''),
+    ingredientName: String(row.ingredient_name ?? ''),
+    requiredQuantity: Number(row.required_quantity ?? 0),
+    unit: String(row.unit ?? 'kg'),
+    deliveryLocation: String(row.delivery_location ?? ''),
+    ingredientListingId: row.ingredient_listing_id ? String(row.ingredient_listing_id) : undefined,
+    requirementId: row.requirement_id ? String(row.requirement_id) : undefined,
+    desiredPurchaseDate: row.desired_purchase_date ? String(row.desired_purchase_date) : undefined,
+    desiredDeliveryDate: row.desired_delivery_date ? String(row.desired_delivery_date) : undefined,
+    godownName: row.godown_name ? String(row.godown_name) : undefined,
+    supplierCity: row.supplier_city ? String(row.supplier_city) : undefined,
+    supplierState: row.supplier_state ? String(row.supplier_state) : undefined,
+    lastMessage: row.last_message ? String(row.last_message) : undefined,
+    updatedAt: String(row.updated_at ?? new Date().toISOString()),
+  };
+}
+
+app.get(
+  '/api/business-chat/conversations',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const roleFilter = String(req.query?.role ?? '').trim().toLowerCase();
+
+      let query = supabaseAdmin
+        .from('new_business_conversations')
+        .select('*')
+        .order('updated_at', { ascending: false });
+
+      if (roleFilter === 'manufacturer') {
+        query = query.eq('manufacturer_user_id', callerId);
+      } else if (roleFilter === 'supplier') {
+        query = query.eq('supplier_user_id', callerId);
+      } else {
+        query = query.or(`manufacturer_user_id.eq.${callerId},supplier_user_id.eq.${callerId}`);
+      }
+
+      const { data: convRows, error } = await query;
+      if (error) {
+        res.status(500).json({ ok: false, error: error.message });
+        return;
+      }
+
+      const rows = convRows ?? [];
+      const partyIds = rows.flatMap((r: any) => [String(r.manufacturer_user_id), String(r.supplier_user_id)]);
+      const names = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, partyIds);
+
+      // Fill missing last_message from new_business_messages if column wasn't populated
+      const convIds = rows.map((r: any) => String(r.id));
+      const lastMsgByConv = new Map<string, string>();
+      if (convIds.length > 0) {
+        const { data: msgRows } = await supabaseAdmin
+          .from('new_business_messages')
+          .select('conversation_id, text, timestamp')
+          .in('conversation_id', convIds)
+          .order('timestamp', { ascending: false })
+          .limit(200);
+        for (const m of msgRows ?? []) {
+          const cid = String(m.conversation_id);
+          if (!lastMsgByConv.has(cid)) {
+            lastMsgByConv.set(cid, String(m.text ?? ''));
+          }
+        }
+      }
+
+      const conversations = rows.map((r: any) => {
+        const mapped = mapConvRowToClient(r, names);
+        if (!mapped.lastMessage && lastMsgByConv.has(mapped.id)) {
+          mapped.lastMessage = lastMsgByConv.get(mapped.id);
+        }
+        return mapped;
+      });
+
+      res.json({ ok: true, conversations });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to load business conversations.' });
+    }
+  }
+);
+
+app.post(
+  '/api/business-chat/conversations',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const body = req.body ?? {};
+
+      const rawListingId = String(body.ingredientListingId ?? '').trim();
+      const rawRequirementId = String(body.requirementId ?? '').trim();
+      const rawRequestId = String(body.requestId ?? '').trim();
+      let supplierUserId = String(body.supplierUserId ?? '').trim();
+      let manufacturerUserId = String(body.manufacturerUserId ?? '').trim();
+
+      let ingredientName = String(body.ingredientName ?? '').trim();
+      let requiredQuantity = Number(body.requiredQuantity ?? 0);
+      let unit = String(body.unit ?? 'kg').trim() || 'kg';
+      let deliveryLocation = String(body.deliveryLocation ?? '').trim();
+      let desiredPurchaseDate = String(body.desiredPurchaseDate ?? '').trim();
+      let desiredDeliveryDate = String(body.desiredDeliveryDate ?? '').trim();
+      let godownName = String(body.godownName ?? '').trim();
+      let supplierCity = String(body.supplierCity ?? '').trim();
+      let supplierState = String(body.supplierState ?? '').trim();
+
+      // 1. If requirementId is supplied, verify participant membership & hydrate context authoritatively
+      if (UUID_RE.test(rawRequirementId)) {
+        const { data: reqRow, error: reqErr } = await supabaseAdmin
+          .from('new_manufacturer_requirements')
+          .select('*')
+          .eq('id', rawRequirementId)
+          .maybeSingle();
+        if (!reqErr && reqRow) {
+          if (
+            String(reqRow.manufacturer_user_id) !== callerId &&
+            String(reqRow.supplier_user_id) !== callerId
+          ) {
+            res.status(403).json({ ok: false, error: 'Forbidden: you are not a participant of this requirement.' });
+            return;
+          }
+          manufacturerUserId = String(reqRow.manufacturer_user_id);
+          supplierUserId = String(reqRow.supplier_user_id);
+          ingredientName = String(reqRow.ingredient_name || ingredientName);
+          requiredQuantity = Number(reqRow.required_quantity_kg || requiredQuantity);
+          deliveryLocation = String(reqRow.manufacturer_delivery_location || deliveryLocation);
+          desiredPurchaseDate = String(reqRow.desired_purchase_date || desiredPurchaseDate);
+          desiredDeliveryDate = String(reqRow.desired_delivery_date || desiredDeliveryDate);
+          godownName = String(reqRow.godown_name || godownName);
+          supplierCity = String(reqRow.supplier_city || supplierCity);
+          supplierState = String(reqRow.supplier_state || supplierState);
+        }
+      }
+
+      // 2. If ingredientListingId is supplied, resolve authoritative supplier & physical godown location
+      if (UUID_RE.test(rawListingId)) {
+        const { data: lstRow, error: lstErr } = await supabaseAdmin
+          .from('new_supplier_ingredients')
+          .select('*')
+          .eq('id', rawListingId)
+          .maybeSingle();
+        if (!lstErr && lstRow) {
+          supplierUserId = String(lstRow.supplier_user_id);
+          if (!manufacturerUserId || (manufacturerUserId !== callerId && callerId !== supplierUserId)) {
+            manufacturerUserId = callerId;
+          }
+          ingredientName = ingredientName || String(lstRow.ingredient_name);
+          if (!requiredQuantity || requiredQuantity <= 0) {
+            requiredQuantity = Number(lstRow.available_quantity_kg || 100);
+          }
+          godownName = godownName || String(lstRow.godown_name);
+          supplierCity = supplierCity || String(lstRow.city);
+          supplierState = supplierState || String(lstRow.state);
+        }
+      }
+
+      // 3. Enforce strict participant binding: caller MUST be one of the two parties
+      if (!manufacturerUserId) manufacturerUserId = callerId;
+      if (callerId !== manufacturerUserId && callerId !== supplierUserId) {
+        // Determine which side caller belongs to if opening a direct thread with the counterparty
+        if (UUID_RE.test(supplierUserId) && supplierUserId !== callerId) {
+          manufacturerUserId = callerId;
+        } else if (UUID_RE.test(manufacturerUserId) && manufacturerUserId !== callerId) {
+          supplierUserId = callerId;
+        } else {
+          res.status(403).json({
+            ok: false,
+            error: 'Forbidden: caller must be either the manufacturer or supplier participant.',
+          });
+          return;
+        }
+      }
+
+      if (!supplierUserId) {
+        res.status(400).json({ ok: false, error: 'Target supplierUserId is required.' });
+        return;
+      }
+      if (manufacturerUserId === supplierUserId) {
+        res.status(400).json({ ok: false, error: 'Cannot start a business chat with your own account.' });
+        return;
+      }
+
+      const effectiveReqId =
+        rawRequirementId ||
+        rawRequestId ||
+        (UUID_RE.test(rawListingId) ? `hub-${rawListingId}` : `req-${manufacturerUserId.slice(0, 8)}`);
+
+      const names = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, [
+        manufacturerUserId,
+        supplierUserId,
+      ]);
+      const mfgInfo = names.get(manufacturerUserId);
+      const supInfo = names.get(supplierUserId);
+      const manufacturerName = mfgInfo?.manufacturerName || mfgInfo?.fullName || 'Manufacturer Partner';
+      const supplierName = supInfo?.supplierName || supInfo?.fullName || 'Supplier Partner';
+
+      // Look for existing strictly paired conversation
+      let queryExisting = supabaseAdmin
+        .from('new_business_conversations')
+        .select('*')
+        .eq('manufacturer_user_id', manufacturerUserId)
+        .eq('supplier_user_id', supplierUserId);
+
+      if (UUID_RE.test(rawRequirementId)) {
+        queryExisting = queryExisting.eq('requirement_id', rawRequirementId);
+      } else if (UUID_RE.test(rawListingId)) {
+        queryExisting = queryExisting.eq('ingredient_listing_id', rawListingId);
+      } else {
+        queryExisting = queryExisting.eq('request_id', effectiveReqId);
+      }
+
+      const { data: existingConv } = await queryExisting.maybeSingle();
+      if (existingConv) {
+        const mapped = mapConvRowToClient(existingConv, names);
+        res.json({ ok: true, conversation: mapped });
+        return;
+      }
+
+      const convId = UUID_RE.test(rawListingId)
+        ? `conv-hub-${rawListingId.slice(0, 12)}-${manufacturerUserId.slice(0, 8)}-${supplierUserId.slice(0, 8)}`
+        : `conv-${effectiveReqId}-${manufacturerUserId.slice(0, 8)}-${supplierUserId.slice(0, 8)}`;
+
+      const nowIso = new Date().toISOString();
+      const baseInsert: Record<string, any> = {
+        id: convId,
+        manufacturer_user_id: manufacturerUserId,
+        manufacturer_name: manufacturerName,
+        supplier_user_id: supplierUserId,
+        supplier_name: supplierName,
+        request_id: effectiveReqId,
+        ingredient_name: ingredientName || 'Raw Ingredient',
+        required_quantity: Math.max(0, Number(requiredQuantity) || 0),
+        unit,
+        delivery_location: deliveryLocation || [supplierCity, supplierState].filter(Boolean).join(', ') || 'Plant Delivery',
+        updated_at: nowIso,
+      };
+
+      const extendedFields: Record<string, any> = {
+        ...baseInsert,
+        ingredient_listing_id: UUID_RE.test(rawListingId) ? rawListingId : null,
+        requirement_id: UUID_RE.test(rawRequirementId) ? rawRequirementId : null,
+        desired_purchase_date: desiredPurchaseDate || null,
+        desired_delivery_date: desiredDeliveryDate || null,
+        godown_name: godownName || null,
+        supplier_city: supplierCity || null,
+        supplier_state: supplierState || null,
+      };
+
+      let insertedRes = await supabaseAdmin
+        .from('new_business_conversations')
+        .upsert(extendedFields, { onConflict: 'id' })
+        .select('*')
+        .single();
+
+      if (insertedRes.error && isHubMissingColumnErr(insertedRes.error)) {
+        insertedRes = await supabaseAdmin
+          .from('new_business_conversations')
+          .upsert(baseInsert, { onConflict: 'id' })
+          .select('*')
+          .single();
+      }
+
+      if (insertedRes.error || !insertedRes.data) {
+        res.status(500).json({ ok: false, error: insertedRes.error?.message || 'Unable to create conversation.' });
+        return;
+      }
+
+      res.status(201).json({
+        ok: true,
+        conversation: mapConvRowToClient(insertedRes.data, names),
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Failed to open business conversation.' });
+    }
+  }
+);
+
+app.get(
+  '/api/business-chat/messages',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const conversationId = String(req.query?.conversationId ?? '').trim();
+
+      if (!conversationId) {
+        res.status(400).json({ ok: false, error: 'conversationId is required.' });
+        return;
+      }
+
+      const { data: conv, error: convErr } = await supabaseAdmin
+        .from('new_business_conversations')
+        .select('*')
+        .eq('id', conversationId)
+        .maybeSingle();
+
+      if (convErr) {
+        res.status(500).json({ ok: false, error: convErr.message });
+        return;
+      }
+      if (!conv) {
+        res.status(404).json({ ok: false, error: 'Conversation not found.' });
+        return;
+      }
+
+      const isAdmin = await isCallerSuperAdmin(supabaseAdmin, callerId);
+      const isParticipant =
+        String(conv.manufacturer_user_id) === callerId ||
+        String(conv.supplier_user_id) === callerId;
+
+      if (!isParticipant && !isAdmin) {
+        res.status(403).json({
+          ok: false,
+          error: 'Forbidden: you do not have permission to access this private negotiation thread.',
+        });
+        return;
+      }
+
+      const { data: msgRows, error: msgErr } = await supabaseAdmin
+        .from('new_business_messages')
+        .select('*')
+        .eq('conversation_id', conversationId)
+        .order('timestamp', { ascending: true });
+
+      if (msgErr) {
+        res.status(500).json({ ok: false, error: msgErr.message });
+        return;
+      }
+
+      const names = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, [
+        String(conv.manufacturer_user_id),
+        String(conv.supplier_user_id),
+      ]);
+
+      res.json({
+        ok: true,
+        conversation: mapConvRowToClient(conv, names),
+        messages: (msgRows ?? []).map((m: any) => ({
+          id: String(m.id),
+          conversationId: String(m.conversation_id),
+          senderId: String(m.sender_id),
+          senderRole: m.sender_role === 'supplier' ? 'supplier' : 'manufacturer',
+          text: String(m.text ?? ''),
+          createdAtIso: String(m.timestamp ?? ''),
+          timestamp: new Date(m.timestamp || Date.now()).toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+        })),
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to load messages.' });
+    }
+  }
+);
+
+app.post(
+  '/api/business-chat/messages',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const conversationId = String(req.body?.conversationId ?? '').trim();
+      const text = String(req.body?.text ?? '').trim();
+
+      if (!conversationId) {
+        res.status(400).json({ ok: false, error: 'conversationId is required.' });
+        return;
+      }
+      if (!text || text.length > 4000) {
+        res.status(400).json({ ok: false, error: 'Message text is required (max 4000 chars).' });
+        return;
+      }
+
+      const { data: conv, error: convErr } = await supabaseAdmin
+        .from('new_business_conversations')
+        .select('*')
+        .eq('id', conversationId)
+        .maybeSingle();
+
+      if (convErr) {
+        res.status(500).json({ ok: false, error: convErr.message });
+        return;
+      }
+      if (!conv) {
+        res.status(404).json({ ok: false, error: 'Conversation not found.' });
+        return;
+      }
+
+      const isMfg = String(conv.manufacturer_user_id) === callerId;
+      const isSup = String(conv.supplier_user_id) === callerId;
+      if (!isMfg && !isSup) {
+        res.status(403).json({
+          ok: false,
+          error: 'Forbidden: non-participants cannot post messages to this private conversation.',
+        });
+        return;
+      }
+
+      const senderRole = isSup ? 'supplier' : 'manufacturer';
+      const nowIso = new Date().toISOString();
+      const msgId = `msg-${crypto.randomUUID()}`;
+
+      const { data: inserted, error: insErr } = await supabaseAdmin
+        .from('new_business_messages')
+        .insert({
+          id: msgId,
+          conversation_id: conversationId,
+          sender_id: callerId,
+          sender_role: senderRole,
+          text,
+          timestamp: nowIso,
+        })
+        .select('*')
+        .single();
+
+      if (insErr || !inserted) {
+        res.status(500).json({ ok: false, error: insErr?.message || 'Unable to send message.' });
+        return;
+      }
+
+      const updRes = await supabaseAdmin
+        .from('new_business_conversations')
+        .update({ updated_at: nowIso, last_message: text })
+        .eq('id', conversationId);
+      if (updRes.error && isHubMissingColumnErr(updRes.error)) {
+        await supabaseAdmin
+          .from('new_business_conversations')
+          .update({ updated_at: nowIso })
+          .eq('id', conversationId);
+      }
+
+      res.status(201).json({
+        ok: true,
+        message: {
+          id: String(inserted.id),
+          conversationId: String(inserted.conversation_id),
+          senderId: String(inserted.sender_id),
+          senderRole,
+          text: String(inserted.text),
+          createdAtIso: nowIso,
+          timestamp: new Date(nowIso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        },
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Failed to send message.' });
+    }
+  }
+);
+
+// ----------------------------------------------------------------------------
+// SUPPLIER HUB ROUTES: GODOWNS, INGREDIENTS, STOCK, REQUIREMENTS
+// ----------------------------------------------------------------------------
+
+app.get(
+  '/api/supplier-hub/godowns',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+
+      const [gRes, iRes] = await Promise.all([
+        supabaseAdmin
+          .from('new_supplier_godowns')
+          .select('*')
+          .eq('supplier_user_id', callerId)
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('new_supplier_ingredients')
+          .select('id, godown_id, available_quantity_kg, reserved_quantity_kg, stock_status, is_active')
+          .eq('supplier_user_id', callerId),
+      ]);
+
+      if (gRes.error && isSupabaseMissingTableErr(gRes.error)) {
+        res.json(hubMigrationPendingPayload());
+        return;
+      }
+      if (gRes.error) {
+        res.status(500).json({ ok: false, error: gRes.error.message });
+        return;
+      }
+
+      const ingRows = iRes.error ? [] : (iRes.data ?? []);
+      const godowns = (gRes.data ?? []).map((g: any) => {
+        const mapped = mapHubGodown(g);
+        const linked = ingRows.filter((i: any) => String(i.godown_id) === mapped.id && i.is_active !== false);
+        return {
+          ...mapped,
+          ingredientsCount: linked.length,
+          totalAvailableKg: linked.reduce((s: number, i: any) => s + Number(i.available_quantity_kg || 0), 0),
+          totalReservedKg: linked.reduce((s: number, i: any) => s + Number(i.reserved_quantity_kg || 0), 0),
+        };
+      });
+
+      res.json({ ok: true, godowns });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to load godowns.' });
+    }
+  }
+);
+
+app.post(
+  '/api/supplier-hub/godowns',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+
+      const check = validateServerGodownBody(req.body);
+      if (!check.ok) {
+        res.status(400).json({ ok: false, error: check.error });
+        return;
+      }
+
+      // Check duplicate godown (same name & city for same supplier)
+      const { data: existingList, error: dupErr } = await supabaseAdmin
+        .from('new_supplier_godowns')
+        .select('id, godown_name, city')
+        .eq('supplier_user_id', callerId);
+
+      if (dupErr && isSupabaseMissingTableErr(dupErr)) {
+        res.status(503).json(hubMigrationPendingPayload());
+        return;
+      }
+
+      const dup = (existingList ?? []).find(
+        (g: any) =>
+          String(g.godown_name ?? '').trim().toLowerCase() === check.data.godownName.toLowerCase() &&
+          String(g.city ?? '').trim().toLowerCase() === check.data.city.toLowerCase()
+      );
+      if (dup) {
+        res.status(409).json({
+          ok: false,
+          error: `A godown named "${check.data.godownName}" in ${check.data.city} already exists.`,
+        });
+        return;
+      }
+
+      const { data: created, error } = await supabaseAdmin
+        .from('new_supplier_godowns')
+        .insert({
+          supplier_user_id: callerId,
+          godown_name: check.data.godownName,
+          address: check.data.address,
+          city: check.data.city,
+          state: check.data.state,
+          postal_code: check.data.postalCode,
+          is_active: true,
+        })
+        .select('*')
+        .single();
+
+      if (error || !created) {
+        if (error && isSupabaseMissingTableErr(error)) {
+          res.status(503).json(hubMigrationPendingPayload());
+          return;
+        }
+        res.status(500).json({ ok: false, error: error?.message || 'Unable to create godown.' });
+        return;
+      }
+
+      res.status(201).json({ ok: true, godown: mapHubGodown(created) });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to create godown.' });
+    }
+  }
+);
+
+app.put(
+  '/api/supplier-hub/godowns/:id',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const godownId = String(req.params.id ?? '').trim();
+
+      if (!UUID_RE.test(godownId)) {
+        res.status(400).json({ ok: false, error: 'Valid godown ID is required.' });
+        return;
+      }
+
+      const check = validateServerGodownBody(req.body);
+      if (!check.ok) {
+        res.status(400).json({ ok: false, error: check.error });
+        return;
+      }
+
+      const { data: existing, error: exErr } = await supabaseAdmin
+        .from('new_supplier_godowns')
+        .select('*')
+        .eq('id', godownId)
+        .maybeSingle();
+
+      if (exErr && isSupabaseMissingTableErr(exErr)) {
+        res.status(503).json(hubMigrationPendingPayload());
+        return;
+      }
+      if (!existing) {
+        res.status(404).json({ ok: false, error: 'Godown not found.' });
+        return;
+      }
+      if (String(existing.supplier_user_id) !== callerId) {
+        res.status(403).json({ ok: false, error: 'Forbidden: you do not own this godown.' });
+        return;
+      }
+
+      // Sync godown & linked ingredients atomically
+      const { data: updatedGodown, error: updErr } = await supabaseAdmin
+        .from('new_supplier_godowns')
+        .update({
+          godown_name: check.data.godownName,
+          address: check.data.address,
+          city: check.data.city,
+          state: check.data.state,
+          postal_code: check.data.postalCode,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', godownId)
+        .eq('supplier_user_id', callerId)
+        .select('*')
+        .single();
+
+      if (updErr || !updatedGodown) {
+        res.status(500).json({ ok: false, error: updErr?.message || 'Unable to update godown.' });
+        return;
+      }
+
+      await supabaseAdmin
+        .from('new_supplier_ingredients')
+        .update({
+          godown_name: check.data.godownName,
+          godown_address: check.data.address,
+          city: check.data.city,
+          state: check.data.state,
+          postal_code: check.data.postalCode,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('godown_id', godownId)
+        .eq('supplier_user_id', callerId);
+
+      res.json({ ok: true, godown: mapHubGodown(updatedGodown) });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to update godown.' });
+    }
+  }
+);
+
+app.get(
+  '/api/supplier-hub/supplier/dashboard',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+
+      const [gRes, iRes, rRes, lRes] = await Promise.all([
+        supabaseAdmin
+          .from('new_supplier_godowns')
+          .select('*')
+          .eq('supplier_user_id', callerId)
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('new_supplier_ingredients')
+          .select('*')
+          .eq('supplier_user_id', callerId)
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('new_manufacturer_requirements')
+          .select('*')
+          .eq('supplier_user_id', callerId)
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('new_ingredient_stock_logs')
+          .select('*')
+          .eq('supplier_user_id', callerId)
+          .order('created_at', { ascending: false })
+          .limit(50),
+      ]);
+
+      if (
+        (gRes.error && isSupabaseMissingTableErr(gRes.error)) ||
+        (iRes.error && isSupabaseMissingTableErr(iRes.error)) ||
+        (rRes.error && isSupabaseMissingTableErr(rRes.error))
+      ) {
+        res.json(hubMigrationPendingPayload());
+        return;
+      }
+
+      const rawIng = iRes.data ?? [];
+      const rawGodowns = gRes.data ?? [];
+      const rawReqs = rRes.data ?? [];
+      const rawLogs = lRes.error ? [] : (lRes.data ?? []);
+
+      const mfgIds = rawReqs.map((r: any) => String(r.manufacturer_user_id));
+      const partyMap = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, [callerId, ...mfgIds]);
+
+      const ingredients = rawIng.map((row: any) => mapHubIngredient(row, partyMap));
+      const godowns = rawGodowns.map((g: any) => {
+        const mapped = mapHubGodown(g);
+        const linked = ingredients.filter((i) => i.godownId === mapped.id && i.isActive);
+        return {
+          ...mapped,
+          ingredientsCount: linked.length,
+          totalAvailableKg: linked.reduce((s, i) => s + i.availableQuantityKg, 0),
+          totalReservedKg: linked.reduce((s, i) => s + i.reservedQuantityKg, 0),
+        };
+      });
+      const requirements = rawReqs.map((row: any) => mapHubRequirement(row, partyMap));
+      const activeListings = ingredients.filter((i) => i.isActive && i.stockStatus !== 'Sold Out');
+      const distinctNames = new Set(
+        ingredients.filter((i) => i.isActive).map((i) => i.ingredientName.trim().toLowerCase())
+      );
+
+      res.json({
+        ok: true,
+        metrics: {
+          activeListingsCount: activeListings.length,
+          totalAvailableKg: Math.round(
+            ingredients.filter((i) => i.isActive).reduce((s, i) => s + i.availableQuantityKg, 0) * 100
+          ) / 100,
+          distinctIngredientsCount: distinctNames.size,
+          reservedStockKg: Math.round(
+            ingredients.reduce((s, i) => s + i.reservedQuantityKg, 0) * 100
+          ) / 100,
+          soldOutCount: ingredients.filter(
+            (i) => i.stockStatus === 'Sold Out' || i.availableQuantityKg === 0
+          ).length,
+          incomingEnquiriesCount: requirements.filter(
+            (r) => r.status === 'pending' || r.status === 'in_discussion'
+          ).length,
+          activeGodownsCount: godowns.filter((g) => g.isActive).length,
+        },
+        godowns,
+        ingredients,
+        requirements,
+        stockLogs: rawLogs.map((log: any) => ({
+          id: String(log.id),
+          ingredientId: String(log.ingredient_id),
+          supplierUserId: String(log.supplier_user_id),
+          changeType: String(log.change_type),
+          deltaKg: Number(log.delta_kg ?? 0),
+          previousAvailableKg: Number(log.previous_available_kg ?? 0),
+          newAvailableKg: Number(log.new_available_kg ?? 0),
+          previousReservedKg: Number(log.previous_reserved_kg ?? 0),
+          newReservedKg: Number(log.new_reserved_kg ?? 0),
+          note: String(log.note ?? ''),
+          createdAt: String(log.created_at ?? ''),
+        })),
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to load supplier hub dashboard.' });
+    }
+  }
+);
+
+app.post(
+  '/api/supplier-hub/ingredients',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+
+      const check = validateServerIngredientBody(req.body);
+      if (!check.ok) {
+        res.status(400).json({ ok: false, error: check.error });
+        return;
+      }
+
+      const d = check.data;
+
+      // Resolve or create physical godown (owned by callerId)
+      let resolvedGodownId = d.godownId;
+      let resolvedGodownName = d.godownName;
+      let resolvedAddress = d.godownAddress;
+      let resolvedCity = d.city;
+      let resolvedState = d.state;
+      let resolvedPostal = d.postalCode;
+
+      if (resolvedGodownId) {
+        const { data: gRow, error: gErr } = await supabaseAdmin
+          .from('new_supplier_godowns')
+          .select('*')
+          .eq('id', resolvedGodownId)
+          .maybeSingle();
+        if (gErr && isSupabaseMissingTableErr(gErr)) {
+          res.status(503).json(hubMigrationPendingPayload());
+          return;
+        }
+        if (!gRow) {
+          res.status(404).json({ ok: false, error: 'Selected godown not found.' });
+          return;
+        }
+        if (String(gRow.supplier_user_id) !== callerId) {
+          res.status(403).json({ ok: false, error: 'Forbidden: selected godown belongs to another supplier.' });
+          return;
+        }
+        resolvedGodownName = String(gRow.godown_name);
+        resolvedAddress = String(gRow.address);
+        resolvedCity = String(gRow.city);
+        resolvedState = String(gRow.state);
+        resolvedPostal = String(gRow.postal_code ?? '');
+      } else {
+        // Reuse existing godown if same name + city, else create new godown
+        const { data: existingGodowns, error: gListErr } = await supabaseAdmin
+          .from('new_supplier_godowns')
+          .select('*')
+          .eq('supplier_user_id', callerId);
+        if (gListErr && isSupabaseMissingTableErr(gListErr)) {
+          res.status(503).json(hubMigrationPendingPayload());
+          return;
+        }
+        const matched = (existingGodowns ?? []).find(
+          (g: any) =>
+            String(g.godown_name ?? '').trim().toLowerCase() === d.godownName.toLowerCase() &&
+            String(g.city ?? '').trim().toLowerCase() === d.city.toLowerCase()
+        );
+        if (matched) {
+          resolvedGodownId = String(matched.id);
+          // Keep updated address/state if edited
+          if (
+            String(matched.address) !== d.godownAddress ||
+            String(matched.state) !== d.state ||
+            String(matched.postal_code ?? '') !== d.postalCode
+          ) {
+            await supabaseAdmin
+              .from('new_supplier_godowns')
+              .update({
+                address: d.godownAddress,
+                state: d.state,
+                postal_code: d.postalCode,
+                updated_at: new Date().toISOString(),
+              })
+              .eq('id', resolvedGodownId);
+          }
+        } else {
+          const { data: newGodown, error: newGErr } = await supabaseAdmin
+            .from('new_supplier_godowns')
+            .insert({
+              supplier_user_id: callerId,
+              godown_name: d.godownName,
+              address: d.godownAddress,
+              city: d.city,
+              state: d.state,
+              postal_code: d.postalCode,
+              is_active: true,
+            })
+            .select('*')
+            .single();
+          if (newGErr || !newGodown) {
+            res.status(500).json({ ok: false, error: newGErr?.message || 'Unable to save godown record.' });
+            return;
+          }
+          resolvedGodownId = String(newGodown.id);
+        }
+      }
+
+      const names = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, [callerId]);
+      const spInfo = names.get(callerId);
+      const supplierBusinessName = spInfo?.supplierName || spInfo?.fullName || 'Verified FPO Supplier';
+
+      const { data: inserted, error: insErr } = await supabaseAdmin
+        .from('new_supplier_ingredients')
+        .insert({
+          supplier_user_id: callerId,
+          godown_id: resolvedGodownId,
+          supplier_business_name: supplierBusinessName,
+          ingredient_name: d.ingredientName,
+          ingredient_category: d.ingredientCategory,
+          total_quantity_kg: d.availableQuantityKg,
+          available_quantity_kg: d.availableQuantityKg,
+          reserved_quantity_kg: 0,
+          sold_quantity_kg: 0,
+          quality_grade: d.qualityGrade,
+          custom_quality_specs: d.customQualitySpecs,
+          price_per_kg: d.pricePerKg,
+          available_from_date: d.availableFromDate,
+          godown_name: resolvedGodownName,
+          godown_address: resolvedAddress,
+          city: resolvedCity,
+          state: resolvedState,
+          postal_code: resolvedPostal,
+          description: d.description,
+          image_urls: d.imageUrls,
+          stock_status: d.stockStatus,
+          is_active: true,
+        })
+        .select('*')
+        .single();
+
+      if (insErr || !inserted) {
+        if (insErr && isSupabaseMissingTableErr(insErr)) {
+          res.status(503).json(hubMigrationPendingPayload());
+          return;
+        }
+        res.status(500).json({ ok: false, error: insErr?.message || 'Unable to publish raw ingredient.' });
+        return;
+      }
+
+      await supabaseAdmin.from('new_ingredient_stock_logs').insert({
+        ingredient_id: inserted.id,
+        supplier_user_id: callerId,
+        actor_user_id: callerId,
+        change_type: 'CREATED',
+        delta_kg: d.availableQuantityKg,
+        previous_available_kg: 0,
+        new_available_kg: d.availableQuantityKg,
+        previous_reserved_kg: 0,
+        new_reserved_kg: 0,
+        note: `Published at ${resolvedGodownName} (${resolvedCity}, ${resolvedState})`,
+      });
+
+      res.status(201).json({ ok: true, ingredient: mapHubIngredient(inserted, names) });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to publish raw ingredient.' });
+    }
+  }
+);
+
+app.put(
+  '/api/supplier-hub/ingredients/:id',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const ingredientId = String(req.params.id ?? '').trim();
+
+      if (!UUID_RE.test(ingredientId)) {
+        res.status(400).json({ ok: false, error: 'Valid ingredient listing ID is required.' });
+        return;
+      }
+
+      const { data: existing, error: exErr } = await supabaseAdmin
+        .from('new_supplier_ingredients')
+        .select('*')
+        .eq('id', ingredientId)
+        .maybeSingle();
+
+      if (exErr && isSupabaseMissingTableErr(exErr)) {
+        res.status(503).json(hubMigrationPendingPayload());
+        return;
+      }
+      if (!existing) {
+        res.status(404).json({ ok: false, error: 'Ingredient listing not found.' });
+        return;
+      }
+      if (String(existing.supplier_user_id) !== callerId) {
+        res.status(403).json({ ok: false, error: 'Forbidden: only the owning supplier can update this listing.' });
+        return;
+      }
+
+      const check = validateServerIngredientBody(req.body);
+      if (!check.ok) {
+        res.status(400).json({ ok: false, error: check.error });
+        return;
+      }
+      const d = check.data;
+
+      let resolvedGodownId = d.godownId || String(existing.godown_id);
+      if (d.godownId) {
+        const { data: gRow } = await supabaseAdmin
+          .from('new_supplier_godowns')
+          .select('*')
+          .eq('id', d.godownId)
+          .maybeSingle();
+        if (!gRow || String(gRow.supplier_user_id) !== callerId) {
+          res.status(403).json({ ok: false, error: 'Forbidden: selected godown does not belong to you.' });
+          return;
+        }
+        resolvedGodownId = String(gRow.id);
+      }
+
+      const prevAvail = Number(existing.available_quantity_kg ?? 0);
+      const reservedQty = Number(existing.reserved_quantity_kg ?? 0);
+      const soldQty = Number(existing.sold_quantity_kg ?? 0);
+
+      const { data: updated, error: updErr } = await supabaseAdmin
+        .from('new_supplier_ingredients')
+        .update({
+          godown_id: resolvedGodownId,
+          ingredient_name: d.ingredientName,
+          ingredient_category: d.ingredientCategory,
+          available_quantity_kg: d.availableQuantityKg,
+          total_quantity_kg: Math.max(Number(existing.total_quantity_kg ?? 0), d.availableQuantityKg + reservedQty + soldQty),
+          quality_grade: d.qualityGrade,
+          custom_quality_specs: d.customQualitySpecs,
+          price_per_kg: d.pricePerKg,
+          available_from_date: d.availableFromDate,
+          godown_name: d.godownName,
+          godown_address: d.godownAddress,
+          city: d.city,
+          state: d.state,
+          postal_code: d.postalCode,
+          description: d.description,
+          image_urls: d.imageUrls,
+          stock_status: d.stockStatus,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', ingredientId)
+        .eq('supplier_user_id', callerId)
+        .select('*')
+        .single();
+
+      if (updErr || !updated) {
+        res.status(500).json({ ok: false, error: updErr?.message || 'Unable to update ingredient listing.' });
+        return;
+      }
+
+      await supabaseAdmin.from('new_ingredient_stock_logs').insert({
+        ingredient_id: ingredientId,
+        supplier_user_id: callerId,
+        actor_user_id: callerId,
+        change_type: 'EDITED',
+        delta_kg: d.availableQuantityKg - prevAvail,
+        previous_available_kg: prevAvail,
+        new_available_kg: d.availableQuantityKg,
+        previous_reserved_kg: reservedQty,
+        new_reserved_kg: reservedQty,
+        note: `Updated listing (${d.city}, ${d.state})`,
+      });
+
+      res.json({ ok: true, ingredient: mapHubIngredient(updated) });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to update ingredient listing.' });
+    }
+  }
+);
+
+app.post(
+  '/api/supplier-hub/ingredients/:id/stock',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const ingredientId = String(req.params.id ?? '').trim();
+
+      if (!UUID_RE.test(ingredientId)) {
+        res.status(400).json({ ok: false, error: 'Valid ingredient listing ID is required.' });
+        return;
+      }
+
+      const { data: existing, error: exErr } = await supabaseAdmin
+        .from('new_supplier_ingredients')
+        .select('*')
+        .eq('id', ingredientId)
+        .maybeSingle();
+
+      if (exErr && isSupabaseMissingTableErr(exErr)) {
+        res.status(503).json(hubMigrationPendingPayload());
+        return;
+      }
+      if (!existing) {
+        res.status(404).json({ ok: false, error: 'Ingredient listing not found.' });
+        return;
+      }
+      if (String(existing.supplier_user_id) !== callerId) {
+        res.status(403).json({ ok: false, error: 'Forbidden: only the owning supplier may adjust stock.' });
+        return;
+      }
+
+      const prevAvail = Number(existing.available_quantity_kg ?? 0);
+      const reservedQty = Number(existing.reserved_quantity_kg ?? 0);
+      const soldQty = Number(existing.sold_quantity_kg ?? 0);
+      const nextActive = typeof req.body?.isActive === 'boolean' ? req.body.isActive : existing.is_active !== false;
+
+      let nextAvail =
+        req.body?.availableQuantityKg !== undefined
+          ? Math.max(0, Math.round(Number(req.body.availableQuantityKg) * 100) / 100)
+          : prevAvail;
+      if (!Number.isFinite(nextAvail)) nextAvail = prevAvail;
+
+      const requestedStatus = String(req.body?.stockStatus ?? '').trim();
+      let nextStatus = ['Available', 'Reserved', 'Sold Out'].includes(requestedStatus)
+        ? requestedStatus
+        : nextAvail === 0
+        ? 'Sold Out'
+        : 'Available';
+
+      if (nextStatus === 'Sold Out') {
+        nextAvail = 0;
+      }
+
+      const changeType =
+        nextActive === false && existing.is_active !== false
+          ? 'DEACTIVATED'
+          : nextActive === true && existing.is_active === false
+          ? 'REACTIVATED'
+          : nextStatus === 'Sold Out'
+          ? 'SOLD_OUT'
+          : nextAvail > prevAvail
+          ? 'STOCK_ADDED'
+          : nextAvail < prevAvail
+          ? 'STOCK_REDUCED'
+          : 'STOCK_SET';
+
+      const { data: updated, error: updErr } = await supabaseAdmin
+        .from('new_supplier_ingredients')
+        .update({
+          available_quantity_kg: nextAvail,
+          total_quantity_kg: Math.max(Number(existing.total_quantity_kg ?? 0), nextAvail + reservedQty + soldQty),
+          stock_status: nextStatus,
+          is_active: nextActive,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', ingredientId)
+        .eq('supplier_user_id', callerId)
+        .select('*')
+        .single();
+
+      if (updErr || !updated) {
+        res.status(500).json({ ok: false, error: updErr?.message || 'Unable to adjust stock.' });
+        return;
+      }
+
+      await supabaseAdmin.from('new_ingredient_stock_logs').insert({
+        ingredient_id: ingredientId,
+        supplier_user_id: callerId,
+        actor_user_id: callerId,
+        change_type: changeType,
+        delta_kg: nextAvail - prevAvail,
+        previous_available_kg: prevAvail,
+        new_available_kg: nextAvail,
+        previous_reserved_kg: reservedQty,
+        new_reserved_kg: reservedQty,
+        note: String(req.body?.note ?? '').trim() || `Status: ${nextStatus}`,
+      });
+
+      res.json({ ok: true, ingredient: mapHubIngredient(updated) });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to adjust stock.' });
+    }
+  }
+);
+
+app.delete(
+  '/api/supplier-hub/ingredients/:id',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const ingredientId = String(req.params.id ?? '').trim();
+
+      if (!UUID_RE.test(ingredientId)) {
+        res.status(400).json({ ok: false, error: 'Valid ingredient listing ID is required.' });
+        return;
+      }
+
+      const { data: existing, error: exErr } = await supabaseAdmin
+        .from('new_supplier_ingredients')
+        .select('*')
+        .eq('id', ingredientId)
+        .maybeSingle();
+
+      if (exErr && isSupabaseMissingTableErr(exErr)) {
+        res.status(503).json(hubMigrationPendingPayload());
+        return;
+      }
+      if (!existing) {
+        res.status(404).json({ ok: false, error: 'Ingredient listing not found.' });
+        return;
+      }
+      if (String(existing.supplier_user_id) !== callerId) {
+        res.status(403).json({ ok: false, error: 'Forbidden: only the owning supplier can delete this listing.' });
+        return;
+      }
+
+      if (Number(existing.reserved_quantity_kg ?? 0) > 0 || Number(existing.sold_quantity_kg ?? 0) > 0) {
+        res.status(409).json({
+          ok: false,
+          error: 'Cannot delete a listing with reserved or sold quantities. Mark it Sold Out or Deactivate instead.',
+        });
+        return;
+      }
+
+      const [reqCheck, chatCheck] = await Promise.all([
+        supabaseAdmin
+          .from('new_manufacturer_requirements')
+          .select('id')
+          .eq('ingredient_listing_id', ingredientId)
+          .limit(1),
+        supabaseAdmin
+          .from('new_business_conversations')
+          .select('id')
+          .eq('ingredient_listing_id', ingredientId)
+          .limit(1),
+      ]);
+
+      if ((reqCheck.data && reqCheck.data.length > 0) || (chatCheck.data && chatCheck.data.length > 0)) {
+        res.status(409).json({
+          ok: false,
+          error: 'Listing is linked to manufacturer enquiries or chat threads and cannot be deleted. Deactivate it instead.',
+        });
+        return;
+      }
+
+      const { error: delErr } = await supabaseAdmin
+        .from('new_supplier_ingredients')
+        .delete()
+        .eq('id', ingredientId)
+        .eq('supplier_user_id', callerId);
+
+      if (delErr) {
+        res.status(500).json({ ok: false, error: delErr.message });
+        return;
+      }
+
+      res.json({ ok: true, deletedId: ingredientId });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to delete listing.' });
+    }
+  }
+);
+
+app.get(
+  '/api/supplier-hub/marketplace',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+
+      const { data: rows, error } = await supabaseAdmin
+        .from('new_supplier_ingredients')
+        .select('*')
+        .eq('is_active', true)
+        .order('created_at', { ascending: false });
+
+      if (error && isSupabaseMissingTableErr(error)) {
+        res.json({ ...hubMigrationPendingPayload(), listings: [], facets: { cities: [], states: [], categories: [] } });
+        return;
+      }
+      if (error) {
+        res.status(500).json({ ok: false, error: error.message });
+        return;
+      }
+
+      const rawRows = rows ?? [];
+      const supplierIds = rawRows.map((r: any) => String(r.supplier_user_id));
+      const partyMap = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, supplierIds);
+      const mapped = rawRows.map((r: any) => mapHubIngredient(r, partyMap));
+
+      const search = String(req.query?.search ?? '').trim().toLowerCase();
+      const category = String(req.query?.category ?? '').trim().toLowerCase();
+      const qualityGrade = String(req.query?.qualityGrade ?? '').trim().toLowerCase();
+      const city = String(req.query?.city ?? '').trim().toLowerCase();
+      const state = String(req.query?.state ?? '').trim().toLowerCase();
+      const minAvail = req.query?.minAvailableKg ? Number(req.query.minAvailableKg) : 0;
+      const maxPrice = req.query?.maxPricePerKg ? Number(req.query.maxPricePerKg) : null;
+      const sortBy = String(req.query?.sortBy ?? 'newest').trim();
+      const includeSoldOut = String(req.query?.includeSoldOut ?? 'true') !== 'false';
+
+      const filtered = mapped
+        .filter((item) => {
+          if (!includeSoldOut && (item.stockStatus === 'Sold Out' || item.availableQuantityKg <= 0)) return false;
+          if (search) {
+            const hay = `${item.ingredientName} ${item.ingredientCategory} ${item.supplierBusinessName} ${item.godownName} ${item.city} ${item.state}`.toLowerCase();
+            if (!hay.includes(search)) return false;
+          }
+          if (category && category !== 'all' && item.ingredientCategory.toLowerCase() !== category) return false;
+          if (qualityGrade && qualityGrade !== 'all' && !item.qualityGrade.toLowerCase().includes(qualityGrade)) return false;
+          if (minAvail > 0 && item.availableQuantityKg < minAvail) return false;
+          if (city && !item.city.toLowerCase().includes(city)) return false;
+          if (state && !item.state.toLowerCase().includes(state)) return false;
+          if (maxPrice !== null && Number.isFinite(maxPrice) && maxPrice > 0) {
+            if (item.pricePerKg !== null && item.pricePerKg > maxPrice) return false;
+          }
+          return true;
+        })
+        .sort((a, b) => {
+          if (sortBy === 'lowest_price') {
+            const aP = a.pricePerKg ?? Number.MAX_SAFE_INTEGER;
+            const bP = b.pricePerKg ?? Number.MAX_SAFE_INTEGER;
+            if (aP !== bP) return aP - bP;
+          } else if (sortBy === 'highest_stock') {
+            if (b.availableQuantityKg !== a.availableQuantityKg) return b.availableQuantityKg - a.availableQuantityKg;
+          }
+          return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+        });
+
+      const cities = Array.from(new Set(mapped.map((m) => m.city).filter(Boolean))).sort();
+      const states = Array.from(new Set(mapped.map((m) => m.state).filter(Boolean))).sort();
+      const categories = Array.from(new Set(mapped.map((m) => m.ingredientCategory).filter(Boolean))).sort();
+
+      res.json({
+        ok: true,
+        listings: filtered,
+        facets: { cities, states, categories },
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to load Supplier Hub marketplace.' });
+    }
+  }
+);
+
+app.get(
+  '/api/supplier-hub/listings/:id',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const listingId = String(req.params.id ?? '').trim();
+
+      if (!UUID_RE.test(listingId)) {
+        res.status(400).json({ ok: false, error: 'Valid listing ID is required.' });
+        return;
+      }
+
+      const { data: row, error } = await supabaseAdmin
+        .from('new_supplier_ingredients')
+        .select('*')
+        .eq('id', listingId)
+        .maybeSingle();
+
+      if (error && isSupabaseMissingTableErr(error)) {
+        res.json(hubMigrationPendingPayload());
+        return;
+      }
+      if (!row) {
+        res.status(404).json({ ok: false, error: 'Ingredient listing not found.' });
+        return;
+      }
+      if (row.is_active === false && String(row.supplier_user_id) !== callerId) {
+        res.status(404).json({ ok: false, error: 'Ingredient listing is not active.' });
+        return;
+      }
+
+      const partyMap = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, [
+        String(row.supplier_user_id),
+      ]);
+      res.json({ ok: true, listing: mapHubIngredient(row, partyMap) });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to load ingredient listing.' });
+    }
+  }
+);
+
+app.get(
+  '/api/supplier-hub/manufacturer/requirements',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+
+      const { data: rows, error } = await supabaseAdmin
+        .from('new_manufacturer_requirements')
+        .select('*')
+        .eq('manufacturer_user_id', callerId)
+        .order('created_at', { ascending: false });
+
+      if (error && isSupabaseMissingTableErr(error)) {
+        res.json({ ...hubMigrationPendingPayload(), requirements: [] });
+        return;
+      }
+      if (error) {
+        res.status(500).json({ ok: false, error: error.message });
+        return;
+      }
+
+      const rawRows = rows ?? [];
+      const supplierIds = rawRows.map((r: any) => String(r.supplier_user_id));
+      const partyMap = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, [callerId, ...supplierIds]);
+
+      const requirements = rawRows.map((r: any) => {
+        const mapped = mapHubRequirement(r, partyMap);
+        const sp = partyMap.get(mapped.supplierUserId);
+        return {
+          ...mapped,
+          supplierBusinessName: sp?.supplierName || sp?.fullName || 'Supplier Partner',
+        };
+      });
+
+      res.json({ ok: true, requirements });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to load ingredient requirements.' });
+    }
+  }
+);
+
+async function resolveProcurementActorContext(
+  supabaseAdmin: SupabaseClient,
+  userId: string
+): Promise<{
+  isManufacturer: boolean;
+  isSupplier: boolean;
+  isAdmin: boolean;
+  manufacturerProfileId: string | null;
+  supplierProfileId: string | null;
+}> {
+  const [mpRes, spRes, cpRes, rolesRes, godownRes] = await Promise.all([
+    supabaseAdmin.from('manufacturer_profiles').select('id, status').eq('id', userId).maybeSingle(),
+    supabaseAdmin.from('supplier_profiles').select('id, verification_status').eq('id', userId).maybeSingle(),
+    supabaseAdmin.from('customer_profiles').select('id, role').eq('id', userId).maybeSingle(),
+    supabaseAdmin.from('platform_user_roles').select('role_id').eq('user_id', userId),
+    supabaseAdmin.from('new_supplier_godowns').select('id').eq('supplier_user_id', userId).limit(1),
+  ]);
+
+  const roleIds = new Set<string>((rolesRes.data ?? []).map((r: any) => String(r.role_id || '').toLowerCase()));
+  const cpRole = String(cpRes.data?.role || '').toLowerCase();
+  const isAdmin =
+    roleIds.has('admin') ||
+    roleIds.has('super_admin') ||
+    cpRole === 'admin' ||
+    cpRole === 'super_admin';
+
+  const mpId = mpRes.data?.id ? String(mpRes.data.id) : null;
+  const spId = spRes.data?.id ? String(spRes.data.id) : null;
+  const mpStatus = String(mpRes.data?.status || '');
+  const isManufacturer =
+    isAdmin ||
+    (mpId !== null && mpStatus !== 'Rejected') ||
+    roleIds.has('manufacturer') ||
+    cpRole === 'manufacturer';
+
+  const isSupplier =
+    isAdmin ||
+    spId !== null ||
+    roleIds.has('supplier') ||
+    cpRole === 'supplier' ||
+    (Array.isArray(godownRes.data) && godownRes.data.length > 0);
+
+  return {
+    isManufacturer,
+    isSupplier,
+    isAdmin,
+    manufacturerProfileId: mpId,
+    supplierProfileId: spId,
+  };
+}
+
+function mapPurchaseOrderToClient(
+  po: any,
+  partyMap?: Map<string, { supplierName: string; manufacturerName: string; fullName: string }>,
+  receipts?: any[]
+) {
+  const mfgId = String(po.manufacturer_id ?? '');
+  const supId = String(po.supplier_user_id ?? po.fpo_id ?? '');
+  const mfgInfo = partyMap?.get(mfgId);
+  const supInfo = partyMap?.get(supId);
+  const orderedQty = Number(po.accepted_quantity_ordered ?? po.quantity_ordered ?? po.quantity ?? 0);
+  const receivedQty = Number(po.quantity_received ?? po.received_quantity ?? 0);
+  const acceptedQty = Number(po.quantity_accepted ?? po.accepted_quantity ?? 0);
+  const rejectedQty = Number(po.quantity_rejected ?? po.rejected_quantity ?? 0);
+  const remainingPendingQty = Math.max(0, Math.round((orderedQty - receivedQty) * 1000) / 1000);
+  const status = String(po.status ?? 'CONFIRMED').toUpperCase();
+  const modeInfo = resolveReceivingActionMode({
+    hasPurchaseOrder: true,
+    poStatus: status,
+  });
+
+  return {
+    id: String(po.id),
+    manufacturerId: mfgId,
+    manufacturerProfileId: po.manufacturer_profile_id ? String(po.manufacturer_profile_id) : null,
+    manufacturerName:
+      String(po.manufacturer_name ?? '').trim() ||
+      mfgInfo?.manufacturerName ||
+      mfgInfo?.fullName ||
+      'Manufacturer Partner',
+    supplierUserId: supId,
+    supplierProfileId: po.supplier_profile_id ? String(po.supplier_profile_id) : null,
+    fpoId: supId,
+    fpoName:
+      String(po.fpo_name ?? '').trim() ||
+      supInfo?.supplierName ||
+      supInfo?.fullName ||
+      'Verified Supplier',
+    requestId: po.request_id ? String(po.request_id) : (po.source_requirement_id ? String(po.source_requirement_id) : null),
+    sourceType: String(po.source_type ?? 'hub_requirement'),
+    sourceRequirementId: po.source_requirement_id ? String(po.source_requirement_id) : (po.request_id ? String(po.request_id) : null),
+    ingredientName: String(po.ingredient_name ?? po.raw_material ?? ''),
+    qualityGrade: String(po.quality_grade ?? 'Grade A'),
+    lotId: String(po.lot_id ?? ''),
+    deliveryAddress: String(po.delivery_address ?? ''),
+    paymentTerms: String(po.payment_terms ?? 'Net 30'),
+    storageLocation: String(po.storage_location ?? 'Main Raw Material Store'),
+    quantityOrdered: orderedQty,
+    acceptedQuantityOrdered: orderedQty,
+    quantityReceived: receivedQty,
+    quantityAccepted: acceptedQty,
+    quantityRejected: rejectedQty,
+    remainingPendingQuantity: remainingPendingQty,
+    unit: String(po.unit ?? 'kg'),
+    agreedPricePerUnit: Number(po.agreed_price_per_unit ?? po.price_per_unit ?? 0),
+    totalValue: Number(po.total_value ?? 0),
+    status,
+    receivingMode: modeInfo.mode,
+    receivingStatusLabel: modeInfo.statusLabel,
+    canInspectAndReceive: modeInfo.canInspectAndReceive,
+    canConfirmArrival: modeInfo.canConfirmArrival,
+    canConfirmPo: false,
+    hasPurchaseOrder: true,
+    dispatchVehicleRef: po.dispatch_vehicle_ref ? String(po.dispatch_vehicle_ref) : null,
+    dispatchNotes: po.dispatch_notes ? String(po.dispatch_notes) : null,
+    dispatchedAt: po.dispatched_at ? String(po.dispatched_at) : null,
+    deliveredAt: po.delivered_at ? String(po.delivered_at) : null,
+    expectedDeliveryDate: String(po.expected_delivery_date ?? po.delivery_by ?? '') || null,
+    createdAt: String(po.created_at ?? ''),
+    updatedAt: String(po.updated_at ?? po.created_at ?? ''),
+    receipts: (receipts ?? []).map((r: any) => ({
+      id: String(r.id),
+      purchaseOrderId: String(r.purchase_order_id),
+      receivedQuantity: Number(r.received_quantity ?? 0),
+      acceptedQuantity: Number(r.accepted_quantity ?? 0),
+      rejectedQuantity: Number(r.rejected_quantity ?? 0),
+      remainingPendingQuantity: Number(r.remaining_pending_quantity ?? 0),
+      inspectionStatus: String(r.inspection_status ?? r.quality_inspection_status ?? 'ACCEPTED'),
+      rejectionReason: r.rejection_reason ? String(r.rejection_reason) : null,
+      inspectionNotes: r.inspection_notes ? String(r.inspection_notes) : '',
+      inspectorName: String(r.inspector_name ?? r.received_by ?? 'Quality Inspector'),
+      receivedAt: String(r.received_at ?? r.receipt_date ?? r.created_at ?? ''),
+    })),
+  };
+}
+
+async function createOrGetPurchaseOrderForHubRequirement(
+  supabaseAdmin: SupabaseClient,
+  userClient: SupabaseClient | null | undefined,
+  callerId: string,
+  reqRow: any
+): Promise<{ ok: true; alreadyExisted: boolean; purchaseOrder: any } | { ok: false; status: number; error: string }> {
+  const mfgId = String(reqRow.manufacturer_user_id);
+  const supId = String(reqRow.supplier_user_id);
+  if (callerId !== mfgId && callerId !== supId) {
+    return { ok: false, status: 403, error: 'Forbidden: you are not a participant of this requirement.' };
+  }
+  const reqStatus = String(reqRow.status ?? '').toLowerCase();
+  if (reqStatus !== 'confirmed' && reqStatus !== 'fulfilled') {
+    return {
+      ok: false,
+      status: 400,
+      error: 'A Purchase Order can only be created after the selected Supplier accepts the requirement.',
+    };
+  }
+
+  // 1. Try atomic PostgreSQL RPC first if migration has been executed
+  if (userClient) {
+    const rpcRes = await userClient.rpc('new_create_or_get_po_from_requirement', {
+      p_requirement_id: reqRow.id,
+    });
+    if (!rpcRes.error && rpcRes.data && (rpcRes.data as any).purchase_order) {
+      const data = rpcRes.data as any;
+      return {
+        ok: true,
+        alreadyExisted: Boolean(data.already_existed),
+        purchaseOrder: data.purchase_order,
+      };
+    }
+  }
+
+  // 2. Check for existing active PO to guarantee no duplicates
+  const { data: existingList } = await supabaseAdmin
+    .from('purchase_orders')
+    .select('*')
+    .eq('request_id', String(reqRow.id))
+    .not('status', 'in', '("CANCELLED","REJECTED")')
+    .limit(1);
+
+  if (existingList && existingList.length > 0) {
+    return { ok: true, alreadyExisted: true, purchaseOrder: existingList[0] };
+  }
+
+  // 3. Resolve authoritative parties & listing price
+  const [listingRes, partyMap, mfgCtx, supCtx] = await Promise.all([
+    supabaseAdmin
+      .from('new_supplier_ingredients')
+      .select('price_per_kg, supplier_business_name')
+      .eq('id', reqRow.ingredient_listing_id)
+      .maybeSingle(),
+    resolvePartyDisplayNames(supabaseAdmin, userClient, callerId, [mfgId, supId]),
+    resolveProcurementActorContext(supabaseAdmin, mfgId),
+    resolveProcurementActorContext(supabaseAdmin, supId),
+  ]);
+
+  const supInfo = partyMap.get(supId);
+  const mfgInfo = partyMap.get(mfgId);
+  const supName =
+    supInfo?.supplierName ||
+    String(listingRes.data?.supplier_business_name ?? '').trim() ||
+    supInfo?.fullName ||
+    'Verified Supplier';
+  const mfgName =
+    mfgInfo?.manufacturerName ||
+    String(reqRow.manufacturer_business_name ?? '').trim() ||
+    mfgInfo?.fullName ||
+    'Manufacturer Partner';
+
+  const unitPrice = Number(listingRes.data?.price_per_kg ?? 0);
+  const qty = Number(reqRow.accepted_quantity_kg ?? reqRow.required_quantity_kg ?? 0);
+  const totalValue = Math.round(qty * unitPrice * 100) / 100;
+  const poId = `PO-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${crypto
+    .randomBytes(3)
+    .toString('hex')
+    .toUpperCase()}`;
+
+  const lotCode = `LOT-${String(reqRow.ingredient_name || 'RAW')
+    .replace(/[^A-Za-z0-9]/g, '')
+    .slice(0, 4)
+    .toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+  const expectedDateStr = String(
+    reqRow.proposed_delivery_date || reqRow.desired_delivery_date || new Date().toISOString().slice(0, 10)
+  );
+  const poStatus = reqStatus === 'fulfilled' ? 'DISPATCHED' : 'CONFIRMED';
+
+  // Variant B (new_phase1_receiving_migration)
+  const variantBPayload: Record<string, any> = {
+    id: poId,
+    manufacturer_id: mfgId,
+    fpo_id: supId,
+    fpo_name: supName,
+    request_id: String(reqRow.id),
+    ingredient_name: String(reqRow.ingredient_name),
+    quality_grade: String(reqRow.required_quality_grade || 'Grade A'),
+    quantity_ordered: qty,
+    quantity_received: 0,
+    quantity_accepted: 0,
+    quantity_rejected: 0,
+    unit: 'kg',
+    agreed_price_per_unit: unitPrice,
+    total_value: totalValue,
+    status: poStatus,
+  };
+
+  // Variant A (new_fix_customer_orders_and_purchase_orders)
+  const variantAPayload: Record<string, any> = {
+    id: poId,
+    manufacturer_id: mfgId,
+    manufacturer_name: mfgName,
+    fpo_id: supId,
+    fpo_name: supName,
+    request_id: String(reqRow.id),
+    ingredient_id: reqRow.ingredient_listing_id || null,
+    raw_material: String(reqRow.ingredient_name),
+    quality_grade: String(reqRow.required_quality_grade || 'Grade A'),
+    lot_id: lotCode,
+    quantity: qty,
+    unit: 'kg',
+    price_per_unit: unitPrice,
+    delivery_charge: 0,
+    total_value: totalValue,
+    delivery_by: expectedDateStr,
+    delivery_address: String(reqRow.manufacturer_delivery_location || 'Plant Warehouse'),
+    payment_terms: 'Net 30',
+    status: poStatus,
+    received_quantity: 0,
+    accepted_quantity: 0,
+    rejected_quantity: 0,
+    material_receiving_status: 'Awaiting Inspection',
+  };
+
+  // Unified post-migration payload (populates BOTH variant columns + profile/source FKs)
+  const unifiedPayload: Record<string, any> = {
+    ...variantAPayload,
+    ...variantBPayload,
+    manufacturer_profile_id: mfgCtx.manufacturerProfileId,
+    supplier_user_id: supId,
+    supplier_profile_id: supCtx.supplierProfileId,
+    source_type: 'hub_requirement',
+    source_requirement_id: String(reqRow.id),
+    accepted_quantity_ordered: qty,
+    expected_delivery_date: expectedDateStr,
+  };
+
+  let insertRes = await supabaseAdmin.from('purchase_orders').insert(unifiedPayload).select('*').single();
+
+  if (insertRes.error && isHubMissingColumnErr(insertRes.error)) {
+    insertRes = await supabaseAdmin.from('purchase_orders').insert(variantAPayload).select('*').single();
+  }
+  if (insertRes.error && isHubMissingColumnErr(insertRes.error)) {
+    insertRes = await supabaseAdmin.from('purchase_orders').insert(variantBPayload).select('*').single();
+  }
+
+  // Handle legacy FK constraint if migration hasn't replaced purchase_orders_fpo_id_fkey or request_id_fkey yet
+  if (insertRes.error && String(insertRes.error.code || '') === '23503') {
+    const errMsg = String(insertRes.error.message || '');
+    if (errMsg.includes('fpo_id') && !supCtx.supplierProfileId) {
+      await supabaseAdmin.from('supplier_profiles').upsert(
+        {
+          id: supId,
+          org_name: supName,
+          supplier_type: 'Registered Supplier',
+          contact_person: supInfo?.fullName || supName,
+          verification_status: 'Pending',
+        },
+        { onConflict: 'id', ignoreDuplicates: true }
+      );
+    }
+    const retryA = { ...variantAPayload, ...(errMsg.includes('request_id') ? { request_id: null } : {}) };
+    const retryB = { ...variantBPayload, ...(errMsg.includes('request_id') ? { request_id: null } : {}) };
+    insertRes = await supabaseAdmin.from('purchase_orders').insert(retryA).select('*').single();
+    if (insertRes.error && isHubMissingColumnErr(insertRes.error)) {
+      insertRes = await supabaseAdmin.from('purchase_orders').insert(retryB).select('*').single();
+    }
+  }
+
+  if (insertRes.error || !insertRes.data) {
+    // Re-check for race condition duplicate
+    const { data: raceRow } = await supabaseAdmin
+      .from('purchase_orders')
+      .select('*')
+      .eq('request_id', String(reqRow.id))
+      .not('status', 'in', '("CANCELLED","REJECTED")')
+      .maybeSingle();
+    if (raceRow) {
+      return { ok: true, alreadyExisted: true, purchaseOrder: raceRow };
+    }
+    return {
+      ok: false,
+      status: 500,
+      error: insertRes.error?.message || 'Unable to create Purchase Order from requirement.',
+    };
+  }
+
+  // Link PO ID back on requirement if column exists
+  await supabaseAdmin
+    .from('new_manufacturer_requirements')
+    .update({ purchase_order_id: String(insertRes.data.id), updated_at: new Date().toISOString() })
+    .eq('id', reqRow.id);
+
+  // Notify selected Supplier privately
+  await supabaseAdmin.from('notifications').upsert(
+    {
+      id: `po-created-${insertRes.data.id}`,
+      user_id: supId,
+      role: 'supplier',
+      icon: 'document-text-outline',
+      title: `Purchase Order Confirmed: ${insertRes.data.id}`,
+      body: `${mfgName} confirmed PO ${insertRes.data.id} for ${qty} kg ${reqRow.ingredient_name}. Prepare dispatch.`,
+      time_label: 'Just now',
+      target_route: '/supplier/(tabs)/orders',
+      unread: true,
+    },
+    { onConflict: 'id', ignoreDuplicates: true }
+  );
+
+  return { ok: true, alreadyExisted: false, purchaseOrder: insertRes.data };
+}
+
+app.post(
+  '/api/supplier-hub/requirements',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const body = req.body ?? {};
+
+      const listingId = String(body.ingredientListingId ?? '').trim();
+      const requestedSupplierId = String(body.selectedSupplierUserId ?? body.supplierUserId ?? '').trim();
+      const qty = Number(body.requiredQuantityKg);
+      const desiredPurchaseDate = String(body.desiredPurchaseDate ?? '').trim();
+      const desiredDeliveryDate = String(body.desiredDeliveryDate ?? '').trim();
+      const requiredQualityGrade = String(body.requiredQualityGrade ?? '').trim();
+      const deliveryLocation = String(body.manufacturerDeliveryLocation ?? '').trim();
+      const additionalRequirements = String(body.additionalRequirements ?? '').trim();
+
+      if (!UUID_RE.test(listingId)) {
+        res.status(400).json({ ok: false, error: 'Valid ingredient listing ID is required.' });
+        return;
+      }
+      if (!Number.isFinite(qty) || qty <= 0) {
+        res.status(400).json({ ok: false, error: 'Required Quantity (KG) must be greater than zero.' });
+        return;
+      }
+      if (!HUB_ISO_DATE_RE.test(desiredPurchaseDate) || !HUB_ISO_DATE_RE.test(desiredDeliveryDate)) {
+        res.status(400).json({ ok: false, error: 'Desired Purchase Date and Delivery Date must be YYYY-MM-DD.' });
+        return;
+      }
+      if (desiredDeliveryDate < desiredPurchaseDate) {
+        res.status(400).json({ ok: false, error: 'Desired Delivery Date cannot be earlier than Purchase Date.' });
+        return;
+      }
+      if (deliveryLocation.length < 3) {
+        res.status(400).json({ ok: false, error: 'Manufacturer Delivery Location is required.' });
+        return;
+      }
+
+      const [callerCtx, listingRes] = await Promise.all([
+        resolveProcurementActorContext(supabaseAdmin, callerId),
+        supabaseAdmin.from('new_supplier_ingredients').select('*').eq('id', listingId).maybeSingle(),
+      ]);
+
+      if (listingRes.error && isSupabaseMissingTableErr(listingRes.error)) {
+        res.status(503).json(hubMigrationPendingPayload());
+        return;
+      }
+      const listing = listingRes.data;
+      if (!listing) {
+        res.status(404).json({ ok: false, error: 'Ingredient listing not found.' });
+        return;
+      }
+
+      const targetSupplierUserId = String(listing.supplier_user_id);
+      if (requestedSupplierId && requestedSupplierId !== targetSupplierUserId) {
+        res.status(400).json({
+          ok: false,
+          error: 'Selected Supplier does not match the owner of the chosen ingredient listing.',
+        });
+        return;
+      }
+
+      const availableQty = Number(listing.available_quantity_kg ?? 0);
+      const soldQty = Number(listing.sold_quantity_kg ?? 0);
+      const stockLeft = Math.max(0, Math.round((availableQty - soldQty) * 100) / 100);
+      const isLiquidCat = String(listing.ingredient_category ?? '').toLowerCase().includes('oil');
+      const unitLabel = isLiquidCat ? 'L' : 'kg';
+
+      if (
+        listing.is_active === false ||
+        listing.stock_status === 'Sold Out' ||
+        stockLeft <= 0
+      ) {
+        res.status(409).json({
+          ok: false,
+          error: 'This listing is currently Sold Out or has no stock left and cannot accept procurement requests.',
+        });
+        return;
+      }
+
+      const supplierCtx = await resolveProcurementActorContext(supabaseAdmin, targetSupplierUserId);
+      const routingCheck = validatePrivateRequestRouting({
+        callerUserId: callerId,
+        selectedSupplierUserId: targetSupplierUserId,
+        callerIsManufacturer: callerCtx.isManufacturer,
+        supplierExists: true,
+        requiredQuantityKg: qty,
+        availableQuantityKg: stockLeft,
+        unitLabel,
+      });
+      if (!routingCheck.ok) {
+        res.status(callerCtx.isManufacturer ? 400 : 403).json({ ok: false, error: routingCheck.error });
+        return;
+      }
+
+      const names = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, [
+        callerId,
+        targetSupplierUserId,
+      ]);
+      const mfgInfo = names.get(callerId);
+      const mfgBusinessName =
+        mfgInfo?.manufacturerName || mfgInfo?.fullName || 'Manufacturer Partner';
+
+      const baseInsert = {
+        manufacturer_user_id: callerId,
+        manufacturer_business_name: mfgBusinessName,
+        supplier_user_id: targetSupplierUserId,
+        ingredient_listing_id: listing.id,
+        ingredient_name: listing.ingredient_name,
+        required_quantity_kg: Math.round(qty * 100) / 100,
+        required_quality_grade: requiredQualityGrade || String(listing.quality_grade),
+        desired_purchase_date: desiredPurchaseDate,
+        desired_delivery_date: desiredDeliveryDate,
+        manufacturer_delivery_location: deliveryLocation,
+        additional_requirements: additionalRequirements,
+        godown_name: String(listing.godown_name),
+        supplier_city: String(listing.city),
+        supplier_state: String(listing.state),
+        status: 'pending',
+      };
+
+      const extendedInsert = {
+        ...baseInsert,
+        manufacturer_profile_id: callerCtx.manufacturerProfileId,
+        supplier_profile_id: supplierCtx.supplierProfileId,
+      };
+
+      // IMPORTANT: Submitting an enquiry does NOT deduct or reserve supplier stock!
+      let insRes = await supabaseAdmin
+        .from('new_manufacturer_requirements')
+        .insert(extendedInsert)
+        .select('*')
+        .single();
+
+      if (insRes.error && isHubMissingColumnErr(insRes.error)) {
+        insRes = await supabaseAdmin
+          .from('new_manufacturer_requirements')
+          .insert(baseInsert)
+          .select('*')
+          .single();
+      }
+
+      if (insRes.error || !insRes.data) {
+        res.status(400).json({ ok: false, error: insRes.error?.message || 'Unable to submit ingredient requirement.' });
+        return;
+      }
+
+      // Notify ONLY the selected supplier privately
+      await supabaseAdmin.from('notifications').upsert(
+        {
+          id: `hub-req-${insRes.data.id}`,
+          user_id: targetSupplierUserId,
+          role: 'supplier',
+          icon: 'cart-outline',
+          title: `New Ingredient Request: ${listing.ingredient_name}`,
+          body: `${mfgBusinessName} requested ${qty} kg from ${listing.godown_name} (${listing.city}, ${listing.state}).`,
+          time_label: 'Just now',
+          target_route: '/supplier/newSupplierHubDashboard',
+          unread: true,
+        },
+        { onConflict: 'id', ignoreDuplicates: true }
+      );
+
+      res.status(201).json({
+        ok: true,
+        requirement: mapHubRequirement(insRes.data, names),
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to submit ingredient requirement.' });
+    }
+  }
+);
+
+app.post(
+  '/api/supplier-hub/requirements/:id/respond',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const reqId = String(req.params.id ?? '').trim();
+      const action = String(req.body?.action ?? '').trim().toLowerCase();
+      const note = String(req.body?.note ?? '').trim();
+      const acceptedQuantityRaw = req.body?.acceptedQuantityKg;
+      const proposedDeliveryDateRaw = String(req.body?.proposedDeliveryDate ?? '').trim();
+
+      if (!UUID_RE.test(reqId)) {
+        res.status(400).json({ ok: false, error: 'Valid requirement ID is required.' });
+        return;
+      }
+      if (!['confirm', 'reject', 'fulfill', 'cancel', 'in_discussion'].includes(action)) {
+        res.status(400).json({ ok: false, error: 'Valid action required.' });
+        return;
+      }
+
+      const { data: reqRow, error: reqErr } = await supabaseAdmin
+        .from('new_manufacturer_requirements')
+        .select('*')
+        .eq('id', reqId)
+        .maybeSingle();
+
+      if (reqErr && isSupabaseMissingTableErr(reqErr)) {
+        res.status(503).json(hubMigrationPendingPayload());
+        return;
+      }
+      if (!reqRow) {
+        res.status(404).json({ ok: false, error: 'Ingredient requirement not found.' });
+        return;
+      }
+
+      const isSupplierOwner = String(reqRow.supplier_user_id) === callerId;
+      const isMfgOwner = String(reqRow.manufacturer_user_id) === callerId;
+
+      if (action === 'cancel') {
+        if (!isMfgOwner) {
+          res.status(403).json({ ok: false, error: 'Only the requesting manufacturer can cancel this request.' });
+          return;
+        }
+        if (reqRow.status === 'fulfilled') {
+          res.status(400).json({ ok: false, error: 'Fulfilled requirements cannot be cancelled.' });
+          return;
+        }
+        const { data: updated, error: updErr } = await supabaseAdmin
+          .from('new_manufacturer_requirements')
+          .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+          .eq('id', reqId)
+          .select('*')
+          .single();
+        if (updErr) {
+          res.status(500).json({ ok: false, error: updErr.message });
+          return;
+        }
+        res.json({ ok: true, requirement: mapHubRequirement(updated) });
+        return;
+      }
+
+      if (!isSupplierOwner) {
+        res.status(403).json({
+          ok: false,
+          error: 'Forbidden: only the selected recipient supplier may respond to this private requirement.',
+        });
+        return;
+      }
+
+      const partyMap = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, [
+        String(reqRow.manufacturer_user_id),
+        String(reqRow.supplier_user_id),
+      ]);
+      const supInfo = partyMap.get(String(reqRow.supplier_user_id));
+      const supDisplayName = supInfo?.supplierName || supInfo?.fullName || 'Selected Supplier';
+
+      if (action === 'in_discussion') {
+        const { data: updated } = await supabaseAdmin
+          .from('new_manufacturer_requirements')
+          .update({
+            status: 'in_discussion',
+            supplier_response_note: note || reqRow.supplier_response_note,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', reqId)
+          .select('*')
+          .single();
+        res.json({ ok: true, requirement: mapHubRequirement(updated, partyMap) });
+        return;
+      }
+
+      const acceptedQty =
+        acceptedQuantityRaw != null && String(acceptedQuantityRaw).trim() !== ''
+          ? Number(acceptedQuantityRaw)
+          : Number(reqRow.required_quantity_kg);
+      if (!Number.isFinite(acceptedQty) || acceptedQty <= 0) {
+        res.status(400).json({ ok: false, error: 'Accepted quantity must be greater than zero.' });
+        return;
+      }
+      const proposedDate = HUB_ISO_DATE_RE.test(proposedDeliveryDateRaw) ? proposedDeliveryDateRaw : null;
+      const nowIso = new Date().toISOString();
+
+      // Use atomic RPC via caller's JWT when possible; fallback to guarded conditional update
+      let updatedReqRow: any = null;
+      let updatedIngRow: any = null;
+
+      if (req.userClient && acceptedQty === Number(reqRow.required_quantity_kg)) {
+        const rpcRes = await req.userClient.rpc('new_confirm_requirement_and_reserve_stock', {
+          p_requirement_id: reqId,
+          p_action: action,
+          p_supplier_note: note,
+        });
+        if (!rpcRes.error && rpcRes.data) {
+          const payload = rpcRes.data as any;
+          updatedReqRow = payload.requirement ?? null;
+          updatedIngRow = payload.ingredient ?? null;
+        } else if (
+          rpcRes.error &&
+          !isSupabaseMissingTableErr(rpcRes.error) &&
+          !String(rpcRes.error.message).includes('function')
+        ) {
+          res.status(400).json({ ok: false, error: rpcRes.error.message });
+          return;
+        }
+      }
+
+      if (!updatedReqRow) {
+        const { data: listing } = await supabaseAdmin
+          .from('new_supplier_ingredients')
+          .select('*')
+          .eq('id', reqRow.ingredient_listing_id)
+          .maybeSingle();
+
+        if (!listing) {
+          res.status(404).json({ ok: false, error: 'Linked ingredient listing not found.' });
+          return;
+        }
+
+        const reqQty = Math.round(acceptedQty * 100) / 100;
+        const prevAvail = Number(listing.available_quantity_kg);
+        const prevRes = Number(listing.reserved_quantity_kg);
+        const prevSold = Number(listing.sold_quantity_kg ?? 0);
+
+        if (action === 'confirm') {
+          if (String(reqRow.status) === 'confirmed') {
+            updatedReqRow = reqRow;
+            updatedIngRow = listing;
+          } else {
+            if (prevAvail < reqQty) {
+              res.status(409).json({
+                ok: false,
+                error: `Insufficient available stock (${prevAvail} kg available vs ${reqQty} kg requested).`,
+              });
+              return;
+            }
+            const nextAvail = Math.round((prevAvail - reqQty) * 100) / 100;
+            const nextRes = Math.round((prevRes + reqQty) * 100) / 100;
+            const nextStatus = nextAvail === 0 ? 'Reserved' : 'Available';
+
+            const { data: updIng, error: ingErr } = await supabaseAdmin
+              .from('new_supplier_ingredients')
+              .update({
+                available_quantity_kg: nextAvail,
+                reserved_quantity_kg: nextRes,
+                stock_status: nextStatus,
+                updated_at: nowIso,
+              })
+              .eq('id', listing.id)
+              .gte('available_quantity_kg', reqQty)
+              .select('*')
+              .single();
+
+            if (ingErr || !updIng) {
+              res.status(409).json({
+                ok: false,
+                error: ingErr?.message || 'Stock reservation failed due to concurrent update.',
+              });
+              return;
+            }
+            updatedIngRow = updIng;
+
+            const baseReqPatch = {
+              status: 'confirmed',
+              supplier_response_note: note,
+              stock_reserved_at: nowIso,
+              updated_at: nowIso,
+            };
+            const extReqPatch = {
+              ...baseReqPatch,
+              accepted_quantity_kg: reqQty,
+              proposed_delivery_date: proposedDate,
+              responded_by_supplier_id: callerId,
+              accepted_at: nowIso,
+            };
+            let updReqRes = await supabaseAdmin
+              .from('new_manufacturer_requirements')
+              .update(extReqPatch)
+              .eq('id', reqId)
+              .select('*')
+              .single();
+            if (updReqRes.error && isHubMissingColumnErr(updReqRes.error)) {
+              updReqRes = await supabaseAdmin
+                .from('new_manufacturer_requirements')
+                .update(baseReqPatch)
+                .eq('id', reqId)
+                .select('*')
+                .single();
+            }
+            updatedReqRow = updReqRes.data;
+
+            await supabaseAdmin.from('new_ingredient_stock_logs').insert({
+              ingredient_id: listing.id,
+              supplier_user_id: callerId,
+              actor_user_id: callerId,
+              change_type: 'ENQUIRY_CONFIRMED_RESERVED',
+              delta_kg: -reqQty,
+              previous_available_kg: prevAvail,
+              new_available_kg: nextAvail,
+              previous_reserved_kg: prevRes,
+              new_reserved_kg: nextRes,
+              reference_requirement_id: reqId,
+              note: note || 'Confirmed manufacturer requirement and reserved stock',
+            });
+          }
+        } else if (action === 'reject') {
+          const baseReject = {
+            status: 'rejected',
+            supplier_response_note: note,
+            updated_at: nowIso,
+          };
+          let updReqRes = await supabaseAdmin
+            .from('new_manufacturer_requirements')
+            .update({ ...baseReject, responded_by_supplier_id: callerId })
+            .eq('id', reqId)
+            .select('*')
+            .single();
+          if (updReqRes.error && isHubMissingColumnErr(updReqRes.error)) {
+            updReqRes = await supabaseAdmin
+              .from('new_manufacturer_requirements')
+              .update(baseReject)
+              .eq('id', reqId)
+              .select('*')
+              .single();
+          }
+          updatedReqRow = updReqRes.data;
+        } else {
+          // action === 'fulfill'
+          const nextRes = Math.max(0, Math.round((prevRes - reqQty) * 100) / 100);
+          const nextSold = Math.round((prevSold + reqQty) * 100) / 100;
+          const nextStatus =
+            prevAvail === 0 && nextRes === 0 ? 'Sold Out' : prevAvail === 0 ? 'Reserved' : 'Available';
+
+          const { data: updIng } = await supabaseAdmin
+            .from('new_supplier_ingredients')
+            .update({
+              reserved_quantity_kg: nextRes,
+              sold_quantity_kg: nextSold,
+              stock_status: nextStatus,
+              updated_at: nowIso,
+            })
+            .eq('id', listing.id)
+            .select('*')
+            .single();
+          updatedIngRow = updIng;
+
+          const { data: updReq } = await supabaseAdmin
+            .from('new_manufacturer_requirements')
+            .update({
+              status: 'fulfilled',
+              supplier_response_note: note,
+              updated_at: nowIso,
+            })
+            .eq('id', reqId)
+            .select('*')
+            .single();
+          updatedReqRow = updReq;
+        }
+      } else if (action === 'confirm') {
+        // Persist extra acceptance metadata columns when RPC returned base row
+        const extMeta: Record<string, any> = {
+          accepted_quantity_kg: acceptedQty,
+          responded_by_supplier_id: callerId,
+          accepted_at: nowIso,
+        };
+        if (proposedDate) extMeta.proposed_delivery_date = proposedDate;
+        const metaRes = await supabaseAdmin
+          .from('new_manufacturer_requirements')
+          .update(extMeta)
+          .eq('id', reqId)
+          .select('*')
+          .maybeSingle();
+        if (!metaRes.error && metaRes.data) {
+          updatedReqRow = metaRes.data;
+        }
+      }
+
+      // If supplier marked fulfilled and a PO exists, synchronize PO dispatch status automatically
+      let syncedPo: any = null;
+      if (action === 'fulfill' && updatedReqRow) {
+        const { data: linkedPo } = await supabaseAdmin
+          .from('purchase_orders')
+          .select('*')
+          .eq('request_id', reqId)
+          .not('status', 'in', '("CANCELLED","REJECTED","RECEIVED","COMPLETED")')
+          .maybeSingle();
+        if (linkedPo && ['ACCEPTED', 'CONFIRMED', 'PREPARING'].includes(String(linkedPo.status).toUpperCase())) {
+          const dispRes = await supabaseAdmin
+            .from('purchase_orders')
+            .update({ status: 'DISPATCHED', updated_at: nowIso })
+            .eq('id', linkedPo.id)
+            .select('*')
+            .maybeSingle();
+          syncedPo = dispRes.data ?? linkedPo;
+        }
+      }
+
+      // Notify ONLY the requesting Manufacturer privately
+      if (updatedReqRow) {
+        const notifTitle =
+          action === 'confirm'
+            ? `Supplier Accepted: ${reqRow.ingredient_name}`
+            : action === 'reject'
+            ? `Supplier Declined: ${reqRow.ingredient_name}`
+            : `Order Dispatched: ${reqRow.ingredient_name}`;
+        const notifBody =
+          action === 'confirm'
+            ? `${supDisplayName} accepted ${acceptedQty} kg ${reqRow.ingredient_name}. Review in Purchase Orders or Material Receiving.`
+            : action === 'reject'
+            ? `${supDisplayName} could not fulfill ${reqRow.ingredient_name}.${note ? ` Note: ${note}` : ''}`
+            : `${supDisplayName} marked ${reqRow.ingredient_name} as dispatched/fulfilled.`;
+        await supabaseAdmin.from('notifications').upsert(
+          {
+            id: `hub-resp-${reqId}-${action}`,
+            user_id: reqRow.manufacturer_user_id,
+            role: 'manufacturer',
+            icon: action === 'reject' ? 'close-circle-outline' : 'checkmark-circle-outline',
+            title: notifTitle,
+            body: notifBody,
+            time_label: 'Just now',
+            target_route: '/manufacturer/newMaterialReceiving',
+            unread: true,
+          },
+          { onConflict: 'id', ignoreDuplicates: true }
+        );
+      }
+
+      res.json({
+        ok: true,
+        requirement: updatedReqRow ? mapHubRequirement(updatedReqRow, partyMap) : undefined,
+        ingredient: updatedIngRow ? mapHubIngredient(updatedIngRow) : undefined,
+        purchaseOrder: syncedPo ? mapPurchaseOrderToClient(syncedPo, partyMap) : undefined,
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to process requirement response.' });
+    }
+  }
+);
+
+// ============================================================================
+// UNIFIED PROCUREMENT CHAIN APIS:
+// PURCHASE ORDERS -> DISPATCH/DELIVERY -> MATERIAL RECEIVING -> RAW MATERIAL
+// INVENTORY -> PRODUCTION BATCHES (STRICT MULTI-TENANT ISOLATION)
+// ============================================================================
+
+app.get(
+  '/api/procurement/purchase-orders',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const role = String(req.query?.role ?? '').trim().toLowerCase();
+
+      let query = supabaseAdmin.from('purchase_orders').select('*').order('created_at', { ascending: false });
+      if (role === 'manufacturer') {
+        query = query.eq('manufacturer_id', callerId);
+      } else if (role === 'supplier') {
+        query = query.or(`fpo_id.eq.${callerId},supplier_user_id.eq.${callerId}`);
+      } else {
+        query = query.or(`manufacturer_id.eq.${callerId},fpo_id.eq.${callerId},supplier_user_id.eq.${callerId}`);
+      }
+
+      let poRes = await query;
+      if (poRes.error && isHubMissingColumnErr(poRes.error)) {
+        let fallback = supabaseAdmin.from('purchase_orders').select('*').order('created_at', { ascending: false });
+        if (role === 'manufacturer') fallback = fallback.eq('manufacturer_id', callerId);
+        else if (role === 'supplier') fallback = fallback.eq('fpo_id', callerId);
+        else fallback = fallback.or(`manufacturer_id.eq.${callerId},fpo_id.eq.${callerId}`);
+        poRes = await fallback;
+      }
+
+      if (poRes.error) {
+        res.status(500).json({ ok: false, error: poRes.error.message });
+        return;
+      }
+
+      const poRows = poRes.data ?? [];
+      const poIds = poRows.map((p: any) => String(p.id));
+      const partyIds = poRows.flatMap((p: any) => [
+        String(p.manufacturer_id ?? ''),
+        String(p.supplier_user_id ?? p.fpo_id ?? ''),
+      ]);
+
+      const [partyMap, receiptsRes] = await Promise.all([
+        resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, partyIds),
+        poIds.length > 0
+          ? supabaseAdmin
+              .from('new_material_receipts')
+              .select('*')
+              .in('purchase_order_id', poIds)
+              .order('received_at', { ascending: false })
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+
+      const receiptsByPo = new Map<string, any[]>();
+      for (const r of receiptsRes.data ?? []) {
+        const pid = String(r.purchase_order_id);
+        const list = receiptsByPo.get(pid) ?? [];
+        list.push(r);
+        receiptsByPo.set(pid, list);
+      }
+
+      const orders = poRows.map((p: any) =>
+        mapPurchaseOrderToClient(p, partyMap, receiptsByPo.get(String(p.id)) ?? [])
+      );
+
+      res.json({ ok: true, orders });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to load purchase orders.' });
+    }
+  }
+);
+
+app.get(
+  '/api/procurement/receiving-queue',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+
+      const [poRes, reqRes] = await Promise.all([
+        supabaseAdmin
+          .from('purchase_orders')
+          .select('*')
+          .eq('manufacturer_id', callerId)
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('new_manufacturer_requirements')
+          .select('*')
+          .eq('manufacturer_user_id', callerId)
+          .in('status', ['confirmed', 'fulfilled'])
+          .order('updated_at', { ascending: false }),
+      ]);
+
+      const poRows = poRes.error ? [] : (poRes.data ?? []);
+      const acceptedReqs = reqRes.error ? [] : (reqRes.data ?? []);
+
+      const poIds = poRows.map((p: any) => String(p.id));
+      const linkedReqIds = new Set<string>();
+      for (const p of poRows) {
+        if (p.request_id) linkedReqIds.add(String(p.request_id));
+        if (p.source_requirement_id) linkedReqIds.add(String(p.source_requirement_id));
+      }
+
+      const partyIds = [
+        callerId,
+        ...poRows.map((p: any) => String(p.supplier_user_id ?? p.fpo_id ?? '')),
+        ...acceptedReqs.map((r: any) => String(r.supplier_user_id ?? '')),
+      ];
+
+      const [partyMap, receiptsRes] = await Promise.all([
+        resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, partyIds),
+        poIds.length > 0
+          ? supabaseAdmin
+              .from('new_material_receipts')
+              .select('*')
+              .in('purchase_order_id', poIds)
+              .order('received_at', { ascending: false })
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+
+      const receiptsByPo = new Map<string, any[]>();
+      for (const r of receiptsRes.data ?? []) {
+        const pid = String(r.purchase_order_id);
+        const list = receiptsByPo.get(pid) ?? [];
+        list.push(r);
+        receiptsByPo.set(pid, list);
+      }
+
+      const mappedOrders = poRows.map((p: any) =>
+        mapPurchaseOrderToClient(p, partyMap, receiptsByPo.get(String(p.id)) ?? [])
+      );
+
+      // Include supplier-accepted requirements that do NOT yet have a PO so they
+      // are immediately visible in Material Receiving & Inspection!
+      const unlinkedAccepted = acceptedReqs
+        .filter((r: any) => !linkedReqIds.has(String(r.id)))
+        .map((r: any) => {
+          const supId = String(r.supplier_user_id);
+          const supInfo = partyMap.get(supId);
+          const mfgInfo = partyMap.get(callerId);
+          const qty = Number(r.accepted_quantity_kg ?? r.required_quantity_kg ?? 0);
+          const modeInfo = resolveReceivingActionMode({
+            hasPurchaseOrder: false,
+            requirementStatus: String(r.status),
+          });
+          return {
+            id: `REQ-${String(r.id).slice(0, 8).toUpperCase()}`,
+            manufacturerId: callerId,
+            manufacturerProfileId: r.manufacturer_profile_id ? String(r.manufacturer_profile_id) : null,
+            manufacturerName:
+              String(r.manufacturer_business_name ?? '').trim() ||
+              mfgInfo?.manufacturerName ||
+              'Manufacturer Partner',
+            supplierUserId: supId,
+            supplierProfileId: r.supplier_profile_id ? String(r.supplier_profile_id) : null,
+            fpoId: supId,
+            fpoName: supInfo?.supplierName || supInfo?.fullName || 'Verified Supplier',
+            requestId: String(r.id),
+            sourceType: 'hub_requirement',
+            sourceRequirementId: String(r.id),
+            ingredientName: String(r.ingredient_name ?? ''),
+            qualityGrade: String(r.required_quality_grade ?? 'Grade A'),
+            quantityOrdered: qty,
+            acceptedQuantityOrdered: qty,
+            quantityReceived: 0,
+            quantityAccepted: 0,
+            quantityRejected: 0,
+            remainingPendingQuantity: qty,
+            unit: 'kg',
+            agreedPricePerUnit: 0,
+            totalValue: 0,
+            status: 'ACCEPTED',
+            receivingMode: modeInfo.mode,
+            receivingStatusLabel: modeInfo.statusLabel,
+            canInspectAndReceive: false,
+            canConfirmArrival: false,
+            canConfirmPo: true,
+            hasPurchaseOrder: false,
+            dispatchVehicleRef: null,
+            dispatchNotes: String(r.supplier_response_note ?? '') || null,
+            dispatchedAt: null,
+            deliveredAt: null,
+            expectedDeliveryDate: String(r.proposed_delivery_date || r.desired_delivery_date || '') || null,
+            createdAt: String(r.accepted_at ?? r.updated_at ?? r.created_at ?? ''),
+            updatedAt: String(r.updated_at ?? r.created_at ?? ''),
+            receipts: [],
+          };
+        });
+
+      res.json({
+        ok: true,
+        items: [...unlinkedAccepted, ...mappedOrders],
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to load material receiving queue.' });
+    }
+  }
+);
+
+app.post(
+  '/api/procurement/purchase-orders/from-requirement',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const requirementId = String(req.body?.requirementId ?? '').trim();
+
+      if (!UUID_RE.test(requirementId)) {
+        res.status(400).json({ ok: false, error: 'Valid requirementId UUID is required.' });
+        return;
+      }
+
+      const { data: reqRow, error: reqErr } = await supabaseAdmin
+        .from('new_manufacturer_requirements')
+        .select('*')
+        .eq('id', requirementId)
+        .maybeSingle();
+
+      if (reqErr) {
+        res.status(500).json({ ok: false, error: reqErr.message });
+        return;
+      }
+      if (!reqRow) {
+        res.status(404).json({ ok: false, error: 'Ingredient requirement not found.' });
+        return;
+      }
+
+      const result = await createOrGetPurchaseOrderForHubRequirement(
+        supabaseAdmin,
+        req.userClient,
+        callerId,
+        reqRow
+      );
+
+      if (!result.ok) {
+        res.status(result.status).json({ ok: false, error: result.error });
+        return;
+      }
+
+      const partyMap = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, [
+        String(result.purchaseOrder.manufacturer_id),
+        String(result.purchaseOrder.supplier_user_id ?? result.purchaseOrder.fpo_id ?? ''),
+      ]);
+
+      res.status(result.alreadyExisted ? 200 : 201).json({
+        ok: true,
+        alreadyExisted: result.alreadyExisted,
+        purchaseOrder: mapPurchaseOrderToClient(result.purchaseOrder, partyMap),
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to create Purchase Order.' });
+    }
+  }
+);
+
+app.post(
+  '/api/procurement/purchase-orders/:id/status',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const poId = String(req.params.id ?? '').trim();
+      const nextStatus = String(req.body?.status ?? '').trim().toUpperCase();
+      const vehicleRef = String(req.body?.vehicleRef ?? '').trim();
+      const notes = String(req.body?.notes ?? '').trim();
+
+      const allowedTargets = ['PREPARING', 'DISPATCHED', 'DELIVERED', 'CANCELLED'];
+      if (!poId || !allowedTargets.includes(nextStatus)) {
+        res.status(400).json({ ok: false, error: `Invalid target status. Must be one of: ${allowedTargets.join(', ')}.` });
+        return;
+      }
+
+      const { data: po, error: poErr } = await supabaseAdmin
+        .from('purchase_orders')
+        .select('*')
+        .eq('id', poId)
+        .maybeSingle();
+
+      if (poErr) {
+        res.status(500).json({ ok: false, error: poErr.message });
+        return;
+      }
+      if (!po) {
+        res.status(404).json({ ok: false, error: 'Purchase order not found.' });
+        return;
+      }
+
+      const isMfg = String(po.manufacturer_id) === callerId;
+      const isSup =
+        String(po.supplier_user_id ?? '') === callerId || String(po.fpo_id ?? '') === callerId;
+
+      if (!isMfg && !isSup) {
+        res.status(403).json({ ok: false, error: 'Forbidden: you are not a participant of this Purchase Order.' });
+        return;
+      }
+
+      const curStatus = String(po.status ?? '').toUpperCase();
+      if (['RECEIVED', 'COMPLETED', 'CANCELLED', 'REJECTED'].includes(curStatus)) {
+        res.status(409).json({ ok: false, error: `Purchase order is already in terminal status ${curStatus}.` });
+        return;
+      }
+
+      if (nextStatus === 'PREPARING' || nextStatus === 'DISPATCHED') {
+        if (!isSup) {
+          res.status(403).json({ ok: false, error: 'Only the selected Supplier can mark a Purchase Order as dispatched.' });
+          return;
+        }
+        if (!['ACCEPTED', 'CONFIRMED', 'PREPARING'].includes(curStatus)) {
+          res.status(409).json({ ok: false, error: `Cannot transition PO from ${curStatus} to ${nextStatus}.` });
+          return;
+        }
+      } else if (nextStatus === 'DELIVERED') {
+        if (!['DISPATCHED', 'IN_TRANSIT', 'CONFIRMED', 'PREPARING'].includes(curStatus)) {
+          res.status(409).json({ ok: false, error: `Cannot mark PO delivered from status ${curStatus}.` });
+          return;
+        }
+        // Only Supplier may skip directly from CONFIRMED -> DELIVERED; Manufacturer confirms arrival of DISPATCHED/IN_TRANSIT shipments
+        if (!isSup && !['DISPATCHED', 'IN_TRANSIT'].includes(curStatus)) {
+          res.status(409).json({
+            ok: false,
+            error: 'Supplier must dispatch the shipment before Manufacturer can confirm physical delivery.',
+          });
+          return;
+        }
+      } else if (nextStatus === 'CANCELLED') {
+        if (!isMfg) {
+          res.status(403).json({ ok: false, error: 'Only the Manufacturer can cancel a Purchase Order.' });
+          return;
+        }
+        if (Number(po.quantity_received ?? 0) > 0) {
+          res.status(409).json({ ok: false, error: 'Cannot cancel a Purchase Order after material has been received.' });
+          return;
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+      const basePatch: Record<string, any> = { status: nextStatus, updated_at: nowIso };
+      const extPatch: Record<string, any> = { ...basePatch };
+      if (nextStatus === 'DISPATCHED') {
+        extPatch.dispatched_at = nowIso;
+        if (vehicleRef) extPatch.dispatch_vehicle_ref = vehicleRef;
+        if (notes) extPatch.dispatch_notes = notes;
+      }
+      if (nextStatus === 'DELIVERED') {
+        extPatch.delivered_at = nowIso;
+        if (notes) extPatch.dispatch_notes = notes;
+      }
+
+      let updRes = await supabaseAdmin
+        .from('purchase_orders')
+        .update(extPatch)
+        .eq('id', poId)
+        .select('*')
+        .single();
+
+      if (updRes.error && isHubMissingColumnErr(updRes.error)) {
+        updRes = await supabaseAdmin
+          .from('purchase_orders')
+          .update(basePatch)
+          .eq('id', poId)
+          .select('*')
+          .single();
+      }
+
+      if (updRes.error || !updRes.data) {
+        res.status(500).json({ ok: false, error: updRes.error?.message || 'Unable to update PO status.' });
+        return;
+      }
+
+      // Notify Manufacturer when Supplier dispatches or delivers
+      if (isSup && (nextStatus === 'DISPATCHED' || nextStatus === 'DELIVERED')) {
+        await supabaseAdmin.from('notifications').upsert(
+          {
+            id: `po-status-${poId}-${nextStatus}`,
+            user_id: po.manufacturer_id,
+            role: 'manufacturer',
+            icon: nextStatus === 'DELIVERED' ? 'cube-outline' : 'car-outline',
+            title:
+              nextStatus === 'DELIVERED'
+                ? `Shipment Delivered: ${po.ingredient_name}`
+                : `Shipment Dispatched: ${po.ingredient_name}`,
+            body:
+              nextStatus === 'DELIVERED'
+                ? `PO ${poId} arrived. Open Material Receiving & Inspection to verify quantity and quality.`
+                : `Supplier dispatched PO ${poId}${vehicleRef ? ` (Vehicle ${vehicleRef})` : ''}.`,
+            time_label: 'Just now',
+            target_route: '/manufacturer/newMaterialReceiving',
+            unread: true,
+          },
+          { onConflict: 'id', ignoreDuplicates: true }
+        );
+      }
+
+      const partyMap = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, [
+        String(updRes.data.manufacturer_id),
+        String(updRes.data.supplier_user_id ?? updRes.data.fpo_id ?? ''),
+      ]);
+
+      res.json({
+        ok: true,
+        purchaseOrder: mapPurchaseOrderToClient(updRes.data, partyMap),
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to update purchase order status.' });
+    }
+  }
+);
+
+app.post(
+  '/api/procurement/purchase-orders/:id/receive',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const poId = String(req.params.id ?? '').trim();
+      const body = req.body ?? {};
+
+      const deliveredQty = Number(body.receivedQuantity ?? body.deliveredQuantity);
+      const acceptedQty = Number(body.acceptedQuantity);
+      const rejectedQty = Number(body.rejectedQuantity ?? 0);
+      const rejectionReason = String(body.rejectionReason ?? '').trim();
+      const inspectionNotes = String(body.inspectionNotes ?? '').trim();
+      const inspectorName = String(body.inspectorName ?? 'Quality Inspector').trim() || 'Quality Inspector';
+      const rawIdempotencyKey = String(body.idempotencyKey ?? '').trim();
+
+      if (!poId) {
+        res.status(400).json({ ok: false, error: 'Purchase order ID is required.' });
+        return;
+      }
+
+      // 1. Load PO and enforce strict Manufacturer ownership
+      const { data: po, error: poErr } = await supabaseAdmin
+        .from('purchase_orders')
+        .select('*')
+        .eq('id', poId)
+        .maybeSingle();
+
+      if (poErr) {
+        res.status(500).json({ ok: false, error: poErr.message });
+        return;
+      }
+      if (!po) {
+        res.status(404).json({ ok: false, error: 'Purchase order not found.' });
+        return;
+      }
+      if (String(po.manufacturer_id) !== callerId) {
+        res.status(403).json({ ok: false, error: 'Forbidden: only the owning Manufacturer can receive this order.' });
+        return;
+      }
+
+      const idempotencyKey =
+        rawIdempotencyKey ||
+        buildReceiptIdempotencyKey({
+          purchaseOrderId: poId,
+          alreadyReceivedQuantity: Number(po.quantity_received ?? 0),
+          deliveredNowQuantity: deliveredQty,
+          acceptedNowQuantity: acceptedQty,
+          rejectedNowQuantity: rejectedQty,
+        });
+
+      // Deterministic receipt ID from idempotencyKey guarantees duplicate-safe retries even pre-migration!
+      const keyHash = crypto.createHash('sha256').update(`${callerId}:${idempotencyKey}`).digest('hex').slice(0, 12).toUpperCase();
+      const deterministicReceiptId = `RCP-${keyHash}`;
+      const deterministicLotId = `INV-${keyHash}`;
+      const deterministicLedgerId = `LEDG-${keyHash}`;
+
+      // 2. Check idempotency replay FIRST (both by deterministic ID and idempotency_key column)
+      const { data: existingReceiptById } = await supabaseAdmin
+        .from('new_material_receipts')
+        .select('*')
+        .eq('id', deterministicReceiptId)
+        .maybeSingle();
+
+      if (existingReceiptById) {
+        const partyMap = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, [
+          callerId,
+          String(po.supplier_user_id ?? po.fpo_id ?? ''),
+        ]);
+        res.json({
+          ok: true,
+          idempotentReplay: true,
+          receipt: existingReceiptById,
+          purchaseOrder: mapPurchaseOrderToClient(po, partyMap),
+          addedInventoryQty: 0,
+        });
+        return;
+      }
+
+      // 3. Validate receiving math & status gating via pure rules (handles both Variant A & B PO columns)
+      const poOrderedQty = Number(po.accepted_quantity_ordered ?? po.quantity_ordered ?? po.quantity ?? 0);
+      const poReceivedQty = Number(po.quantity_received ?? po.received_quantity ?? 0);
+      const poAcceptedQty = Number(po.quantity_accepted ?? po.accepted_quantity ?? 0);
+      const poRejectedQty = Number(po.quantity_rejected ?? po.rejected_quantity ?? 0);
+      const poIngredientName = String(po.ingredient_name ?? po.raw_material ?? 'Raw Material');
+      const poUnitPrice = Number(po.agreed_price_per_unit ?? po.price_per_unit ?? 0);
+      const storageLocation = String(body.storageLocation ?? po.storage_location ?? 'Main Raw Material Store').trim() || 'Main Raw Material Store';
+
+      const calc = calculateMaterialReceiptUpdate({
+        orderedQuantity: poOrderedQty,
+        alreadyReceivedQuantity: poReceivedQty,
+        alreadyAcceptedQuantity: poAcceptedQty,
+        alreadyRejectedQuantity: poRejectedQty,
+        deliveredNowQuantity: deliveredQty,
+        acceptedNowQuantity: acceptedQty,
+        rejectedNowQuantity: rejectedQty,
+        currentPoStatus: String(po.status ?? ''),
+      });
+
+      if (!calc.ok) {
+        res.status(400).json({ ok: false, error: calc.error });
+        return;
+      }
+
+      // 4. Try atomic PostgreSQL RPC if migration has been executed
+      if (req.userClient) {
+        const rpcRes = await req.userClient.rpc('new_record_material_receipt_atomic', {
+          p_purchase_order_id: poId,
+          p_received_quantity: deliveredQty,
+          p_accepted_quantity: acceptedQty,
+          p_rejected_quantity: rejectedQty,
+          p_rejection_reason: rejectionReason || null,
+          p_inspection_notes: inspectionNotes,
+          p_idempotency_key: idempotencyKey,
+          p_inspector_name: inspectorName,
+        });
+        if (!rpcRes.error && rpcRes.data) {
+          const payload = rpcRes.data as any;
+          const partyMap = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, [
+            callerId,
+            String(po.supplier_user_id ?? po.fpo_id ?? ''),
+          ]);
+          res.status(payload.idempotent_replay ? 200 : 201).json({
+            ok: true,
+            idempotentReplay: Boolean(payload.idempotent_replay),
+            receipt: payload.receipt,
+            purchaseOrder: payload.purchase_order
+              ? mapPurchaseOrderToClient(payload.purchase_order, partyMap)
+              : undefined,
+            lotId: payload.lot_id ?? null,
+            lotCode: payload.lot_code ?? null,
+            addedInventoryQty: Number(payload.added_inventory_qty ?? 0),
+            remainingPendingQty: Number(payload.remaining_pending_qty ?? 0),
+          });
+          return;
+        }
+        if (
+          rpcRes.error &&
+          !isSupabaseMissingTableErr(rpcRes.error) &&
+          !String(rpcRes.error.message || '').includes('function')
+        ) {
+          res.status(400).json({ ok: false, error: rpcRes.error.message });
+          return;
+        }
+      }
+
+      // 5. Guarded, duplicate-safe server-side fallback (works cleanly across Variant A & B schemas!)
+      const nowIso = new Date().toISOString();
+      const todayIso = nowIso.slice(0, 10);
+      const supplierId = String(po.supplier_user_id ?? po.fpo_id ?? '') || null;
+      const qualityInspectionLabel =
+        calc.data.inspectionStatus === 'ACCEPTED'
+          ? 'Accepted'
+          : calc.data.inspectionStatus === 'REJECTED'
+          ? 'Rejected'
+          : 'Partially Accepted';
+
+      const receiptVariantB = {
+        id: deterministicReceiptId,
+        purchase_order_id: poId,
+        manufacturer_id: callerId,
+        ingredient_name: poIngredientName,
+        received_quantity: deliveredQty,
+        accepted_quantity: acceptedQty,
+        rejected_quantity: rejectedQty,
+        unit: String(po.unit ?? 'kg'),
+        inspector_name: inspectorName,
+        inspection_status: calc.data.inspectionStatus,
+        rejection_reason: rejectionReason || null,
+        received_at: nowIso,
+      };
+      const receiptVariantA = {
+        id: deterministicReceiptId,
+        purchase_order_id: poId,
+        manufacturer_id: callerId,
+        supplier_id: supplierId,
+        supplier_name: String(po.fpo_name ?? 'Verified Supplier'),
+        ingredient_name: poIngredientName,
+        received_quantity: deliveredQty,
+        accepted_quantity: acceptedQty,
+        rejected_quantity: rejectedQty,
+        unit: String(po.unit ?? 'kg'),
+        purchase_price: poUnitPrice,
+        receipt_date: todayIso,
+        quality_inspection_status: qualityInspectionLabel,
+        storage_location: storageLocation,
+        received_by: inspectorName,
+      };
+      const extReceipt = {
+        ...receiptVariantB,
+        supplier_id: supplierId,
+        source_request_id: po.request_id ? String(po.request_id) : null,
+        remaining_pending_quantity: calc.data.remainingPendingQuantity,
+        inspection_notes: inspectionNotes,
+        idempotency_key: idempotencyKey,
+      };
+
+      let recIns = await supabaseAdmin.from('new_material_receipts').insert(extReceipt).select('*').single();
+      if (recIns.error && isHubMissingColumnErr(recIns.error)) {
+        recIns = await supabaseAdmin.from('new_material_receipts').insert(receiptVariantA).select('*').single();
+      }
+      if (recIns.error && isHubMissingColumnErr(recIns.error)) {
+        recIns = await supabaseAdmin.from('new_material_receipts').insert(receiptVariantB).select('*').single();
+      }
+      if (recIns.error) {
+        if (String(recIns.error.code || '') === '23505') {
+          const { data: replayRec } = await supabaseAdmin
+            .from('new_material_receipts')
+            .select('*')
+            .eq('id', deterministicReceiptId)
+            .maybeSingle();
+          const { data: latestPo } = await supabaseAdmin
+            .from('purchase_orders')
+            .select('*')
+            .eq('id', poId)
+            .maybeSingle();
+          res.json({
+            ok: true,
+            idempotentReplay: true,
+            receipt: replayRec,
+            purchaseOrder: latestPo ? mapPurchaseOrderToClient(latestPo) : undefined,
+            addedInventoryQty: 0,
+          });
+          return;
+        }
+        res.status(500).json({ ok: false, error: recIns.error.message });
+        return;
+      }
+
+      const poUpdateUnified = {
+        quantity_received: calc.data.newTotalReceived,
+        quantity_accepted: calc.data.newTotalAccepted,
+        quantity_rejected: calc.data.newTotalRejected,
+        received_quantity: calc.data.newTotalReceived,
+        accepted_quantity: calc.data.newTotalAccepted,
+        rejected_quantity: calc.data.newTotalRejected,
+        material_receiving_status: qualityInspectionLabel,
+        storage_location: storageLocation,
+        status: calc.data.nextPoStatus,
+        updated_at: nowIso,
+      };
+      const poUpdateA = {
+        received_quantity: calc.data.newTotalReceived,
+        accepted_quantity: calc.data.newTotalAccepted,
+        rejected_quantity: calc.data.newTotalRejected,
+        material_receiving_status: qualityInspectionLabel,
+        storage_location: storageLocation,
+        received_by: inspectorName,
+        status: calc.data.nextPoStatus,
+        updated_at: nowIso,
+      };
+      const poUpdateB = {
+        quantity_received: calc.data.newTotalReceived,
+        quantity_accepted: calc.data.newTotalAccepted,
+        quantity_rejected: calc.data.newTotalRejected,
+        status: calc.data.nextPoStatus,
+        updated_at: nowIso,
+      };
+
+      let updPoRes = await supabaseAdmin
+        .from('purchase_orders')
+        .update(poUpdateUnified)
+        .eq('id', poId)
+        .select('*')
+        .single();
+      if (updPoRes.error && isHubMissingColumnErr(updPoRes.error)) {
+        updPoRes = await supabaseAdmin
+          .from('purchase_orders')
+          .update(poUpdateA)
+          .eq('id', poId)
+          .select('*')
+          .single();
+      }
+      if (updPoRes.error && isHubMissingColumnErr(updPoRes.error)) {
+        updPoRes = await supabaseAdmin
+          .from('purchase_orders')
+          .update(poUpdateB)
+          .eq('id', poId)
+          .select('*')
+          .single();
+      }
+
+      const updatedPo = updPoRes.data;
+      if (updPoRes.error || !updatedPo) {
+        res.status(500).json({ ok: false, error: updPoRes.error?.message || 'Unable to update purchase order totals.' });
+        return;
+      }
+
+      let lotCode: string | null = null;
+      if (calc.data.inventoryDeltaToAdd > 0) {
+        const { data: currentLots } = await supabaseAdmin
+          .from('manufacturer_inventory_lots')
+          .select('available_qty')
+          .eq('owner_id', callerId)
+          .ilike('material_name', poIngredientName);
+
+        const prevBalance = (currentLots ?? []).reduce((s: number, l: any) => s + Number(l.available_qty ?? 0), 0);
+        const newBalance = Math.round((prevBalance + calc.data.inventoryDeltaToAdd) * 1000) / 1000;
+
+        lotCode = `LOT-${poIngredientName
+          .replace(/[^A-Za-z0-9]/g, '')
+          .slice(0, 4)
+          .toUpperCase()}-${todayIso.replace(/-/g, '').slice(2)}-${keyHash.slice(0, 4)}`;
+
+        const baseLot = {
+          id: deterministicLotId,
+          owner_id: callerId,
+          material_name: poIngredientName,
+          supplier_name: String(po.fpo_name ?? 'Verified Supplier'),
+          lot_id: lotCode,
+          available_qty: calc.data.inventoryDeltaToAdd,
+          reserved_qty: 0,
+          unit: String(po.unit ?? 'kg'),
+          received_date: todayIso,
+          inspection_date: todayIso,
+          acceptance_date: todayIso,
+          quality_status: 'Accepted',
+          storage_location: storageLocation,
+        };
+        const extLot = {
+          ...baseLot,
+          purchase_order_id: poId,
+          supplier_id: supplierId,
+          material_receipt_id: deterministicReceiptId,
+          source_request_id: po.request_id ? String(po.request_id) : null,
+        };
+
+        let lotRes = await supabaseAdmin
+          .from('manufacturer_inventory_lots')
+          .upsert(extLot, { onConflict: 'id', ignoreDuplicates: true });
+        if (lotRes.error && isHubMissingColumnErr(lotRes.error)) {
+          lotRes = await supabaseAdmin
+            .from('manufacturer_inventory_lots')
+            .upsert(baseLot, { onConflict: 'id', ignoreDuplicates: true });
+        }
+
+        const baseLedger = {
+          id: deterministicLedgerId,
+          manufacturer_id: callerId,
+          ingredient_name: poIngredientName,
+          transaction_type: 'Receipt',
+          quantity: calc.data.inventoryDeltaToAdd,
+          unit: String(po.unit ?? 'kg'),
+          reference_id: deterministicReceiptId,
+          previous_balance: prevBalance,
+          new_balance: newBalance,
+          user_id: callerId,
+        };
+        const extLedger = {
+          ...baseLedger,
+          purchase_order_id: poId,
+          supplier_id: supplierId,
+          material_receipt_id: deterministicReceiptId,
+          idempotency_key: `LEDG:${idempotencyKey}`,
+        };
+
+        let ledgRes = await supabaseAdmin
+          .from('new_raw_material_ledger')
+          .upsert(extLedger, { onConflict: 'id', ignoreDuplicates: true });
+        if (ledgRes.error && isHubMissingColumnErr(ledgRes.error)) {
+          await supabaseAdmin
+            .from('new_raw_material_ledger')
+            .upsert(baseLedger, { onConflict: 'id', ignoreDuplicates: true });
+        }
+      }
+
+      const partyMap = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, [
+        callerId,
+        supplierId || '',
+      ]);
+
+      res.status(201).json({
+        ok: true,
+        idempotentReplay: false,
+        receipt: recIns.data,
+        purchaseOrder: mapPurchaseOrderToClient(updatedPo, partyMap),
+        lotId: calc.data.inventoryDeltaToAdd > 0 ? deterministicLotId : null,
+        lotCode,
+        addedInventoryQty: calc.data.inventoryDeltaToAdd,
+        remainingPendingQty: calc.data.remainingPendingQuantity,
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to record material receipt.' });
+    }
+  }
+);
+
+app.get(
+  '/api/procurement/inventory',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+
+      const [lotsRes, ledgerRes] = await Promise.all([
+        supabaseAdmin
+          .from('manufacturer_inventory_lots')
+          .select('*')
+          .eq('owner_id', callerId)
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('new_raw_material_ledger')
+          .select('*')
+          .eq('manufacturer_id', callerId)
+          .order('created_at', { ascending: false })
+          .limit(100),
+      ]);
+
+      res.json({
+        ok: true,
+        lots: lotsRes.error ? [] : (lotsRes.data ?? []),
+        ledger: ledgerRes.error ? [] : (ledgerRes.data ?? []),
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to load raw material inventory.' });
+    }
+  }
+);
+
+app.post(
+  '/api/procurement/production/batches',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const body = req.body ?? {};
+
+      const productName = String(body.productName ?? '').trim();
+      const productId = String(body.productId ?? '').trim();
+      const recipeId = String(body.recipeId ?? '').trim();
+      const recipeVersion = String(body.recipeVersion ?? '1.0').trim();
+      const targetKg = Number(body.targetKg);
+      const operator = String(body.operator ?? 'Plant Supervisor').trim() || 'Plant Supervisor';
+      const batchType = String(body.batchType ?? 'Regular').trim() || 'Regular';
+      const allocations: Array<{ materialName: string; requiredQty: number; unit?: string }> = Array.isArray(
+        body.allocations
+      )
+        ? body.allocations
+        : [];
+
+      if (!productName || !Number.isFinite(targetKg) || targetKg <= 0) {
+        res.status(400).json({ ok: false, error: 'Product name and positive target batch kg are required.' });
+        return;
+      }
+
+      // Load ONLY caller's raw material lots
+      const { data: ownLots } = await supabaseAdmin
+        .from('manufacturer_inventory_lots')
+        .select('*')
+        .eq('owner_id', callerId)
+        .gt('available_qty', 0)
+        .order('created_at', { ascending: true });
+
+      const lots = (ownLots ?? []).map((l: any) => ({ ...l, available_qty: Number(l.available_qty ?? 0), reserved_qty: Number(l.reserved_qty ?? 0) }));
+      const batchId = `BATCH-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${crypto
+        .randomBytes(3)
+        .toString('hex')
+        .toUpperCase()}`;
+
+      const deductions: Array<{ lotId: string; lotCode: string; materialName: string; deductedQty: number; prevBalance: number; newBalance: number }> = [];
+      const enrichedAllocations: any[] = [];
+
+      for (const alloc of allocations) {
+        const reqQty = Math.max(0, Number(alloc.requiredQty) || 0);
+        const targetNorm = String(alloc.materialName || '').toLowerCase();
+        const matchingLots = lots.filter((l: any) => {
+          const mat = String(l.material_name || '').toLowerCase();
+          return mat === targetNorm || mat.includes(targetNorm) || targetNorm.includes(mat);
+        });
+        const totalAvail = matchingLots.reduce((s: number, l: any) => s + l.available_qty, 0);
+
+        let remainingToReserve = Math.min(reqQty, totalAvail);
+        const usedLots: string[] = [];
+
+        for (const lot of matchingLots) {
+          if (remainingToReserve <= 0.0001) break;
+          const take = Math.min(lot.available_qty, remainingToReserve);
+          if (take <= 0) continue;
+          const prevAvail = lot.available_qty;
+          lot.available_qty = Math.round((lot.available_qty - take) * 1000) / 1000;
+          lot.reserved_qty = Math.round((lot.reserved_qty + take) * 1000) / 1000;
+          remainingToReserve = Math.round((remainingToReserve - take) * 1000) / 1000;
+          usedLots.push(String(lot.lot_id));
+          deductions.push({
+            lotId: String(lot.id),
+            lotCode: String(lot.lot_id),
+            materialName: String(lot.material_name),
+            deductedQty: take,
+            prevBalance: prevAvail,
+            newBalance: lot.available_qty,
+          });
+        }
+
+        enrichedAllocations.push({
+          materialName: alloc.materialName,
+          requiredQty: reqQty,
+          availableQty: Math.round(totalAvail * 1000) / 1000,
+          reservedQty: Math.round((Math.min(reqQty, totalAvail)) * 1000) / 1000,
+          shortage: Math.max(0, Math.round((reqQty - totalAvail) * 1000) / 1000),
+          lotIds: usedLots,
+        });
+      }
+
+      // Persist stock reservations & ledger entries
+      const nowIso = new Date().toISOString();
+      for (const d of deductions) {
+        const lotObj = lots.find((l: any) => String(l.id) === d.lotId);
+        if (!lotObj) continue;
+        await supabaseAdmin
+          .from('manufacturer_inventory_lots')
+          .update({
+            available_qty: lotObj.available_qty,
+            reserved_qty: lotObj.reserved_qty,
+            updated_at: nowIso,
+          })
+          .eq('id', d.lotId)
+          .eq('owner_id', callerId);
+
+        await supabaseAdmin.from('new_raw_material_ledger').insert({
+          id: `LEDG-${crypto.randomBytes(5).toString('hex').toUpperCase()}`,
+          manufacturer_id: callerId,
+          ingredient_name: d.materialName,
+          transaction_type: 'Production Reservation',
+          quantity: -d.deductedQty,
+          unit: 'kg',
+          reference_id: batchId,
+          previous_balance: d.prevBalance,
+          new_balance: d.newBalance,
+          user_id: callerId,
+        });
+      }
+
+      const { data: createdBatch, error: batchErr } = await supabaseAdmin
+        .from('production_batches')
+        .insert({
+          id: batchId,
+          owner_id: callerId,
+          manufacturer_id: callerId,
+          product_name: productName,
+          product_id: productId || null,
+          recipe_id: recipeId || null,
+          recipe_version: recipeVersion,
+          target_kg: targetKg,
+          actual_kg: 0,
+          operator,
+          status: 'In Production',
+          is_draft: false,
+          batch_type: batchType,
+          allocations: enrichedAllocations,
+          validations: [],
+          timeline_events: [
+            {
+              step: 'Batch Initiated',
+              timestamp: nowIso,
+              note: `Verified stock and reserved ${deductions.length} raw material lot(s).`,
+            },
+          ],
+          started_at: nowIso,
+        })
+        .select('*')
+        .single();
+
+      if (batchErr || !createdBatch) {
+        res.status(500).json({ ok: false, error: batchErr?.message || 'Unable to create production batch.' });
+        return;
+      }
+
+      res.status(201).json({
+        ok: true,
+        batch: createdBatch,
+        deductions,
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to initiate production batch.' });
+    }
+  }
+);
+
+app.get(
+  '/api/procurement/workflow/overview',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+
+      const [batchesRes, presRes, finishedRes] = await Promise.all([
+        supabaseAdmin
+          .from('production_batches')
+          .select('*')
+          .or(`owner_id.eq.${callerId},manufacturer_id.eq.${callerId}`)
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('new_preservation_records')
+          .select('*')
+          .eq('manufacturer_id', callerId)
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('finished_inventory_lots')
+          .select('*')
+          .eq('owner_id', callerId)
+          .order('created_at', { ascending: false }),
+      ]);
+
+      res.json({
+        ok: true,
+        batches: batchesRes.error ? [] : (batchesRes.data ?? []),
+        preservationRecords: presRes.error ? [] : (presRes.data ?? []),
+        finishedLots: finishedRes.error ? [] : (finishedRes.data ?? []),
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to load workflow overview.' });
+    }
+  }
+);
+
+app.get(
+  '/api/manufacturer/analytics-dashboard',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+
+      // Enforce Manufacturer (or Super Admin) authorization strictly from database roles
+      const actor = await resolveProcurementActorContext(supabaseAdmin, callerId);
+      if (!actor.isManufacturer) {
+        res.status(403).json({
+          ok: false,
+          error: 'Manufacturer authorization is required to view production and inventory analytics.',
+        });
+        return;
+      }
+
+      const rawPreset = String(req.query?.range ?? 'all').trim().toLowerCase();
+      const validPresets = new Set(['today', '7d', '30d', '3m', '6m', 'all', 'custom']);
+      const preset = (validPresets.has(rawPreset) ? rawPreset : 'all') as ManufacturerAnalyticsEngine.AnalyticsDatePreset;
+      const customFrom = typeof req.query?.from === 'string' ? req.query.from.trim() : null;
+      const customTo = typeof req.query?.to === 'string' ? req.query.to.trim() : null;
+
+      const isoDateRe = /^\d{4}-\d{2}-\d{2}$/;
+      if (preset === 'custom') {
+        if ((customFrom && !isoDateRe.test(customFrom)) || (customTo && !isoDateRe.test(customTo))) {
+          res.status(400).json({ ok: false, error: 'Custom dates must use YYYY-MM-DD format.' });
+          return;
+        }
+        if (customFrom && customTo && customFrom > customTo) {
+          res.status(400).json({ ok: false, error: 'Start date cannot be after end date.' });
+          return;
+        }
+      }
+
+      const dateRange = resolveDateRange(preset, customFrom, customTo, new Date());
+
+      // Query all authoritative tables strictly scoped to the authenticated Manufacturer
+      const [
+        reqRes,
+        poRes,
+        receiptsRes,
+        invLotsRes,
+        ledgerRes,
+        batchesInitialRes,
+        presRes,
+        qcRes,
+        finLotsRes,
+        productsRes,
+        recipesRes,
+      ] = await Promise.all([
+        supabaseAdmin
+          .from('new_manufacturer_requirements')
+          .select('*')
+          .eq('manufacturer_user_id', callerId)
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('purchase_orders')
+          .select('*')
+          .eq('manufacturer_id', callerId)
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('new_material_receipts')
+          .select('*')
+          .eq('manufacturer_id', callerId)
+          .order('received_at', { ascending: false }),
+        supabaseAdmin
+          .from('manufacturer_inventory_lots')
+          .select('*')
+          .eq('owner_id', callerId)
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('new_raw_material_ledger')
+          .select('*')
+          .eq('manufacturer_id', callerId)
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('production_batches')
+          .select('*')
+          .or(`owner_id.eq.${callerId},manufacturer_id.eq.${callerId}`)
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('new_preservation_records')
+          .select('*')
+          .eq('manufacturer_id', callerId)
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('batch_quality_checks')
+          .select('*')
+          .eq('owner_id', callerId)
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('finished_inventory_lots')
+          .select('*')
+          .eq('owner_id', callerId)
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('customer_products')
+          .select('id, name, category, weight_label, price, is_available, manual_out_of_stock, out_of_stock_reason')
+          .order('name', { ascending: true }),
+        supabaseAdmin
+          .from('pickle_recipes')
+          .select('id, product_id, product_name, recipe_name, version, default_curing_days'),
+      ]);
+
+      // Handle legacy schema variant where production_batches only has owner_id
+      let batchesRes = batchesInitialRes;
+      if (batchesRes.error && isHubMissingColumnErr(batchesRes.error)) {
+        batchesRes = await supabaseAdmin
+          .from('production_batches')
+          .select('*')
+          .eq('owner_id', callerId)
+          .order('created_at', { ascending: false });
+      }
+
+      // Never fabricate zeros on database connection / permission errors for core tables
+      const isMissingTableErr = (err: any) =>
+        Boolean(err?.code === '42P01' || /does not exist|relation .* not found/i.test(String(err?.message ?? '')));
+
+      const criticalErrors = [
+        { name: 'purchase_orders', err: poRes.error },
+        { name: 'manufacturer_inventory_lots', err: invLotsRes.error },
+        { name: 'production_batches', err: batchesRes.error },
+        { name: 'finished_inventory_lots', err: finLotsRes.error },
+        { name: 'customer_products', err: productsRes.error },
+      ].filter((item) => item.err && !isMissingTableErr(item.err));
+
+      if (criticalErrors.length > 0) {
+        res.status(502).json({
+          ok: false,
+          error: `Unable to load live Supabase analytics (${criticalErrors
+            .map((e) => `${e.name}: ${e.err?.message}`)
+            .join('; ')})`,
+        });
+        return;
+      }
+
+      const requirementsRaw = reqRes.error ? [] : (reqRes.data ?? []);
+      const poRaw = poRes.error ? [] : (poRes.data ?? []);
+
+      // Resolve real supplier display names for both requirements & purchase orders
+      const partyIds = [
+        ...requirementsRaw.map((r: any) => String(r.supplier_user_id ?? '')),
+        ...poRaw.map((p: any) => String(p.supplier_user_id ?? p.fpo_id ?? '')),
+      ].filter(Boolean);
+
+      const partyMap =
+        partyIds.length > 0
+          ? await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, partyIds)
+          : new Map<string, string>();
+
+      const requirements = requirementsRaw.map((r: any) => {
+        const supId = String(r.supplier_user_id ?? '');
+        const resolvedName = partyMap.get(supId);
+        return {
+          ...r,
+          supplier_name: resolvedName || r.supplier_name || r.godown_name || 'Selected Supplier',
+        };
+      });
+
+      const purchaseOrders = poRaw.map((p: any) => {
+        const supId = String(p.supplier_user_id ?? p.fpo_id ?? '');
+        const resolvedName = partyMap.get(supId);
+        return {
+          ...p,
+          fpo_name: p.fpo_name || resolvedName || 'Verified Supplier',
+        };
+      });
+
+      const recipes = (recipesRes.error ? [] : (recipesRes.data ?? [])).map((rec: any) => ({
+        id: rec.id ? String(rec.id) : undefined,
+        productId: rec.product_id ? String(rec.product_id) : undefined,
+        productName: rec.product_name ? String(rec.product_name) : undefined,
+        recipeName: rec.recipe_name ? String(rec.recipe_name) : undefined,
+        version: rec.version ? String(rec.version) : undefined,
+        defaultCuringDays: Number(rec.default_curing_days ?? 0) || undefined,
+      }));
+
+      const dashboard = computeManufacturerAnalytics(
+        {
+          requirements,
+          purchaseOrders,
+          materialReceipts: receiptsRes.error ? [] : (receiptsRes.data ?? []),
+          inventoryLots: invLotsRes.error ? [] : (invLotsRes.data ?? []),
+          rawLedger: ledgerRes.error ? [] : (ledgerRes.data ?? []),
+          productionBatches: batchesRes.error ? [] : (batchesRes.data ?? []),
+          preservationRecords: presRes.error ? [] : (presRes.data ?? []),
+          qualityChecks: qcRes.error ? [] : (qcRes.data ?? []),
+          finishedLots: finLotsRes.error ? [] : (finLotsRes.data ?? []),
+          customerProducts: productsRes.error ? [] : (productsRes.data ?? []),
+          recipes,
+          now: new Date(),
+        },
+        dateRange
+      );
+
+      res.json({ ok: true, dashboard });
+    } catch (err: any) {
+      res.status(500).json({
+        ok: false,
+        error: err?.message || 'Unable to compute Manufacturer Analytics Dashboard.',
+      });
+    }
+  }
+);
+
+// ============================================================================
+// CUSTOMER–MANUFACTURER ORDER MANAGEMENT, DISPATCH, TRACKING & INVOICE SYSTEM
+// ============================================================================
+
+interface ResolvedManufacturerInfo {
+  userId: string;
+  profileId: string | null;
+  businessName: string;
+  address: string;
+  contactPhone: string;
+  contactEmail: string;
+  gstin: string;
+  fssai: string;
+}
+
+function isOrderSchemaMissingColumnOrTableError(err: any): boolean {
+  const code = String(err?.code ?? '');
+  const msg = String(err?.message ?? '');
+  return (
+    code === '42703' ||
+    code === '42P01' ||
+    code === 'PGRST204' ||
+    code === 'PGRST205' ||
+    /column .* does not exist|schema cache|relation .* does not exist|could not find the table/i.test(msg)
+  );
+}
+
+async function loadApprovedManufacturerDirectory(
+  supabaseAdmin: SupabaseClient
+): Promise<{
+  byUserId: Map<string, ResolvedManufacturerInfo>;
+  primary: ResolvedManufacturerInfo | null;
+}> {
+  const byUserId = new Map<string, ResolvedManufacturerInfo>();
+  let primary: ResolvedManufacturerInfo | null = null;
+
+  const { data: profiles } = await supabaseAdmin
+    .from('manufacturer_profiles')
+    .select('*')
+    .order('created_at', { ascending: true });
+
+  const { data: userProfiles } = await supabaseAdmin
+    .from('profiles')
+    .select('id, full_name, phone, role')
+    .eq('role', 'manufacturer');
+
+  const userPhoneMap = new Map<string, { fullName?: string; phone?: string }>();
+  for (const up of userProfiles ?? []) {
+    if (up?.id) {
+      userPhoneMap.set(String(up.id), {
+        fullName: up.full_name ? String(up.full_name) : undefined,
+        phone: up.phone ? String(up.phone) : undefined,
+      });
+    }
+  }
+
+  for (const row of profiles ?? []) {
+    const uid = String(row.user_id ?? '');
+    if (!uid) continue;
+    const up = userPhoneMap.get(uid);
+    const addrParts = [row.address, row.city, row.state, row.pincode]
+      .map((p) => String(p ?? '').trim())
+      .filter(Boolean);
+    const info: ResolvedManufacturerInfo = {
+      userId: uid,
+      profileId: row.id ? String(row.id) : null,
+      businessName: String(row.company_name || up?.fullName || 'MA INTI PACHALLU Partner'),
+      address: addrParts.join(', ') || 'Authorized PicklePro Manufacturing Unit',
+      contactPhone: String(row.phone || row.mobile || up?.phone || ''),
+      contactEmail: String(row.email || ''),
+      gstin: String(row.gst_number || row.gstin || ''),
+      fssai: String(row.fssai_number || ''),
+    };
+    byUserId.set(uid, info);
+    if (!primary && String(row.status ?? '').toLowerCase() === 'approved') {
+      primary = info;
+    }
+  }
+
+  if (!primary && byUserId.size > 0) {
+    primary = Array.from(byUserId.values())[0];
+  }
+
+  // Fallback to any user with role = 'manufacturer' in profiles if manufacturer_profiles is empty
+  if (!primary && userProfiles && userProfiles.length > 0) {
+    const first = userProfiles[0];
+    const info: ResolvedManufacturerInfo = {
+      userId: String(first.id),
+      profileId: null,
+      businessName: String(first.full_name || 'MA INTI PACHALLU Partner'),
+      address: 'Authorized PicklePro Manufacturing Unit',
+      contactPhone: String(first.phone || ''),
+      contactEmail: '',
+      gstin: '',
+      fssai: '',
+    };
+    byUserId.set(info.userId, info);
+    primary = info;
+  }
+
+  return { byUserId, primary };
+}
+
+async function resolveProductManufacturerAssignments(
+  supabaseAdmin: SupabaseClient,
+  productIds: string[]
+): Promise<{
+  productToMfg: Map<string, ResolvedManufacturerInfo>;
+  directory: Map<string, ResolvedManufacturerInfo>;
+  primaryMfg: ResolvedManufacturerInfo | null;
+}> {
+  const { byUserId, primary } = await loadApprovedManufacturerDirectory(supabaseAdmin);
+  const productToMfg = new Map<string, ResolvedManufacturerInfo>();
+
+  const uniqueIds = Array.from(new Set(productIds.filter(Boolean)));
+  if (uniqueIds.length === 0) {
+    return { productToMfg, directory: byUserId, primaryMfg: primary };
+  }
+
+  // 1. Check customer_products.manufacturer_id and maker metadata
+  let prodRows: any[] = [];
+  const prodRes = await supabaseAdmin
+    .from('customer_products')
+    .select('id, name, maker, manufacturer_id')
+    .in('id', uniqueIds);
+  if (!prodRes.error && prodRes.data) {
+    prodRows = prodRes.data;
+  } else {
+    const fallbackProd = await supabaseAdmin
+      .from('customer_products')
+      .select('id, name, maker')
+      .in('id', uniqueIds);
+    prodRows = fallbackProd.data ?? [];
+  }
+
+  // 2. Check active finished_inventory_lots ownership by product_id
+  const lotOwnerByProduct = new Map<string, string>();
+  const lotRes = await supabaseAdmin
+    .from('finished_inventory_lots')
+    .select('product_id, owner_id, available_jars')
+    .in('product_id', uniqueIds)
+    .gt('available_jars', 0)
+    .order('created_at', { ascending: false });
+  if (!lotRes.error && lotRes.data) {
+    for (const lot of lotRes.data) {
+      const pid = String(lot.product_id ?? '');
+      const oid = String(lot.owner_id ?? '');
+      if (pid && oid && !lotOwnerByProduct.has(pid)) {
+        lotOwnerByProduct.set(pid, oid);
+      }
+    }
+  }
+
+  for (const pid of uniqueIds) {
+    const row = prodRows.find((r) => String(r.id) === pid);
+    const explicitMfgId = row?.manufacturer_id ? String(row.manufacturer_id) : '';
+    if (explicitMfgId && byUserId.has(explicitMfgId)) {
+      productToMfg.set(pid, byUserId.get(explicitMfgId)!);
+      continue;
+    }
+
+    const lotOwnerId = lotOwnerByProduct.get(pid);
+    if (lotOwnerId && byUserId.has(lotOwnerId)) {
+      productToMfg.set(pid, byUserId.get(lotOwnerId)!);
+      continue;
+    }
+
+    const makerName = String(row?.maker ?? '').trim().toLowerCase();
+    if (makerName) {
+      const matched = Array.from(byUserId.values()).find(
+        (m) =>
+          m.businessName.toLowerCase().includes(makerName) ||
+          makerName.includes(m.businessName.toLowerCase())
+      );
+      if (matched) {
+        productToMfg.set(pid, matched);
+        continue;
+      }
+    }
+
+    if (primary) {
+      productToMfg.set(pid, primary);
+    }
+  }
+
+  return { productToMfg, directory: byUserId, primaryMfg: primary };
+}
+
+async function resolveCustomerProfileSnapshot(
+  supabaseAdmin: SupabaseClient,
+  callerUser: User,
+  overrides?: { customerName?: string; customerPhone?: string; customerEmail?: string }
+): Promise<{ name: string; phone: string; email: string }> {
+  const { data: prof } = await supabaseAdmin
+    .from('profiles')
+    .select('full_name, phone')
+    .eq('id', callerUser.id)
+    .maybeSingle();
+
+  const meta = (callerUser.user_metadata ?? {}) as Record<string, any>;
+  const name =
+    String(
+      overrides?.customerName ||
+        prof?.full_name ||
+        meta.full_name ||
+        meta.name ||
+        callerUser.email?.split('@')[0] ||
+        'Customer'
+    ).trim();
+  const phone = String(overrides?.customerPhone || prof?.phone || meta.phone || callerUser.phone || '').trim();
+  const email = String(overrides?.customerEmail || callerUser.email || '').trim();
+
+  return { name, phone, email };
+}
+
+async function upsertOrderNotification(
+  supabaseAdmin: SupabaseClient,
+  payload: {
+    userId: string;
+    role: 'customer' | 'manufacturer';
+    icon: string;
+    title: string;
+    body: string;
+    targetRoute: string;
+    eventKey: string;
+  }
+): Promise<void> {
+  if (!payload.userId) return;
+  const nowLabel = new Date().toLocaleTimeString('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const notifId = `N-${crypto.createHash('sha1').update(payload.eventKey).digest('hex').slice(0, 14)}`;
+
+  const fullRow = {
+    id: notifId,
+    user_id: payload.userId,
+    role: payload.role,
+    icon: payload.icon,
+    title: payload.title,
+    body: payload.body,
+    time_label: nowLabel,
+    target_route: payload.targetRoute,
+    unread: true,
+    event_key: payload.eventKey,
+  };
+
+  const { error } = await supabaseAdmin
+    .from('notifications')
+    .upsert(fullRow, { onConflict: 'id', ignoreDuplicates: true });
+
+  if (error && isOrderSchemaMissingColumnOrTableError(error)) {
+    const { event_key: _omitted, ...legacyRow } = fullRow;
+    await supabaseAdmin
+      .from('notifications')
+      .upsert(legacyRow, { onConflict: 'id', ignoreDuplicates: true });
+  }
+}
+
+async function reserveOrderStockAtomic(
+  supabaseAdmin: SupabaseClient,
+  orderId: string,
+  items: CustomerOrderRules.OrderItemSnapshot[]
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const { data, error } = await supabaseAdmin.rpc('new_reserve_order_stock_fefo', {
+      p_order_id: orderId,
+      p_items: items.map((i) => ({
+        product_id: i.productId,
+        quantity: i.quantity,
+      })),
+    });
+    if (!error) {
+      if (data && typeof data === 'object' && (data as any).ok === false) {
+        return { ok: false, error: String((data as any).error || 'Insufficient finished stock.') };
+      }
+      return { ok: true };
+    }
+    // If RPC is not deployed yet, fall back safely without blocking placement
+    if (error.code === '42883' || /could not find the function|does not exist/i.test(String(error.message))) {
+      return { ok: true };
+    }
+    return { ok: false, error: error.message };
+  } catch (err: any) {
+    return { ok: true, error: err?.message };
+  }
+}
+
+async function finalizeOrderStockAtomic(supabaseAdmin: SupabaseClient, orderId: string): Promise<void> {
+  try {
+    await supabaseAdmin.rpc('new_finalize_order_stock', { p_order_id: orderId });
+  } catch {
+    // RPC may not be deployed yet — safe no-op
+  }
+}
+
+async function releaseOrderStockAtomic(supabaseAdmin: SupabaseClient, orderId: string): Promise<void> {
+  try {
+    await supabaseAdmin.rpc('new_release_order_stock', { p_order_id: orderId });
+  } catch {
+    // RPC may not be deployed yet — safe no-op
+  }
+}
+
+async function persistAuthoritativeInvoiceRow(
+  supabaseAdmin: SupabaseClient,
+  orderRow: {
+    orderId: string;
+    orderNumber: string;
+    customerId: string;
+    manufacturerId: string | null;
+    invoiceNumber: string;
+  },
+  snapshot: CustomerOrderRules.AuthoritativeInvoiceSnapshot
+): Promise<void> {
+  const { error } = await supabaseAdmin.from('new_order_invoices').upsert(
+    {
+      order_id: orderRow.orderId,
+      invoice_number: orderRow.invoiceNumber,
+      customer_id: orderRow.customerId,
+      manufacturer_id: orderRow.manufacturerId,
+      invoice_snapshot: snapshot,
+      subtotal: snapshot.subtotal,
+      tax_amount: snapshot.taxAmount,
+      delivery_charge: snapshot.deliveryCharge,
+      discount_amount: snapshot.discountAmount,
+      grand_total: snapshot.grandTotal,
+      amount_paid: snapshot.amountPaid,
+      amount_due: snapshot.amountDue,
+      payment_method: snapshot.paymentMethod,
+      payment_status: snapshot.paymentStatus,
+      transaction_ref: snapshot.transactionRef || null,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'order_id' }
+  );
+  if (error && !isOrderSchemaMissingColumnOrTableError(error)) {
+    console.warn('[orders] Unable to persist new_order_invoices row:', error.message);
+  }
+}
+
+function hydrateManagedOrderRow(
+  row: any,
+  mfgDirectory: Map<string, ResolvedManufacturerInfo>,
+  fallbackMfg?: ResolvedManufacturerInfo | null
+): CustomerOrderRules.ManagedCustomerOrder {
+  const rawItems = Array.isArray(row.items) ? row.items : [];
+  const items: CustomerOrderRules.OrderItemSnapshot[] = rawItems.map((it: any) => {
+    const qty = Math.max(1, Math.floor(Number(it.quantity ?? 1)));
+    const unitPrice = Math.max(0, Math.round(Number(it.unitPrice ?? it.unit_price ?? 0)));
+    const sizeLabel = String(it.sizeLabel ?? it.size_label ?? '500 g');
+    const weightGrams = Number(it.weightGrams ?? it.weight_grams ?? parseSizeWeightGrams(sizeLabel));
+    return {
+      productId: String(it.productId ?? it.product_id ?? ''),
+      name: String(it.name ?? it.product_name ?? 'Pickle'),
+      maker: String(it.maker ?? 'MA INTI PACHALLU'),
+      sizeLabel,
+      weightGrams,
+      unitPrice,
+      quantity: qty,
+      lineTotal: Number(it.lineTotal ?? it.item_subtotal ?? unitPrice * qty),
+      image: String(it.image ?? ''),
+      manufacturerId: it.manufacturerId ?? it.manufacturer_id ?? row.manufacturer_id ?? null,
+    };
+  });
+
+  const totalWeightGrams = items.reduce((sum, it) => sum + it.weightGrams * it.quantity, 0);
+  const status = normalizeOrderStatus(row.status);
+  const mfgId = row.manufacturer_id ? String(row.manufacturer_id) : fallbackMfg?.userId ?? null;
+  const mfgInfo = (mfgId && mfgDirectory.get(mfgId)) || fallbackMfg || null;
+  const orderNumber = String(row.order_number || row.id || 'PP-ORDER');
+  const invoiceNumber = String(row.invoice_number || generateInvoiceNumber(orderNumber));
+  const createdAt = String(row.created_at || new Date().toISOString());
+
+  const timeline = buildOrderTrackingTimeline({
+    status,
+    createdAt,
+    confirmedAt: row.confirmed_at ?? null,
+    preparingAt: row.preparing_at ?? null,
+    readyForDispatchAt: row.ready_for_dispatch_at ?? null,
+    dispatchedAt: row.dispatched_at ?? null,
+    outForDeliveryAt: row.out_for_delivery_at ?? null,
+    deliveredAt: row.delivered_at ?? null,
+    cancelledAt: row.cancelled_at ?? null,
+    rejectedAt: row.rejected_at ?? null,
+    returnedAt: row.returned_at ?? null,
+    courierPartner: row.courier_partner ?? null,
+    trackingId: row.tracking_id ?? null,
+    deliveryConfirmationSource: row.delivery_confirmation_source ?? null,
+    deliveryProofNote: row.delivery_proof_note ?? null,
+  });
+
+  return {
+    id: String(row.id),
+    orderNumber,
+    checkoutGroupId: row.checkout_group_id ? String(row.checkout_group_id) : null,
+    customerId: String(row.user_id ?? ''),
+    customerProfileId: row.customer_profile_id ? String(row.customer_profile_id) : String(row.user_id ?? ''),
+    customerName: String(row.customer_name || 'Customer'),
+    customerPhone: String(row.customer_phone || ''),
+    customerEmail: String(row.customer_email || ''),
+    manufacturerId: mfgId,
+    manufacturerProfileId: row.manufacturer_profile_id
+      ? String(row.manufacturer_profile_id)
+      : mfgInfo?.profileId ?? null,
+    manufacturerName: mfgInfo?.businessName || items[0]?.maker || 'MA INTI PACHALLU Partner',
+    status,
+    statusLabel: getOrderStatusLabel(status),
+    paymentMethod: String(row.payment_method || 'Cash on Delivery'),
+    paymentStatus: String(row.payment_status || (row.paid_at ? 'SUCCESS' : 'PENDING')),
+    transactionRef: String(row.razorpay_payment_id || row.razorpay_order_id || ''),
+    deliveryAddress: String(row.address || ''),
+    dateLabel: String(row.date_label || createdAt.slice(0, 10)),
+    expectedDate: String(row.expected_date || ''),
+    items,
+    subtotal: Number(row.subtotal ?? 0),
+    deliveryCharge: Number(row.delivery_charge ?? 0),
+    discount: Number(row.discount ?? 0),
+    tax: Number(row.tax ?? 0),
+    total: Number(row.total ?? 0),
+    totalWeightGrams,
+    totalWeightLabel: formatWeightFromGrams(totalWeightGrams),
+    invoiceNumber,
+    courierPartner: String(row.courier_partner || ''),
+    trackingId: String(row.tracking_id || ''),
+    dispatchNotes: String(row.dispatch_notes || ''),
+    deliveryConfirmationSource: String(row.delivery_confirmation_source || ''),
+    deliveryProofNote: String(row.delivery_proof_note || ''),
+    createdAt,
+    confirmedAt: row.confirmed_at ?? null,
+    preparingAt: row.preparing_at ?? null,
+    readyForDispatchAt: row.ready_for_dispatch_at ?? null,
+    dispatchedAt: row.dispatched_at ?? null,
+    outForDeliveryAt: row.out_for_delivery_at ?? null,
+    deliveredAt: row.delivered_at ?? null,
+    cancelledAt: row.cancelled_at ?? null,
+    rejectedAt: row.rejected_at ?? null,
+    returnedAt: row.returned_at ?? null,
+    timeline,
+  };
+}
+
+async function enrichVerifiedRazorpayOrder(
+  supabaseAdmin: SupabaseClient,
+  params: {
+    orderId: string;
+    customerUser: User;
+    address: string;
+    items: any[];
+    subtotal: number;
+    discount: number;
+    tax: number;
+    total: number;
+    razorpayPaymentId: string;
+    nowIso: string;
+  }
+): Promise<void> {
+  const customerSnap = await resolveCustomerProfileSnapshot(supabaseAdmin, params.customerUser);
+  const productIds = params.items.map((i: any) => String(i.productId || i.product_id || '')).filter(Boolean);
+  const { productToMfg, primaryMfg } = await resolveProductManufacturerAssignments(supabaseAdmin, productIds);
+  const firstMfg = (productIds[0] && productToMfg.get(productIds[0])) || primaryMfg;
+
+  const orderNumber = params.orderId;
+  const invoiceNumber = generateInvoiceNumber(orderNumber);
+
+  const normalizedItems: CustomerOrderRules.OrderItemSnapshot[] = params.items.map((i: any) => {
+    const qty = Math.max(1, Math.floor(Number(i.quantity ?? 1)));
+    const unitPrice = Math.max(0, Math.round(Number(i.unitPrice ?? 0)));
+    const sizeLabel = String(i.sizeLabel || '500 g');
+    return {
+      productId: String(i.productId || ''),
+      name: String(i.name || 'Pickle'),
+      maker: String(i.maker || firstMfg?.businessName || 'MA INTI PACHALLU'),
+      sizeLabel,
+      weightGrams: parseSizeWeightGrams(sizeLabel),
+      unitPrice,
+      quantity: qty,
+      lineTotal: unitPrice * qty,
+      image: String(i.image || ''),
+      manufacturerId: firstMfg?.userId ?? null,
+    };
+  });
+
+  // Update customer_orders with manufacturer & customer snapshot fields (ignore missing columns pre-migration)
+  const { error: enrichUpdateErr } = await supabaseAdmin
+    .from('customer_orders')
+    .update({
+      order_number: orderNumber,
+      manufacturer_id: firstMfg?.userId ?? null,
+      manufacturer_profile_id: firstMfg?.profileId ?? null,
+      customer_profile_id: params.customerUser.id,
+      customer_name: customerSnap.name,
+      customer_phone: customerSnap.phone,
+      customer_email: customerSnap.email,
+      invoice_number: invoiceNumber,
+      confirmed_at: params.nowIso,
+    })
+    .eq('id', params.orderId);
+
+  if (enrichUpdateErr && !isOrderSchemaMissingColumnOrTableError(enrichUpdateErr)) {
+    console.warn('[razorpay/verify-payment] Order metadata update warning:', enrichUpdateErr.message);
+  }
+
+  await reserveOrderStockAtomic(supabaseAdmin, params.orderId, normalizedItems);
+
+  const invoiceSnapshot = buildAuthoritativeInvoiceSnapshot({
+    invoiceNumber,
+    orderId: params.orderId,
+    orderNumber,
+    invoiceDate: params.nowIso,
+    manufacturer: firstMfg ?? {},
+    customer: {
+      name: customerSnap.name,
+      phone: customerSnap.phone,
+      email: customerSnap.email,
+      deliveryAddress: params.address,
+    },
+    items: normalizedItems,
+    subtotal: params.subtotal,
+    taxAmount: params.tax,
+    deliveryCharge: 0,
+    discountAmount: params.discount,
+    grandTotal: params.total,
+    paymentMethod: 'Razorpay (Online)',
+    paymentStatus: 'SUCCESS',
+    transactionRef: params.razorpayPaymentId,
+  });
+
+  await persistAuthoritativeInvoiceRow(
+    supabaseAdmin,
+    {
+      orderId: params.orderId,
+      orderNumber,
+      customerId: params.customerUser.id,
+      manufacturerId: firstMfg?.userId ?? null,
+      invoiceNumber,
+    },
+    invoiceSnapshot
+  );
+
+  // Deduplicated notifications for Customer + responsible Manufacturer
+  await upsertOrderNotification(supabaseAdmin, {
+    userId: params.customerUser.id,
+    role: 'customer',
+    icon: 'checkmark-circle-outline',
+    title: `Order ${orderNumber} Confirmed`,
+    body: `Payment received (Rs. ${params.total}). Your order is routed to ${firstMfg?.businessName || 'your manufacturer'}.`,
+    targetRoute: `/customer/order/${params.orderId}`,
+    eventKey: `order:${params.orderId}:customer:CONFIRMED`,
+  });
+
+  if (firstMfg?.userId) {
+    await upsertOrderNotification(supabaseAdmin, {
+      userId: firstMfg.userId,
+      role: 'manufacturer',
+      icon: 'receipt-outline',
+      title: `New Paid Customer Order ${orderNumber}`,
+      body: `${customerSnap.name} ordered ${normalizedItems.map((i) => `${i.name} x${i.quantity}`).join(', ')} (Rs. ${params.total}).`,
+      targetRoute: `/manufacturer/newCustomerOrderDetails?orderId=${encodeURIComponent(params.orderId)}`,
+      eventKey: `order:${params.orderId}:manufacturer:NEW_ORDER`,
+    });
+  }
+}
+
+// 1. POST /api/customer-orders/place — Authoritative COD / direct Customer Order Placement
+app.post(
+  '/api/customer-orders/place',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerUser = req.callerUser!;
+      const callerId = callerUser.id;
+
+      const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+      const address = String(req.body?.address ?? '').trim();
+      const paymentMethod = String(req.body?.paymentMethod ?? 'Cash on Delivery').trim() || 'Cash on Delivery';
+      const promoCode = String(req.body?.promoCode ?? '').trim();
+      const deliveryCharge = Math.max(0, Math.round(Number(req.body?.deliveryCharge ?? 0)));
+
+      if (!address || address.length < 5) {
+        res.status(400).json({ ok: false, error: 'Please provide a complete delivery address.' });
+        return;
+      }
+      if (rawItems.length === 0) {
+        res.status(400).json({ ok: false, error: 'Your cart is empty. Please add at least one pickle.' });
+        return;
+      }
+
+      // Fetch authoritative prices & ownership from Supabase customer_products
+      const requestedProductIds: string[] = Array.from(
+        new Set<string>(rawItems.map((it: any) => String(it?.productId ?? '')).filter(Boolean))
+      );
+      const { data: catalogRows } = await supabaseAdmin
+        .from('customer_products')
+        .select('id, name, maker, weight_label, price, image_url')
+        .in('id', requestedProductIds);
+
+      const catalogMap = new Map<string, any>();
+      for (const row of catalogRows ?? []) {
+        catalogMap.set(String(row.id), row);
+      }
+
+      const { productToMfg, directory, primaryMfg } = await resolveProductManufacturerAssignments(
+        supabaseAdmin,
+        requestedProductIds
+      );
+
+      // Build authoritative line items (never blindly trust client-tampered prices when catalog price exists)
+      const enrichedInputItems = rawItems.map((it: any) => {
+        const pid = String(it?.productId ?? '').trim();
+        const cat = catalogMap.get(pid);
+        const assignedMfg = productToMfg.get(pid) || primaryMfg;
+        const sizeLabel = String(it?.sizeLabel || cat?.weight_label || '500 g');
+        // Compute authoritative price scaled cleanly by weight if size differs from base catalog pack
+        let authoritativeUnitPrice = Math.round(Number(it?.unitPrice ?? 0));
+        if (cat && Number(cat.price) > 0) {
+          const baseGrams = parseSizeWeightGrams(cat.weight_label || '500 g');
+          const reqGrams = parseSizeWeightGrams(sizeLabel);
+          if (baseGrams > 0 && reqGrams > 0 && reqGrams !== baseGrams) {
+            authoritativeUnitPrice = Math.max(1, Math.round((Number(cat.price) * reqGrams) / baseGrams));
+          } else {
+            authoritativeUnitPrice = Math.round(Number(cat.price));
+          }
+        }
+
+        return {
+          productId: pid,
+          name: String(cat?.name || it?.name || 'Pickle'),
+          maker: String(assignedMfg?.businessName || cat?.maker || it?.maker || 'MA INTI PACHALLU'),
+          sizeLabel,
+          unitPrice: authoritativeUnitPrice,
+          quantity: Math.floor(Number(it?.quantity ?? 0)),
+          image: String(it?.image || cat?.image_url || ''),
+          manufacturerId: assignedMfg?.userId ?? null,
+        };
+      });
+
+      // Calculate authoritative totals (no invented GST — taxRate = 0 unless explicitly configured)
+      let totals: CustomerOrderRules.AuthoritativeTotalsResult;
+      try {
+        totals = calculateAuthoritativeOrderTotals({
+          items: enrichedInputItems,
+          promoCode,
+          deliveryCharge,
+          taxRate: 0,
+        });
+      } catch (calcErr: any) {
+        res.status(400).json({ ok: false, error: calcErr?.message || 'Invalid order items.' });
+        return;
+      }
+
+      // Live Out-of-Stock & Finished Stock guard
+      try {
+        const liveProducts = await fetchLiveProductStockMetrics(supabaseAdmin);
+        const stockValidation = validateCartAvailability(
+          totals.items.map((i) => ({
+            productId: i.productId,
+            name: i.name,
+            sizeLabel: i.sizeLabel,
+            quantity: i.quantity,
+          })),
+          liveProducts.map((p: any) => ({
+            id: p.id,
+            name: p.name,
+            isAvailable: p.isAvailable,
+            manualOutOfStock: p.manualOutOfStock,
+            activeBatchStockJars: p.hasTrackedFinishedLots ? p.saleableFinishedJars : undefined,
+          }))
+        );
+        if (!stockValidation.valid) {
+          res.status(409).json({
+            ok: false,
+            code: 'PRODUCT_OUT_OF_STOCK',
+            error:
+              stockValidation.summaryMessage ||
+              'One or more pickles in your cart are currently Out of Stock or exceed available stock.',
+            unavailableItems: stockValidation.unavailableItems,
+          });
+          return;
+        }
+      } catch (availErr: any) {
+        console.warn('[customer-orders/place] Live availability check warning:', availErr?.message);
+      }
+
+      const customerSnap = await resolveCustomerProfileSnapshot(supabaseAdmin, callerUser, {
+        customerName: typeof req.body?.customerName === 'string' ? req.body.customerName : undefined,
+        customerPhone: typeof req.body?.customerPhone === 'string' ? req.body.customerPhone : undefined,
+        customerEmail: typeof req.body?.customerEmail === 'string' ? req.body.customerEmail : undefined,
+      });
+
+      // Multi-manufacturer safe split without double-charging
+      const buckets = groupCheckoutItemsByManufacturer(totals, primaryMfg?.userId ?? 'UNASSIGNED');
+      const checkoutGroupId = buckets.length > 1 ? `GRP-${Date.now()}-${Math.floor(100 + Math.random() * 899)}` : null;
+      const nowIso = new Date().toISOString();
+      const dateLabel = nowIso.slice(0, 10);
+      const expectedDate = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+
+      const createdOrders: CustomerOrderRules.ManagedCustomerOrder[] = [];
+
+      for (const bucket of buckets) {
+        const orderNumber = generateOrderNumber();
+        const orderId = orderNumber;
+        const invoiceNumber = generateInvoiceNumber(orderNumber);
+        const mfgInfo =
+          bucket.manufacturerId !== 'UNASSIGNED'
+            ? directory.get(bucket.manufacturerId) || primaryMfg
+            : primaryMfg;
+
+        // Atomic stock reservation via FEFO RPC before inserting order
+        const reserveRes = await reserveOrderStockAtomic(supabaseAdmin, orderId, bucket.items);
+        if (!reserveRes.ok) {
+          // Roll back any earlier bucket reservations if multi-manufacturer checkout fails mid-way
+          for (const prev of createdOrders) {
+            await releaseOrderStockAtomic(supabaseAdmin, prev.id);
+          }
+          res.status(409).json({
+            ok: false,
+            code: 'INSUFFICIENT_STOCK',
+            error: reserveRes.error || 'Requested pickle quantity exceeds live available stock.',
+          });
+          return;
+        }
+
+        const initialTimeline = buildOrderTrackingTimeline({
+          status: 'NEW_ORDER',
+          createdAt: nowIso,
+        });
+
+        const fullOrderPayload: Record<string, any> = {
+          id: orderId,
+          order_number: orderNumber,
+          checkout_group_id: checkoutGroupId,
+          user_id: callerId,
+          customer_profile_id: callerId,
+          customer_name: customerSnap.name,
+          customer_phone: customerSnap.phone,
+          customer_email: customerSnap.email,
+          manufacturer_id: mfgInfo?.userId ?? null,
+          manufacturer_profile_id: mfgInfo?.profileId ?? null,
+          date_label: dateLabel,
+          status: 'NEW_ORDER',
+          expected_date: expectedDate,
+          items: bucket.items,
+          subtotal: bucket.subtotal,
+          delivery_charge: bucket.deliveryCharge,
+          discount: bucket.discount,
+          tax: bucket.tax,
+          total: bucket.total,
+          address,
+          payment_method: paymentMethod,
+          payment_status: 'PENDING',
+          invoice_number: invoiceNumber,
+          timeline: initialTimeline,
+        };
+
+        let insertedRow: any = null;
+        const primaryInsert = await supabaseAdmin
+          .from('customer_orders')
+          .insert(fullOrderPayload)
+          .select('*')
+          .maybeSingle();
+
+        if (!primaryInsert.error && primaryInsert.data) {
+          insertedRow = primaryInsert.data;
+        } else if (
+          primaryInsert.error &&
+          (isOrderSchemaMissingColumnOrTableError(primaryInsert.error) ||
+            isCustomerOrdersCheckConstraintError(primaryInsert.error.message))
+        ) {
+          // Pre-migration fallback using original customer_orders columns (status='PENDING' maps cleanly to NEW_ORDER)
+          const fallbackInsert = await supabaseAdmin
+            .from('customer_orders')
+            .insert({
+              id: orderId,
+              user_id: callerId,
+              date_label: dateLabel,
+              status: 'PENDING',
+              expected_date: expectedDate,
+              items: bucket.items,
+              subtotal: bucket.subtotal,
+              discount: bucket.discount,
+              tax: bucket.tax,
+              total: bucket.total,
+              address,
+              payment_method: paymentMethod,
+              timeline: initialTimeline,
+            })
+            .select('*')
+            .maybeSingle();
+          if (fallbackInsert.error) {
+            await releaseOrderStockAtomic(supabaseAdmin, orderId);
+            res.status(500).json({ ok: false, error: fallbackInsert.error.message });
+            return;
+          }
+          insertedRow = {
+            ...fallbackInsert.data,
+            order_number: orderNumber,
+            manufacturer_id: mfgInfo?.userId ?? null,
+            customer_name: customerSnap.name,
+            customer_phone: customerSnap.phone,
+            customer_email: customerSnap.email,
+            invoice_number: invoiceNumber,
+            delivery_charge: bucket.deliveryCharge,
+          };
+        } else if (primaryInsert.error) {
+          await releaseOrderStockAtomic(supabaseAdmin, orderId);
+          res.status(500).json({ ok: false, error: primaryInsert.error.message });
+          return;
+        }
+
+        // Insert immutable order_items snapshot rows
+        for (const item of bucket.items) {
+          const itemPayload: Record<string, any> = {
+            order_id: orderId,
+            product_id: item.productId,
+            product_name: item.name,
+            maker: item.maker,
+            size_label: item.sizeLabel,
+            unit_price: item.unitPrice,
+            quantity: item.quantity,
+            image: item.image,
+            manufacturer_id: mfgInfo?.userId ?? null,
+            item_subtotal: item.lineTotal,
+            weight_grams: item.weightGrams,
+          };
+          const { error: itemErr } = await supabaseAdmin
+            .from('order_items')
+            .upsert(itemPayload, { onConflict: 'order_id,product_id,size_label' });
+          if (itemErr && isOrderSchemaMissingColumnOrTableError(itemErr)) {
+            await supabaseAdmin.from('order_items').upsert(
+              {
+                order_id: orderId,
+                product_id: item.productId,
+                product_name: item.name,
+                maker: item.maker,
+                size_label: item.sizeLabel,
+                unit_price: item.unitPrice,
+                quantity: item.quantity,
+                image: item.image,
+              },
+              { onConflict: 'order_id,product_id,size_label' }
+            );
+          }
+        }
+
+        // Persist authoritative shared invoice snapshot
+        const invoiceSnapshot = buildAuthoritativeInvoiceSnapshot({
+          invoiceNumber,
+          orderId,
+          orderNumber,
+          invoiceDate: nowIso,
+          manufacturer: mfgInfo ?? {},
+          customer: {
+            name: customerSnap.name,
+            phone: customerSnap.phone,
+            email: customerSnap.email,
+            deliveryAddress: address,
+          },
+          items: bucket.items,
+          subtotal: bucket.subtotal,
+          taxAmount: bucket.tax,
+          deliveryCharge: bucket.deliveryCharge,
+          discountAmount: bucket.discount,
+          grandTotal: bucket.total,
+          paymentMethod,
+          paymentStatus: 'PENDING',
+        });
+
+        await persistAuthoritativeInvoiceRow(
+          supabaseAdmin,
+          {
+            orderId,
+            orderNumber,
+            customerId: callerId,
+            manufacturerId: mfgInfo?.userId ?? null,
+            invoiceNumber,
+          },
+          invoiceSnapshot
+        );
+
+        // Deduplicated real notifications for Customer + assigned Manufacturer
+        const itemSummary = bucket.items.map((i) => `${i.name} (${i.quantity}x${i.sizeLabel})`).join(', ');
+        await upsertOrderNotification(supabaseAdmin, {
+          userId: callerId,
+          role: 'customer',
+          icon: 'bag-check-outline',
+          title: `Order ${orderNumber} Placed`,
+          body: `Your order for ${itemSummary} (Rs. ${bucket.total}) has been sent to ${mfgInfo?.businessName || 'your manufacturer'}.`,
+          targetRoute: `/customer/order/${orderId}`,
+          eventKey: `order:${orderId}:customer:NEW_ORDER`,
+        });
+
+        if (mfgInfo?.userId) {
+          await upsertOrderNotification(supabaseAdmin, {
+            userId: mfgInfo.userId,
+            role: 'manufacturer',
+            icon: 'receipt-outline',
+            title: `New Customer Order ${orderNumber}`,
+            body: `${customerSnap.name} ordered ${itemSummary} · Total Rs. ${bucket.total} (${paymentMethod}).`,
+            targetRoute: `/manufacturer/newCustomerOrderDetails?orderId=${encodeURIComponent(orderId)}`,
+            eventKey: `order:${orderId}:manufacturer:NEW_ORDER`,
+          });
+        }
+
+        createdOrders.push(hydrateManagedOrderRow(insertedRow, directory, mfgInfo));
+      }
+
+      // Clear customer's cart after successful order creation
+      await supabaseAdmin.from('customer_cart_items').delete().eq('user_id', callerId);
+
+      res.status(201).json({
+        ok: true,
+        order: createdOrders[0],
+        orders: createdOrders,
+        checkoutGroupId,
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to place customer order.' });
+    }
+  }
+);
+
+// 2. GET /api/customer-orders/my-orders — Customer's own live order history
+app.get(
+  '/api/customer-orders/my-orders',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const { byUserId, primary } = await loadApprovedManufacturerDirectory(supabaseAdmin);
+
+      const { data: rows, error } = await supabaseAdmin
+        .from('customer_orders')
+        .select('*')
+        .eq('user_id', callerId)
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        res.status(500).json({ ok: false, error: error.message });
+        return;
+      }
+
+      const orders = (rows ?? []).map((row) => hydrateManagedOrderRow(row, byUserId, primary));
+      res.json({ ok: true, orders });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to load your orders.' });
+    }
+  }
+);
+
+// 3. GET /api/manufacturer/customer-orders — Manufacturer's strictly scoped Customer Orders
+//    Supports status filter, Sort by Pickle (?pickle=), and Sort by Customer (?customer=)
+app.get(
+  '/api/manufacturer/customer-orders',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const actor = await resolveProcurementActorContext(supabaseAdmin, callerId);
+
+      if (!actor.isManufacturer && !actor.isAdmin) {
+        res.status(403).json({
+          ok: false,
+          error: 'Only approved Manufacturer accounts can access Customer Orders.',
+        });
+        return;
+      }
+
+      const { byUserId, primary } = await loadApprovedManufacturerDirectory(supabaseAdmin);
+      const isPrimaryMfg = primary?.userId === callerId;
+
+      let rows: any[] = [];
+      if (actor.isAdmin) {
+        const { data, error } = await supabaseAdmin
+          .from('customer_orders')
+          .select('*')
+          .order('created_at', { ascending: false });
+        if (error) {
+          res.status(500).json({ ok: false, error: error.message });
+          return;
+        }
+        rows = data ?? [];
+      } else {
+        // Strictly scope to this Manufacturer's orders (plus legacy pre-migration null-manufacturer_id rows ONLY for the primary manufacturer)
+        const query = isPrimaryMfg
+          ? supabaseAdmin
+              .from('customer_orders')
+              .select('*')
+              .or(`manufacturer_id.eq.${callerId},manufacturer_id.is.null`)
+              .order('created_at', { ascending: false })
+          : supabaseAdmin
+              .from('customer_orders')
+              .select('*')
+              .eq('manufacturer_id', callerId)
+              .order('created_at', { ascending: false });
+
+        const { data, error } = await query;
+        if (!error) {
+          rows = data ?? [];
+        } else if (isOrderSchemaMissingColumnOrTableError(error)) {
+          // Legacy pre-migration table without manufacturer_id column
+          const legacyRes = isPrimaryMfg
+            ? await supabaseAdmin.from('customer_orders').select('*').order('created_at', { ascending: false })
+            : { data: [], error: null };
+          rows = legacyRes.data ?? [];
+        } else {
+          res.status(500).json({ ok: false, error: error.message });
+          return;
+        }
+      }
+
+      // Enrich missing customer_name/phone from profiles table for older pre-migration orders
+      const customerIds = Array.from(new Set(rows.map((r) => String(r.user_id ?? '')).filter(Boolean)));
+      const customerProfMap = new Map<string, { full_name?: string; phone?: string }>();
+      if (customerIds.length > 0) {
+        const { data: profs } = await supabaseAdmin
+          .from('profiles')
+          .select('id, full_name, phone')
+          .in('id', customerIds);
+        for (const p of profs ?? []) {
+          customerProfMap.set(String(p.id), { full_name: p.full_name, phone: p.phone });
+        }
+      }
+
+      const allHydrated = rows.map((row) => {
+        const prof = customerProfMap.get(String(row.user_id ?? ''));
+        const patchedRow = {
+          ...row,
+          customer_name: row.customer_name || prof?.full_name || 'Customer',
+          customer_phone: row.customer_phone || prof?.phone || '',
+        };
+        return hydrateManagedOrderRow(patchedRow, byUserId, byUserId.get(callerId) || primary);
+      });
+
+      const statusParam = typeof req.query?.status === 'string' ? req.query.status.trim().toUpperCase() : 'ALL';
+      const pickleParam = typeof req.query?.pickle === 'string' ? req.query.pickle.trim() : '';
+      const customerParam = typeof req.query?.customer === 'string' ? req.query.customer.trim() : '';
+
+      const filteredOrders = filterManufacturerCustomerOrders(allHydrated, {
+        status: statusParam === 'ALL' ? 'ALL' : normalizeOrderStatus(statusParam),
+        pickleFilter: pickleParam,
+        customerFilter: customerParam,
+      });
+
+      // Build dynamic Sort by Pickle options (all 56 catalog pickles + any ordered pickles)
+      const { data: allCatalogPickles } = await supabaseAdmin
+        .from('customer_products')
+        .select('id, name')
+        .order('name', { ascending: true });
+
+      const pickleOptionMap = new Map<string, { productId: string; name: string; orderCount: number }>();
+      for (const p of allCatalogPickles ?? []) {
+        pickleOptionMap.set(String(p.name).toLowerCase(), {
+          productId: String(p.id),
+          name: String(p.name),
+          orderCount: 0,
+        });
+      }
+      for (const ord of allHydrated) {
+        const seenInOrder = new Set<string>();
+        for (const item of ord.items) {
+          const key = item.name.toLowerCase();
+          if (seenInOrder.has(key)) continue;
+          seenInOrder.add(key);
+          const existing = pickleOptionMap.get(key);
+          if (existing) {
+            existing.orderCount += 1;
+          } else {
+            pickleOptionMap.set(key, { productId: item.productId, name: item.name, orderCount: 1 });
+          }
+        }
+      }
+
+      const pickleOptions = Array.from(pickleOptionMap.values()).sort((a, b) => {
+        if (b.orderCount !== a.orderCount) return b.orderCount - a.orderCount;
+        return a.name.localeCompare(b.name);
+      });
+
+      // Build dynamic Sort by Customer options (unique customers who ordered)
+      const customerOptionMap = new Map<string, { customerId: string; name: string; phone: string; orderCount: number }>();
+      for (const ord of allHydrated) {
+        const key = ord.customerId || ord.customerName.toLowerCase();
+        const existing = customerOptionMap.get(key);
+        if (existing) {
+          existing.orderCount += 1;
+        } else {
+          customerOptionMap.set(key, {
+            customerId: ord.customerId,
+            name: ord.customerName,
+            phone: ord.customerPhone,
+            orderCount: 1,
+          });
+        }
+      }
+      const customerOptions = Array.from(customerOptionMap.values()).sort((a, b) =>
+        a.name.localeCompare(b.name)
+      );
+
+      const summary = {
+        totalOrders: allHydrated.length,
+        newOrders: allHydrated.filter((o) => o.status === 'NEW_ORDER').length,
+        inProgress: allHydrated.filter((o) =>
+          ['CONFIRMED', 'PREPARING', 'READY_FOR_DISPATCH'].includes(o.status)
+        ).length,
+        inTransit: allHydrated.filter((o) => ['DISPATCHED', 'OUT_FOR_DELIVERY'].includes(o.status)).length,
+        delivered: allHydrated.filter((o) => o.status === 'DELIVERED').length,
+      };
+
+      res.json({
+        ok: true,
+        orders: filteredOrders,
+        pickleOptions,
+        customerOptions,
+        summary,
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to load Manufacturer Customer Orders.' });
+    }
+  }
+);
+
+// 4. PATCH /api/manufacturer/customer-orders/:id/status — Validated 7-stage lifecycle progression
+app.patch(
+  '/api/manufacturer/customer-orders/:id/status',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const orderId = String(req.params.id ?? '').trim();
+
+      if (!orderId) {
+        res.status(400).json({ ok: false, error: 'Order ID is required.' });
+        return;
+      }
+
+      const actor = await resolveProcurementActorContext(supabaseAdmin, callerId);
+      if (!actor.isManufacturer && !actor.isAdmin) {
+        res.status(403).json({ ok: false, error: 'Only Manufacturers can update order fulfillment status.' });
+        return;
+      }
+
+      const { data: existingRow, error: fetchErr } = await supabaseAdmin
+        .from('customer_orders')
+        .select('*')
+        .eq('id', orderId)
+        .maybeSingle();
+
+      if (fetchErr || !existingRow) {
+        res.status(404).json({ ok: false, error: 'Customer order not found.' });
+        return;
+      }
+
+      const { byUserId, primary } = await loadApprovedManufacturerDirectory(supabaseAdmin);
+      const isPrimaryMfg = primary?.userId === callerId;
+      const rowMfgId = existingRow.manufacturer_id ? String(existingRow.manufacturer_id) : null;
+
+      // Strict tenant ownership check
+      if (!actor.isAdmin && rowMfgId && rowMfgId !== callerId) {
+        res.status(403).json({ ok: false, error: 'You are not authorized to manage another manufacturer’s order.' });
+        return;
+      }
+      if (!actor.isAdmin && !rowMfgId && !isPrimaryMfg) {
+        res.status(403).json({ ok: false, error: 'This order is not assigned to your manufacturing account.' });
+        return;
+      }
+
+      const fromStatus = normalizeOrderStatus(existingRow.status);
+      const toStatus = normalizeOrderStatus(req.body?.status);
+      const courierPartner = typeof req.body?.courierPartner === 'string' ? req.body.courierPartner.trim() : '';
+      const trackingId = typeof req.body?.trackingId === 'string' ? req.body.trackingId.trim() : '';
+      const dispatchNotes = typeof req.body?.dispatchNotes === 'string' ? req.body.dispatchNotes.trim() : '';
+      const deliveryConfirmationSource =
+        typeof req.body?.deliveryConfirmationSource === 'string'
+          ? req.body.deliveryConfirmationSource.trim().toUpperCase()
+          : '';
+      const deliveryProofNote =
+        typeof req.body?.deliveryProofNote === 'string' ? req.body.deliveryProofNote.trim() : '';
+
+      const validation = validateOrderStatusTransition({
+        fromStatus,
+        toStatus,
+        actorRole: actor.isAdmin ? 'admin' : 'manufacturer',
+        deliveryConfirmationSource,
+      });
+
+      if (!validation.allowed) {
+        res.status(400).json({ ok: false, error: validation.error });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const stageTimestampCol: Record<string, string> = {
+        CONFIRMED: 'confirmed_at',
+        PREPARING: 'preparing_at',
+        READY_FOR_DISPATCH: 'ready_for_dispatch_at',
+        DISPATCHED: 'dispatched_at',
+        OUT_FOR_DELIVERY: 'out_for_delivery_at',
+        DELIVERED: 'delivered_at',
+        CANCELLED: 'cancelled_at',
+        REJECTED: 'rejected_at',
+        RETURNED: 'returned_at',
+      };
+
+      const updatedFields: Record<string, any> = {
+        status: toStatus,
+        manufacturer_id: rowMfgId || callerId,
+      };
+      const tsCol = stageTimestampCol[toStatus];
+      if (tsCol) {
+        updatedFields[tsCol] = nowIso;
+      }
+      if (courierPartner) updatedFields.courier_partner = courierPartner;
+      if (trackingId) updatedFields.tracking_id = trackingId;
+      if (dispatchNotes) updatedFields.dispatch_notes = dispatchNotes;
+      if (deliveryConfirmationSource) updatedFields.delivery_confirmation_source = deliveryConfirmationSource;
+      if (deliveryProofNote) updatedFields.delivery_proof_note = deliveryProofNote;
+
+      // Mark Cash on Delivery as collected/SUCCESS upon verified delivery
+      const isCod = /cash|cod/i.test(String(existingRow.payment_method ?? ''));
+      if (toStatus === 'DELIVERED' && isCod && String(existingRow.payment_status ?? '').toUpperCase() !== 'SUCCESS') {
+        updatedFields.payment_status = 'SUCCESS';
+        updatedFields.paid_at = nowIso;
+      }
+
+      const mergedPreview = { ...existingRow, ...updatedFields };
+      updatedFields.timeline = buildOrderTrackingTimeline({
+        status: toStatus,
+        createdAt: mergedPreview.created_at,
+        confirmedAt: mergedPreview.confirmed_at,
+        preparingAt: mergedPreview.preparing_at,
+        readyForDispatchAt: mergedPreview.ready_for_dispatch_at,
+        dispatchedAt: mergedPreview.dispatched_at,
+        outForDeliveryAt: mergedPreview.out_for_delivery_at,
+        deliveredAt: mergedPreview.delivered_at,
+        cancelledAt: mergedPreview.cancelled_at,
+        rejectedAt: mergedPreview.rejected_at,
+        returnedAt: mergedPreview.returned_at,
+        courierPartner: mergedPreview.courier_partner,
+        trackingId: mergedPreview.tracking_id,
+        deliveryConfirmationSource: mergedPreview.delivery_confirmation_source,
+        deliveryProofNote: mergedPreview.delivery_proof_note,
+      });
+
+      let savedRow: any = null;
+      const updateRes = await supabaseAdmin
+        .from('customer_orders')
+        .update(updatedFields)
+        .eq('id', orderId)
+        .select('*')
+        .maybeSingle();
+
+      if (!updateRes.error && updateRes.data) {
+        savedRow = updateRes.data;
+      } else if (
+        updateRes.error &&
+        (isOrderSchemaMissingColumnOrTableError(updateRes.error) ||
+          isCustomerOrdersCheckConstraintError(updateRes.error.message))
+      ) {
+        // Legacy pre-migration fallback mapping to original 6-status CHECK constraint
+        const legacyStatusMap: Record<string, string> = {
+          NEW_ORDER: 'PENDING',
+          CONFIRMED: 'CONFIRMED',
+          PREPARING: 'PACKING',
+          READY_FOR_DISPATCH: 'PACKING',
+          DISPATCHED: 'SHIPPED',
+          OUT_FOR_DELIVERY: 'IN_TRANSIT',
+          DELIVERED: 'DELIVERED',
+          CANCELLED: 'CANCELLED',
+          REJECTED: 'CANCELLED',
+          RETURNED: 'CANCELLED',
+        };
+        const fallbackUpdate = await supabaseAdmin
+          .from('customer_orders')
+          .update({
+            status: legacyStatusMap[toStatus] || 'CONFIRMED',
+            timeline: updatedFields.timeline,
+          })
+          .eq('id', orderId)
+          .select('*')
+          .maybeSingle();
+        if (fallbackUpdate.error) {
+          res.status(500).json({ ok: false, error: fallbackUpdate.error.message });
+          return;
+        }
+        savedRow = { ...fallbackUpdate.data, ...updatedFields };
+      } else if (updateRes.error) {
+        res.status(500).json({ ok: false, error: updateRes.error.message });
+        return;
+      }
+
+      // Atomic stock finalization or release
+      if (validation.shouldFinalizeStock) {
+        await finalizeOrderStockAtomic(supabaseAdmin, orderId);
+      } else if (validation.shouldReleaseStock) {
+        await releaseOrderStockAtomic(supabaseAdmin, orderId);
+      }
+
+      const hydrated = hydrateManagedOrderRow(savedRow, byUserId, byUserId.get(callerId) || primary);
+
+      // Update persisted invoice payment status if COD was collected on delivery
+      if (toStatus === 'DELIVERED' && isCod) {
+        const mfgInfo = byUserId.get(hydrated.manufacturerId || callerId) || primary;
+        const updatedInvoice = buildAuthoritativeInvoiceSnapshot({
+          invoiceNumber: hydrated.invoiceNumber,
+          orderId: hydrated.id,
+          orderNumber: hydrated.orderNumber,
+          invoiceDate: hydrated.createdAt,
+          manufacturer: mfgInfo ?? {},
+          customer: {
+            name: hydrated.customerName,
+            phone: hydrated.customerPhone,
+            email: hydrated.customerEmail,
+            deliveryAddress: hydrated.deliveryAddress,
+          },
+          items: hydrated.items,
+          subtotal: hydrated.subtotal,
+          taxAmount: hydrated.tax,
+          deliveryCharge: hydrated.deliveryCharge,
+          discountAmount: hydrated.discount,
+          grandTotal: hydrated.total,
+          paymentMethod: hydrated.paymentMethod,
+          paymentStatus: 'SUCCESS',
+          transactionRef: hydrated.transactionRef || 'COD Collected on Delivery',
+        });
+        await persistAuthoritativeInvoiceRow(
+          supabaseAdmin,
+          {
+            orderId: hydrated.id,
+            orderNumber: hydrated.orderNumber,
+            customerId: hydrated.customerId,
+            manufacturerId: hydrated.manufacturerId ?? null,
+            invoiceNumber: hydrated.invoiceNumber,
+          },
+          updatedInvoice
+        );
+      }
+
+      // Deduplicated Customer Notification for every lifecycle milestone
+      const notifCopy: Record<string, { title: string; body: string; icon: string }> = {
+        CONFIRMED: {
+          title: `Order ${hydrated.orderNumber} Confirmed`,
+          body: `${hydrated.manufacturerName} confirmed your order and queued it for preparation.`,
+          icon: 'checkmark-circle-outline',
+        },
+        PREPARING: {
+          title: `Order ${hydrated.orderNumber} Being Prepared`,
+          body: `Your pickles are freshly packed by ${hydrated.manufacturerName}.`,
+          icon: 'cube-outline',
+        },
+        READY_FOR_DISPATCH: {
+          title: `Order ${hydrated.orderNumber} Ready for Dispatch`,
+          body: `Your pickle jars are sealed and ready for handover to delivery.`,
+          icon: 'archive-outline',
+        },
+        DISPATCHED: {
+          title: `Order ${hydrated.orderNumber} Dispatched`,
+          body: [
+            `Dispatched by ${hydrated.manufacturerName}.`,
+            hydrated.courierPartner ? `Courier: ${hydrated.courierPartner}` : '',
+            hydrated.trackingId ? `Tracking: ${hydrated.trackingId}` : '',
+          ]
+            .filter(Boolean)
+            .join(' '),
+          icon: 'car-outline',
+        },
+        OUT_FOR_DELIVERY: {
+          title: `Order ${hydrated.orderNumber} Out for Delivery`,
+          body: `Your pickles are out for delivery to ${hydrated.deliveryAddress}.`,
+          icon: 'bicycle-outline',
+        },
+        DELIVERED: {
+          title: `Order ${hydrated.orderNumber} Delivered`,
+          body: `Delivered successfully! Open your order to view or download your PicklePro invoice.`,
+          icon: 'gift-outline',
+        },
+        CANCELLED: {
+          title: `Order ${hydrated.orderNumber} Cancelled`,
+          body: `Your order has been cancelled and reserved stock released.`,
+          icon: 'close-circle-outline',
+        },
+        REJECTED: {
+          title: `Order ${hydrated.orderNumber} Rejected`,
+          body: `${hydrated.manufacturerName} could not fulfill this order.`,
+          icon: 'alert-circle-outline',
+        },
+      };
+
+      const copy = notifCopy[toStatus] || {
+        title: `Order ${hydrated.orderNumber} Updated`,
+        body: `Status changed to ${getOrderStatusLabel(toStatus)}.`,
+        icon: 'notifications-outline',
+      };
+
+      await upsertOrderNotification(supabaseAdmin, {
+        userId: hydrated.customerId,
+        role: 'customer',
+        icon: copy.icon,
+        title: copy.title,
+        body: copy.body,
+        targetRoute: `/customer/order/${hydrated.id}`,
+        eventKey: `order:${hydrated.id}:customer:${toStatus}`,
+      });
+
+      res.json({ ok: true, order: hydrated });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to update order status.' });
+    }
+  }
+);
+
+// 5. POST /api/customer-orders/:id/cancel — Customer cancellation before Preparing
+app.post(
+  '/api/customer-orders/:id/cancel',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const orderId = String(req.params.id ?? '').trim();
+
+      const { data: existingRow, error: fetchErr } = await supabaseAdmin
+        .from('customer_orders')
+        .select('*')
+        .eq('id', orderId)
+        .maybeSingle();
+
+      if (fetchErr || !existingRow) {
+        res.status(404).json({ ok: false, error: 'Order not found.' });
+        return;
+      }
+      if (String(existingRow.user_id) !== callerId) {
+        res.status(403).json({ ok: false, error: 'You can only cancel your own orders.' });
+        return;
+      }
+
+      const fromStatus = normalizeOrderStatus(existingRow.status);
+      const validation = validateOrderStatusTransition({
+        fromStatus,
+        toStatus: 'CANCELLED',
+        actorRole: 'customer',
+      });
+      if (!validation.allowed) {
+        res.status(400).json({ ok: false, error: validation.error });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const updatedTimeline = buildOrderTrackingTimeline({
+        status: 'CANCELLED',
+        createdAt: existingRow.created_at,
+        confirmedAt: existingRow.confirmed_at,
+        cancelledAt: nowIso,
+      });
+
+      const updateRes = await supabaseAdmin
+        .from('customer_orders')
+        .update({ status: 'CANCELLED', cancelled_at: nowIso, timeline: updatedTimeline })
+        .eq('id', orderId)
+        .select('*')
+        .maybeSingle();
+
+      let savedRow = updateRes.data;
+      if (updateRes.error && isOrderSchemaMissingColumnOrTableError(updateRes.error)) {
+        const fb = await supabaseAdmin
+          .from('customer_orders')
+          .update({ status: 'CANCELLED', timeline: updatedTimeline })
+          .eq('id', orderId)
+          .select('*')
+          .maybeSingle();
+        savedRow = fb.data;
+      } else if (updateRes.error) {
+        res.status(500).json({ ok: false, error: updateRes.error.message });
+        return;
+      }
+
+      await releaseOrderStockAtomic(supabaseAdmin, orderId);
+
+      const { byUserId, primary } = await loadApprovedManufacturerDirectory(supabaseAdmin);
+      const hydrated = hydrateManagedOrderRow(savedRow || existingRow, byUserId, primary);
+
+      if (hydrated.manufacturerId) {
+        await upsertOrderNotification(supabaseAdmin, {
+          userId: hydrated.manufacturerId,
+          role: 'manufacturer',
+          icon: 'close-circle-outline',
+          title: `Order ${hydrated.orderNumber} Cancelled by Customer`,
+          body: `${hydrated.customerName} cancelled order ${hydrated.orderNumber}. Reserved stock has been released.`,
+          targetRoute: `/manufacturer/newCustomerOrderDetails?orderId=${encodeURIComponent(hydrated.id)}`,
+          eventKey: `order:${hydrated.id}:manufacturer:CANCELLED`,
+        });
+      }
+
+      res.json({ ok: true, order: hydrated });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to cancel order.' });
+    }
+  }
+);
+
+// Helper: Authoritative single-order access check & invoice loader shared by JSON + PDF endpoints
+async function loadAuthorizedOrderAndInvoice(
+  supabaseAdmin: SupabaseClient,
+  callerId: string,
+  orderId: string
+): Promise<
+  | { ok: true; order: CustomerOrderRules.ManagedCustomerOrder; invoice: CustomerOrderRules.AuthoritativeInvoiceSnapshot }
+  | { ok: false; status: number; error: string }
+> {
+  const { data: row, error } = await supabaseAdmin
+    .from('customer_orders')
+    .select('*')
+    .eq('id', orderId)
+    .maybeSingle();
+
+  if (error || !row) {
+    return { ok: false, status: 404, error: 'Order not found.' };
+  }
+
+  const actor = await resolveProcurementActorContext(supabaseAdmin, callerId);
+  const { byUserId, primary } = await loadApprovedManufacturerDirectory(supabaseAdmin);
+  const isOwnerCustomer = String(row.user_id) === callerId;
+  const isAssignedMfg =
+    (row.manufacturer_id && String(row.manufacturer_id) === callerId) ||
+    (!row.manufacturer_id && actor.isManufacturer && primary?.userId === callerId);
+
+  if (!isOwnerCustomer && !isAssignedMfg && !actor.isAdmin) {
+    return { ok: false, status: 403, error: 'You are not authorized to access this order or invoice.' };
+  }
+
+  // Enrich customer profile if missing on older order rows
+  let patchedRow = row;
+  if (!row.customer_name && row.user_id) {
+    const { data: prof } = await supabaseAdmin
+      .from('profiles')
+      .select('full_name, phone')
+      .eq('id', row.user_id)
+      .maybeSingle();
+    if (prof) {
+      patchedRow = { ...row, customer_name: prof.full_name || 'Customer', customer_phone: prof.phone || '' };
+    }
+  }
+
+  const order = hydrateManagedOrderRow(patchedRow, byUserId, primary);
+
+  // Check single persisted authoritative invoice snapshot first
+  const { data: invRow, error: invErr } = await supabaseAdmin
+    .from('new_order_invoices')
+    .select('invoice_snapshot')
+    .eq('order_id', orderId)
+    .maybeSingle();
+
+  if (!invErr && invRow?.invoice_snapshot && typeof invRow.invoice_snapshot === 'object') {
+    return {
+      ok: true,
+      order,
+      invoice: invRow.invoice_snapshot as CustomerOrderRules.AuthoritativeInvoiceSnapshot,
+    };
+  }
+
+  // Deterministically construct & persist snapshot if order pre-dated new_order_invoices
+  const mfgInfo = (order.manufacturerId && byUserId.get(order.manufacturerId)) || primary;
+  const snapshot = buildAuthoritativeInvoiceSnapshot({
+    invoiceNumber: order.invoiceNumber,
+    orderId: order.id,
+    orderNumber: order.orderNumber,
+    invoiceDate: order.createdAt,
+    manufacturer: mfgInfo ?? {},
+    customer: {
+      name: order.customerName,
+      phone: order.customerPhone,
+      email: order.customerEmail,
+      deliveryAddress: order.deliveryAddress,
+    },
+    items: order.items,
+    subtotal: order.subtotal,
+    taxAmount: order.tax,
+    deliveryCharge: order.deliveryCharge,
+    discountAmount: order.discount,
+    grandTotal: order.total,
+    paymentMethod: order.paymentMethod,
+    paymentStatus: order.paymentStatus,
+    transactionRef: order.transactionRef,
+  });
+
+  await persistAuthoritativeInvoiceRow(
+    supabaseAdmin,
+    {
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      customerId: order.customerId,
+      manufacturerId: order.manufacturerId ?? null,
+      invoiceNumber: order.invoiceNumber,
+    },
+    snapshot
+  );
+
+  return { ok: true, order, invoice: snapshot };
+}
+
+// 6. GET /api/customer-orders/:id/invoice — Shared authoritative invoice JSON
+app.get(
+  '/api/customer-orders/:id/invoice',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const result = await loadAuthorizedOrderAndInvoice(
+        req.supabaseAdmin!,
+        req.callerUser!.id,
+        String(req.params.id ?? '').trim()
+      );
+      if (!result.ok) {
+        res.status(result.status).json({ ok: false, error: result.error });
+        return;
+      }
+      res.json({ ok: true, invoice: result.invoice, order: result.order });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to load order invoice.' });
+    }
+  }
+);
+
+// 7. GET /api/customer-orders/:id/invoice.pdf — Shared downloadable PDF invoice
+app.get(
+  '/api/customer-orders/:id/invoice.pdf',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const result = await loadAuthorizedOrderAndInvoice(
+        req.supabaseAdmin!,
+        req.callerUser!.id,
+        String(req.params.id ?? '').trim()
+      );
+      if (!result.ok) {
+        res.status(result.status).json({ ok: false, error: result.error });
+        return;
+      }
+
+      const pdfBytes = await generateOrderInvoicePdfBytes(result.invoice);
+      const safeFileName = `PicklePro-Invoice-${result.invoice.invoiceNumber.replace(/[^A-Za-z0-9-_]/g, '')}.pdf`;
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeFileName}"`);
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.send(Buffer.from(pdfBytes));
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to generate PDF invoice.' });
+    }
+  }
+);
+
+// 8. GET /api/customer-orders/:id — Single order detail (Customer or assigned Manufacturer)
+app.get(
+  '/api/customer-orders/:id',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const result = await loadAuthorizedOrderAndInvoice(
+        req.supabaseAdmin!,
+        req.callerUser!.id,
+        String(req.params.id ?? '').trim()
+      );
+      if (!result.ok) {
+        res.status(result.status).json({ ok: false, error: result.error });
+        return;
+      }
+      res.json({ ok: true, order: result.order, invoice: result.invoice });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to load order details.' });
+    }
+  }
+);
+
+// 9. GET /api/notifications/inbox & PATCH /api/notifications/:id/read
+app.get(
+  '/api/notifications/inbox',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const roleFilter = typeof req.query?.role === 'string' ? req.query.role.trim().toLowerCase() : '';
+
+      let query = supabaseAdmin
+        .from('notifications')
+        .select('*')
+        .eq('user_id', callerId)
+        .order('created_at', { ascending: false })
+        .limit(50);
+
+      if (roleFilter === 'customer' || roleFilter === 'manufacturer' || roleFilter === 'supplier') {
+        query = query.eq('role', roleFilter);
+      }
+
+      const { data, error } = await query;
+      if (error) {
+        res.status(500).json({ ok: false, error: error.message });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        notifications: (data ?? []).map((n: any) => ({
+          id: String(n.id),
+          role: n.role,
+          icon: String(n.icon || 'notifications-outline'),
+          title: String(n.title || ''),
+          body: String(n.body || ''),
+          time: String(n.time_label || ''),
+          targetRoute: n.target_route ? String(n.target_route) : undefined,
+          unread: Boolean(n.unread),
+          createdAt: n.created_at,
+        })),
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to load notifications.' });
+    }
+  }
+);
+
+app.patch(
+  '/api/notifications/:id/read',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const notifId = String(req.params.id ?? '').trim();
+
+      const { error } = await supabaseAdmin
+        .from('notifications')
+        .update({ unread: false })
+        .eq('id', notifId)
+        .eq('user_id', callerId);
+
+      if (error) {
+        res.status(500).json({ ok: false, error: error.message });
+        return;
+      }
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to update notification.' });
+    }
+  }
+);
+
 let expoChild: ChildProcess | null = null;
 let expoReady = false;
 
@@ -1090,6 +9134,15 @@ const publicDir = path.join(ROOT_DIR, 'public');
 if (fs.existsSync(publicDir)) {
   app.use(express.static(publicDir));
 }
+
+app.use((req: Request, res: Response, next: NextFunction) => {
+  if (req.path.includes('/expo-router/assets/error')) {
+    const errorPng = path.join(ROOT_DIR, 'node_modules/expo-router/assets/error.png');
+    res.sendFile(errorPng);
+    return;
+  }
+  next();
+});
 
 if (IS_PRODUCTION) {
   const distDir = path.join(ROOT_DIR, 'dist');

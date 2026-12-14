@@ -1,16 +1,24 @@
 import { Stack } from 'expo-router';
-import { Colors } from '@/constants/theme';
+import { SupplierThemePalette } from '@/components/common/newSupplierThemeCanvas';
 
 export default function SupplierLayout() {
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#300B0A' } }}>
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        contentStyle: { backgroundColor: SupplierThemePalette.creamBase },
+      }}
+    >
       <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="newSupplierHubDashboard" />
+      <Stack.Screen name="newAddIngredient" />
+      <Stack.Screen name="newGodowns" />
+      <Stack.Screen name="newSupplierChatInbox" />
+      <Stack.Screen name="newIncomingRequests" />
+      <Stack.Screen name="newIncomingRequestDetails" />
+      <Stack.Screen name="newDirectManufacturerChat" />
       <Stack.Screen name="publish-raw-material" />
       <Stack.Screen name="incoming-requests" />
-      <Stack.Screen name="add-ingredient" />
-      <Stack.Screen name="edit-ingredient/[id]" />
-      <Stack.Screen name="ingredient/[id]" />
-      <Stack.Screen name="stock-update/[id]" />
       <Stack.Screen name="quotations" />
       <Stack.Screen name="quotation/[id]" />
       <Stack.Screen name="order/[id]" />

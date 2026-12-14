@@ -1,69 +1,158 @@
-import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
-import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import {
+  CustomerThemePalette,
+  NewCustomerThemeCanvas,
+} from '@/components/common/newCustomerThemeCanvas';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/common/EmptyState';
-import { useAppStore } from '@/store/useAppStore';
+import { NewOrderInvoiceModal } from '@/components/orders/newOrderInvoiceModal';
+import { supabase } from '@/lib/supabase';
+import {
+  getOrderStatusLabel,
+  type AuthoritativeInvoiceSnapshot,
+  type ManagedCustomerOrder,
+} from '@/services/newCustomerOrderRules';
+import { fetchCustomerOrderById } from '@/services/newCustomerOrderService';
 
 export default function CustomerOrderTrackingScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const orders = useAppStore((s) => s.customerOrders);
-  const advanceCustomerOrderStep = useAppStore((s) => s.advanceCustomerOrderStep);
-  const order = id ? orders.find((o) => o.id === id) : orders[0];
+  const [order, setOrder] = useState<ManagedCustomerOrder | null>(null);
+  const [invoice, setInvoice] = useState<AuthoritativeInvoiceSnapshot | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [invoiceOpen, setInvoiceOpen] = useState(false);
 
-  if (!order) {
+  const loadOrder = useCallback(async () => {
+    const orderId = String(id ?? '').trim();
+    if (!orderId) {
+      setError('Missing order tracking reference.');
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetchCustomerOrderById(orderId);
+      setOrder(res.order);
+      setInvoice(res.invoice);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to load live order tracking.');
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    loadOrder();
+  }, [loadOrder]);
+
+  useEffect(() => {
+    const orderId = String(id ?? '').trim();
+    if (!supabase || !orderId) return;
+    const channel = supabase
+      .channel(`customer-tracking-${orderId}`)
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'customer_orders', filter: `id=eq.${orderId}` },
+        () => {
+          loadOrder();
+        }
+      )
+      .subscribe();
+    return () => {
+      supabase?.removeChannel(channel);
+    };
+  }, [id, loadOrder]);
+
+  if (loading) {
     return (
-      <BurgundyCanvas style={styles.root}>
+      <NewCustomerThemeCanvas variant="orders" style={styles.root}>
+        <TopBar title="Track order" showBack />
+        <View style={styles.centerBox}>
+          <ActivityIndicator color={Burgundy.goldLight} size="large" />
+          <Text style={styles.centerText}>Loading live delivery status...</Text>
+        </View>
+      </NewCustomerThemeCanvas>
+    );
+  }
+
+  if (error || !order) {
+    return (
+      <NewCustomerThemeCanvas variant="orders" style={styles.root}>
         <TopBar title="Track order" showBack />
         <EmptyState
           icon="car-outline"
           title="Tracking unavailable"
-          description="No matching order was found for this tracking reference."
+          description={error || 'No matching order was found for this tracking reference.'}
           actionLabel="View my orders"
-          onAction={() => router.replace('/customer/(tabs)/orders')}
+          onAction={() => router.replace('/customer/orders')}
         />
-      </BurgundyCanvas>
+      </NewCustomerThemeCanvas>
     );
   }
 
   const isDelivered = order.status === 'DELIVERED';
-  const isCancelled = order.status === 'CANCELLED';
+  const isCancelled = ['CANCELLED', 'REJECTED', 'RETURNED'].includes(order.status);
 
   return (
-    <BurgundyCanvas style={styles.root}>
-      <TopBar title="Track order" showBack />
+    <NewCustomerThemeCanvas variant="orders" style={styles.root}>
+      <TopBar
+        title="Track order"
+        showBack
+        rightAction={
+          <Pressable
+            onPress={loadOrder}
+            accessibilityRole="button"
+            accessibilityLabel="Refresh tracking"
+            style={styles.refreshBtn}
+          >
+            <Ionicons name="refresh" size={18} color={Burgundy.cream} />
+          </Pressable>
+        }
+      />
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.heroCard}>
           <FrostedBackdrop variant="elevated" intensity={28} />
-          <Text style={styles.kicker}>ORDER #{order.id} · DEMO TRACKING</Text>
+          <Text style={styles.kicker}>ORDER #{order.orderNumber} · LIVE TRACKING</Text>
           <Text style={styles.heroTitle}>
             {isDelivered
-              ? `Delivered ${order.expectedDate}`
+              ? `Delivered ${order.deliveredAt ? order.deliveredAt.slice(0, 10) : ''}`
               : isCancelled
-              ? 'Order cancelled'
-              : `Arriving ${order.expectedDate}`}
+              ? getOrderStatusLabel(order.status)
+              : `Expected ${order.expectedDate || order.dateLabel}`}
           </Text>
           <StatusBadge
-            label={order.status}
-            tone={isDelivered ? 'green' : isCancelled ? 'red' : 'blue'}
+            label={getOrderStatusLabel(order.status)}
+            tone={isDelivered ? 'green' : isCancelled ? 'red' : 'amber'}
           />
           <Text style={styles.heroNote}>
-            Latest recorded fulfilment update · No live GPS
+            Fulfilled by {order.manufacturerName} · Status updates sync live from the manufacturer.
           </Text>
+          {Boolean(order.courierPartner || order.trackingId) && (
+            <View style={styles.courierBox}>
+              {Boolean(order.courierPartner) && (
+                <Text style={styles.courierText}>Courier: {order.courierPartner}</Text>
+              )}
+              {Boolean(order.trackingId) && (
+                <Text style={styles.courierText}>Tracking ID: {order.trackingId}</Text>
+              )}
+            </View>
+          )}
         </View>
 
         <View style={styles.timeline}>
           {order.timeline.map((step, idx) => {
             const isLast = idx === order.timeline.length - 1;
             return (
-              <View key={`${step.label}-${idx}`} style={styles.stepRow}>
+              <View key={step.key} style={styles.stepRow}>
                 <View style={styles.railCol}>
                   <View
                     style={[
@@ -77,9 +166,7 @@ export default function CustomerOrderTrackingScreen() {
                     )}
                   </View>
                   {!isLast && (
-                    <View
-                      style={[styles.line, step.completed && styles.lineDone]}
-                    />
+                    <View style={[styles.line, step.completed && styles.lineDone]} />
                   )}
                 </View>
                 <View style={styles.stepCopy}>
@@ -96,21 +183,22 @@ export default function CustomerOrderTrackingScreen() {
           })}
         </View>
 
-        {!isDelivered && !isCancelled && (
-          <View style={styles.demoStepWrap}>
-            <Button
-              title="Simulate next delivery update (demo)"
-              variant="secondary"
-              fullWidth
-              onPress={() => advanceCustomerOrderStep(order.id)}
-            />
-          </View>
-        )}
+        <View style={styles.actionStack}>
+          <Button
+            title={`View & Download Invoice (${order.invoiceNumber})`}
+            variant="turmeric"
+            fullWidth
+            onPress={() => setInvoiceOpen(true)}
+          />
+          <Button
+            title="View Full Order Details"
+            variant="secondary"
+            fullWidth
+            onPress={() => router.push(`/customer/order/${order.id}`)}
+          />
+        </View>
 
-        <Pressable
-          onPress={() => router.push('/customer/support')}
-          style={styles.issueBtn}
-        >
+        <Pressable onPress={() => router.push('/customer/support')} style={styles.issueBtn}>
           <FrostedBackdrop />
           <Ionicons name="warning-outline" size={20} color={Burgundy.goldLight} />
           <View style={styles.issueCopy}>
@@ -122,29 +210,64 @@ export default function CustomerOrderTrackingScreen() {
           <Ionicons name="chevron-forward" size={16} color={Burgundy.goldLight} />
         </Pressable>
       </ScrollView>
-    </BurgundyCanvas>
+
+      <NewOrderInvoiceModal
+        visible={invoiceOpen}
+        onClose={() => setInvoiceOpen(false)}
+        invoice={invoice}
+      />
+    </NewCustomerThemeCanvas>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
   scroll: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 32 },
+  refreshBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: Burgundy.glassCapsule,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  centerBox: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 32 },
+  centerText: { fontFamily: Fonts.sans, fontSize: 13.5, color: Burgundy.creamSoft },
   heroCard: {
     position: 'relative',
     overflow: 'hidden',
-    backgroundColor: Burgundy.glassElevated,
+    backgroundColor: CustomerThemePalette.elevatedSurface,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorderStrong,
+    borderColor: CustomerThemePalette.warmBorder,
     borderRadius: Radii.xl,
     padding: 18,
-    marginBottom: 20,
+    marginBottom: 16,
     gap: 8,
     ...WebGlassStyle.elevated(Radii.xl),
   },
   kicker: { fontFamily: Fonts.sansBold, fontSize: 10, letterSpacing: 0.9, color: Burgundy.goldLight },
-  heroTitle: { fontFamily: Fonts.serif, fontSize: 27, color: Burgundy.cream },
-  heroNote: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft, marginTop: 2 },
-  timeline: { marginBottom: 18 },
+  heroTitle: { fontFamily: Fonts.serif, fontSize: 25, color: Burgundy.cream },
+  heroNote: { fontFamily: Fonts.sans, fontSize: 11.5, color: Burgundy.creamSoft, marginTop: 2 },
+  courierBox: {
+    marginTop: 4,
+    backgroundColor: 'rgba(242, 181, 58, 0.14)',
+    borderRadius: 10,
+    padding: 9,
+    borderWidth: 1,
+    borderColor: 'rgba(242, 181, 58, 0.34)',
+    gap: 2,
+  },
+  courierText: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.goldLight },
+  timeline: {
+    marginBottom: 18,
+    backgroundColor: CustomerThemePalette.cardSurface,
+    borderWidth: 1,
+    borderColor: CustomerThemePalette.warmBorder,
+    borderRadius: Radii.xl,
+    padding: 16,
+  },
   stepRow: { flexDirection: 'row', gap: 12, minHeight: 62 },
   railCol: { alignItems: 'center', width: 24 },
   dot: {
@@ -187,7 +310,7 @@ const styles = StyleSheet.create({
     ...WebGlassStyle.card(10),
   },
   noteText: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
-  demoStepWrap: { marginBottom: 14 },
+  actionStack: { gap: 10, marginBottom: 14 },
   issueBtn: {
     position: 'relative',
     overflow: 'hidden',

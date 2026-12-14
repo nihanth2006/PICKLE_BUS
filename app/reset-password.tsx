@@ -591,7 +591,7 @@ const styles = StyleSheet.create({
     borderRadius: Radii.md,
     backgroundColor: Burgundy.redBg,
     borderWidth: 1,
-    borderColor: 'rgba(255, 180, 172, 0.35)',
+    borderColor: Burgundy.redBorder,
     marginBottom: 14,
   },
   errorBannerText: {
@@ -675,11 +675,11 @@ const styles = StyleSheet.create({
   },
   feedbackOk: {
     backgroundColor: Burgundy.mintBg,
-    borderColor: 'rgba(167, 227, 184, 0.35)',
+    borderColor: Burgundy.mintBorder,
   },
   feedbackErr: {
     backgroundColor: Burgundy.redBg,
-    borderColor: 'rgba(255, 180, 172, 0.35)',
+    borderColor: Burgundy.redBorder,
   },
   feedbackText: {
     flex: 1,

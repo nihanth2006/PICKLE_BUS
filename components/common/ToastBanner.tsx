@@ -3,9 +3,8 @@ import { StyleSheet, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Burgundy, Fonts, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
+import { BrandPalette, Fonts, Radii, Shadows } from '@/constants/theme';
 import { useAppStore } from '@/store/useAppStore';
-import { FrostedBackdrop } from './FrostedBackdrop';
 
 export function ToastBanner() {
   const toastMessage = useAppStore((s) => s.toastMessage);
@@ -29,12 +28,10 @@ export function ToastBanner() {
       style={[
         styles.toast,
         { bottom: Math.max(insets.bottom, 16) + 78 },
-        WebGlassStyle.capsule(24),
       ]}
       pointerEvents="none"
     >
-      <FrostedBackdrop intensity={36} variant="capsule" highlightOpacity={0.22} />
-      <Ionicons name="checkmark-circle" size={18} color={Burgundy.goldLight} />
+      <Ionicons name="checkmark-circle" size={18} color={BrandPalette.emeraldTint} />
       <Text style={styles.text} numberOfLines={2}>
         {toastMessage}
       </Text>
@@ -51,9 +48,9 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     minHeight: 46,
     borderRadius: Radii.pill,
-    backgroundColor: 'rgba(58, 12, 11, 0.66)',
+    backgroundColor: BrandPalette.purpleDeep,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorderStrong,
+    borderColor: BrandPalette.purpleBorder,
     paddingHorizontal: 16,
     paddingVertical: 10,
     flexDirection: 'row',
@@ -67,6 +64,6 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: Fonts.sansMedium,
     fontSize: 12,
-    color: Burgundy.cream,
+    color: BrandPalette.white,
   },
 });

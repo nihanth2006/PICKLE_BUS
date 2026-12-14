@@ -2,8 +2,11 @@ import React, { useEffect, useRef } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import type { ScrollViewInstance } from 'react-native';
 import { Image } from 'expo-image';
-import { Burgundy, Radii, WebGlassStyle } from '@/constants/theme';
-import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { Radii, WebGlassStyle } from '@/constants/theme';
+import {
+  CustomerThemePalette,
+  NewCustomerThemeCanvas,
+} from '@/components/common/newCustomerThemeCanvas';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { AVAKAYA_STORY_IMAGES } from '@/data/mock/images';
 import { TopBar } from '@/components/common/TopBar';
@@ -20,7 +23,7 @@ export default function AvakayaStoryScreen() {
   }, []);
 
   return (
-    <BurgundyCanvas style={styles.root}>
+    <NewCustomerThemeCanvas variant="account" style={styles.root}>
       <TopBar title="Andhra Avakaya Story" showBack />
       <ScrollView
         ref={scrollRef}
@@ -37,7 +40,7 @@ export default function AvakayaStoryScreen() {
           />
         </View>
       </ScrollView>
-    </BurgundyCanvas>
+    </NewCustomerThemeCanvas>
   );
 }
 
@@ -48,8 +51,8 @@ const styles = StyleSheet.create({
     position: 'relative',
     borderRadius: Radii.xl,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
-    backgroundColor: Burgundy.glass,
+    borderColor: CustomerThemePalette.warmBorder,
+    backgroundColor: CustomerThemePalette.elevatedSurface,
     padding: 8,
     overflow: 'hidden',
     ...WebGlassStyle.card(Radii.xl),

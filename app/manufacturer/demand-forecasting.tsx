@@ -138,7 +138,7 @@ export default function ManufacturerDemandForecastingScreen() {
       return;
     }
 
-    router.push('/manufacturer/create-batch' as any);
+    router.push('/manufacturer/newProductionManagement' as any);
   };
 
   return (
@@ -295,7 +295,7 @@ export default function ManufacturerDemandForecastingScreen() {
                 title={t('manufacturer.profile.notebookOcr')}
                 variant="turmeric"
                 compact
-                onPress={() => router.push('/manufacturer/notebook-digitization' as any)}
+                onPress={() => router.push('/manufacturer/tools/notebook-digitization' as any)}
                 style={{ marginTop: 8 }}
               />
             </View>

@@ -1,10 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
-import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import { BrandPalette, Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import {
+  CustomerThemePalette,
+  NewCustomerThemeCanvas,
+} from '@/components/common/newCustomerThemeCanvas';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
@@ -12,6 +15,9 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { useAppStore } from '@/store/useAppStore';
 import { formatINR } from '@/utils/format';
 import { translateProductName, translateWeight, useTranslation } from '@/lib/i18n';
+import { getComboOffer } from '@/data/mock/comboOffers';
+import { validateCartAvailability } from '@/services/newOutOfStockRules';
+import { newOutOfStockService } from '@/services/newOutOfStockService';
 
 export default function CustomerCheckoutScreen() {
   const router = useRouter();
@@ -19,20 +25,93 @@ export default function CustomerCheckoutScreen() {
   const { t } = useTranslation();
   const language = useAppStore((s) => s.language);
   const cart = useAppStore((s) => s.cart);
+  const products = useAppStore((s) => s.customerProducts);
   const promoCode = useAppStore((s) => s.promoCode);
   const selectedAddress = useAppStore((s) => s.selectedAddress);
   const addresses = useAppStore((s) => s.addresses);
   const customerUser = useAppStore((s) => s.customerUser);
   const setDefaultAddress = useAppStore((s) => s.setDefaultAddress);
+  const syncLiveProductAvailability = useAppStore((s) => s.syncLiveProductAvailability);
   const showToast = useAppStore((s) => s.showToast);
 
   const [editingAddr, setEditingAddr] = useState(false);
   const [addrInput, setAddrInput] = useState(selectedAddress);
   const [slotId, setSlotId] = useState<'morning' | 'evening'>('morning');
+  const [checkingStock, setCheckingStock] = useState(false);
 
   useEffect(() => {
     setAddrInput(selectedAddress);
   }, [selectedAddress]);
+
+  useEffect(() => {
+    if (cart.length === 0) return;
+    newOutOfStockService.validateCartLive(cart, products, (pid) => {
+      const offer = getComboOffer(pid);
+      return offer ? offer.items.map((i) => i.productId) : null;
+    }).then((res) => {
+      if (res.liveProducts && res.liveProducts.length > 0) {
+        syncLiveProductAvailability(
+          res.liveProducts.map((p) => ({
+            id: p.id,
+            isAvailable: p.isAvailable,
+            manualOutOfStock: p.manualOutOfStock,
+          }))
+        );
+      }
+    });
+  }, [cart.length, syncLiveProductAvailability]);
+
+  const stockCheck = useMemo(
+    () =>
+      validateCartAvailability(
+        cart.map((c) => ({
+          productId: c.productId,
+          name: c.name,
+          sizeLabel: c.sizeLabel,
+          quantity: c.quantity,
+        })),
+        products.map((p) => ({
+          id: p.id,
+          name: p.name,
+          isAvailable: p.isAvailable,
+          manualOutOfStock: p.manualOutOfStock,
+          sizeStockMap: p.sizeStockMap,
+          activeBatchStockJars: p.activeBatchStockJars,
+        })),
+        (pid) => {
+          const offer = getComboOffer(pid);
+          return offer ? offer.items.map((i) => i.productId) : null;
+        }
+      ),
+    [cart, products]
+  );
+
+  const handleContinueToPayment = async () => {
+    if (checkingStock) return;
+    setCheckingStock(true);
+    const liveRes = await newOutOfStockService.validateCartLive(cart, products, (pid) => {
+      const offer = getComboOffer(pid);
+      return offer ? offer.items.map((i) => i.productId) : null;
+    });
+    setCheckingStock(false);
+    if (liveRes.liveProducts && liveRes.liveProducts.length > 0) {
+      syncLiveProductAvailability(
+        liveRes.liveProducts.map((p) => ({
+          id: p.id,
+          isAvailable: p.isAvailable,
+          manualOutOfStock: p.manualOutOfStock,
+        }))
+      );
+    }
+    if (!liveRes.validation.valid) {
+      showToast(
+        liveRes.validation.summaryMessage ||
+          'One or more items in your cart are Out of Stock.'
+      );
+      return;
+    }
+    router.push('/customer/payment');
+  };
 
   const subtotal = cart.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
   const discount = promoCode ? Math.round(subtotal * 0.1) : 0;
@@ -46,7 +125,7 @@ export default function CustomerCheckoutScreen() {
 
   if (cart.length === 0) {
     return (
-      <BurgundyCanvas style={styles.root}>
+      <NewCustomerThemeCanvas variant="shopping" style={styles.root}>
         <TopBar title={t('customer.checkout.title', 'Checkout')} showBack />
         <EmptyState
           icon="cart-outline"
@@ -55,18 +134,34 @@ export default function CustomerCheckoutScreen() {
           actionLabel={t('customer.cart.browsePickles', 'Explore pickles')}
           onAction={() => router.replace('/customer/(tabs)/explore')}
         />
-      </BurgundyCanvas>
+      </NewCustomerThemeCanvas>
     );
   }
 
   return (
-    <BurgundyCanvas style={styles.root}>
+    <NewCustomerThemeCanvas variant="shopping" style={styles.root}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.root}
       >
         <TopBar title={t('customer.checkout.title', 'Checkout')} showBack />
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+          {!stockCheck.valid && (
+            <View style={styles.stockBlockerCard} testID="checkout-out-of-stock-blocker">
+              <View style={styles.stockBlockerRow}>
+                <Ionicons name="alert-circle" size={20} color="#DC2626" />
+                <Text style={styles.stockBlockerTitle}>Checkout Blocked · Out of Stock</Text>
+              </View>
+              <Text style={styles.stockBlockerBody}>{stockCheck.summaryMessage}</Text>
+              <Button
+                title="Return to Cart"
+                variant="secondary"
+                compact
+                onPress={() => router.replace('/customer/cart')}
+              />
+            </View>
+          )}
+
           <View style={[styles.card, WebGlassStyle.card(22)]}>
             <FrostedBackdrop intensity={24} variant="default" highlightOpacity={0.22} />
             <View style={styles.cardTop}>
@@ -194,14 +289,23 @@ export default function CustomerCheckoutScreen() {
           <FrostedBackdrop intensity={36} variant="capsule" highlightOpacity={0.2} />
           <View style={styles.footerInner}>
             <Button
-              title={t('customer.checkout.continuePayAmount', 'Continue to payment · {{amount}}', { amount: formatINR(total) })}
+              title={
+                !stockCheck.valid
+                  ? 'Unavailable items in cart'
+                  : checkingStock
+                  ? 'Verifying live stock...'
+                  : t('customer.checkout.continuePayAmount', 'Continue to payment · {{amount}}', { amount: formatINR(total) })
+              }
+              disabled={!stockCheck.valid || checkingStock}
+              loading={checkingStock}
               fullWidth
-              onPress={() => router.push('/customer/payment')}
+              testID="checkout-continue-payment-btn"
+              onPress={handleContinueToPayment}
             />
           </View>
         </View>
       </KeyboardAvoidingView>
-    </BurgundyCanvas>
+    </NewCustomerThemeCanvas>
   );
 }
 
@@ -217,9 +321,9 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   card: {
-    backgroundColor: Burgundy.glass,
+    backgroundColor: CustomerThemePalette.elevatedSurface,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorderBright,
+    borderColor: CustomerThemePalette.warmBorder,
     borderRadius: Radii.xl,
     padding: 15,
     gap: 8,
@@ -227,38 +331,39 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  cardTitle: { fontFamily: Fonts.serif, fontSize: 18, color: '#FFF3DF' },
-  editLink: { fontFamily: Fonts.sansBold, fontSize: 12, color: '#F8D070' },
-  buyerName: { fontFamily: Fonts.sansBold, fontSize: 12, color: '#FFF3DF' },
-  addrText: { fontFamily: Fonts.sans, fontSize: 12, color: 'rgba(255, 243, 223, 0.78)', lineHeight: 18 },
+  cardTitle: { fontFamily: Fonts.serif, fontSize: 18, color: BrandPalette.textDark },
+  editLink: { fontFamily: Fonts.sansBold, fontSize: 12, color: BrandPalette.blue },
+  buyerName: { fontFamily: Fonts.sansBold, fontSize: 12, color: BrandPalette.textDark },
+  addrText: { fontFamily: Fonts.sans, fontSize: 12, color: BrandPalette.textSecondary, lineHeight: 18 },
   editBox: { gap: 8 },
-  selectAddrTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: 'rgba(255, 243, 223, 0.78)', marginBottom: 2 },
+  selectAddrTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: BrandPalette.textSecondary, marginBottom: 2 },
   addrChoice: {
     padding: 10,
     borderRadius: Radii.md,
     borderWidth: 1,
-    borderColor: 'rgba(255, 224, 190, 0.20)',
-    backgroundColor: 'rgba(42, 8, 7, 0.68)',
+    borderColor: BrandPalette.borderLight,
+    backgroundColor: '#F8FAFC',
     gap: 2,
     marginBottom: 4,
   },
   addrChoiceActive: {
-    borderColor: '#F8D070',
-    backgroundColor: 'rgba(168, 22, 26, 0.48)',
+    borderColor: BrandPalette.blue,
+    backgroundColor: BrandPalette.blueSoft,
   },
   addrChoiceTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  addrChoiceLabel: { fontFamily: Fonts.sansBold, fontSize: 12, color: '#F8D070' },
-  addrChoiceSelected: { fontFamily: Fonts.sansBold, fontSize: 10, color: '#A7E3B8' },
-  addrChoiceText: { fontFamily: Fonts.sans, fontSize: 11, color: '#FFF3DF' },
+  addrChoiceLabel: { fontFamily: Fonts.sansBold, fontSize: 12, color: BrandPalette.blueDark },
+  addrChoiceSelected: { fontFamily: Fonts.sansBold, fontSize: 10, color: BrandPalette.emeraldDark },
+  addrChoiceText: { fontFamily: Fonts.sans, fontSize: 11, color: BrandPalette.textDark },
   addrInput: {
     minHeight: 62,
     borderWidth: 1,
-    borderColor: 'rgba(255, 224, 190, 0.22)',
+    borderColor: BrandPalette.borderLight,
     borderRadius: Radii.md,
     padding: 10,
     fontFamily: Fonts.sans,
     fontSize: 12,
-    color: '#FFF3DF',
+    color: BrandPalette.textDark,
+    backgroundColor: BrandPalette.white,
   },
   slotList: { gap: 8, marginTop: 4 },
   slotRow: {
@@ -268,30 +373,30 @@ const styles = StyleSheet.create({
     padding: 12,
     borderRadius: Radii.md,
     borderWidth: 1,
-    borderColor: 'rgba(255, 224, 190, 0.20)',
-    backgroundColor: 'rgba(42, 8, 7, 0.55)',
+    borderColor: BrandPalette.borderLight,
+    backgroundColor: '#F8FAFC',
   },
   slotActive: {
-    borderColor: '#F8D070',
-    backgroundColor: 'rgba(168, 22, 26, 0.48)',
+    borderColor: BrandPalette.blue,
+    backgroundColor: BrandPalette.blueSoft,
   },
-  slotText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: '#FFF3DF' },
-  slotTextActive: { fontFamily: Fonts.sansBold, color: '#F8D070' },
+  slotText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: BrandPalette.textDark },
+  slotTextActive: { fontFamily: Fonts.sansBold, color: BrandPalette.blueDark },
   itemLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  itemText: { fontFamily: Fonts.sans, fontSize: 12, color: 'rgba(255, 243, 223, 0.78)', flex: 1 },
-  itemPrice: { fontFamily: Fonts.sansBold, fontSize: 12, color: '#FFF3DF' },
-  discountVal: { color: '#A7E3B8' },
-  divider: { height: 1, backgroundColor: 'rgba(255, 224, 190, 0.20)', marginVertical: 4 },
-  totalLabel: { fontFamily: Fonts.sansBold, fontSize: 13, color: '#FFF3DF' },
-  totalVal: { fontFamily: Fonts.serif, fontSize: 20, color: '#F8D070' },
+  itemText: { fontFamily: Fonts.sans, fontSize: 12, color: BrandPalette.textSecondary, flex: 1 },
+  itemPrice: { fontFamily: Fonts.sansBold, fontSize: 12, color: BrandPalette.textDark },
+  discountVal: { color: BrandPalette.emeraldDark },
+  divider: { height: 1, backgroundColor: BrandPalette.borderLight, marginVertical: 4 },
+  totalLabel: { fontFamily: Fonts.sansBold, fontSize: 13, color: BrandPalette.textDark },
+  totalVal: { fontFamily: Fonts.serif, fontSize: 20, color: BrandPalette.blue },
   footer: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: Burgundy.glassCapsule,
+    backgroundColor: BrandPalette.purple,
     borderTopWidth: 1,
-    borderTopColor: Burgundy.glassBorderBright,
+    borderTopColor: 'rgba(255, 255, 255, 0.22)',
     paddingHorizontal: 18,
     paddingTop: 12,
     alignItems: 'center',
@@ -300,5 +405,29 @@ const styles = StyleSheet.create({
   footerInner: {
     width: '100%',
     maxWidth: 460,
+  },
+  stockBlockerCard: {
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1.5,
+    borderColor: '#FCA5A5',
+    borderRadius: Radii.xl,
+    padding: 15,
+    gap: 8,
+  },
+  stockBlockerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  stockBlockerTitle: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 13.5,
+    color: '#991B1B',
+  },
+  stockBlockerBody: {
+    fontFamily: Fonts.sans,
+    fontSize: 12,
+    lineHeight: 18,
+    color: '#7F1D1D',
   },
 });

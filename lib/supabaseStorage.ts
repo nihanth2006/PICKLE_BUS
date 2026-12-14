@@ -83,7 +83,7 @@ export function pickLocalFile(accept = 'image/*'): Promise<PickedLocalFile | nul
 }
 
 export async function uploadCustomerMedia(params: {
-  folder: 'returns' | 'complaints' | 'chat';
+  folder: 'returns' | 'complaints' | 'chat' | 'avatars';
   file: Blob;
   fileName: string;
   mimeType: string;
@@ -113,7 +113,7 @@ export async function uploadCustomerMedia(params: {
 
   const { data: signedData, error: signErr } = await supabase.storage
     .from('customer-uploads')
-    .createSignedUrl(path, 60 * 60 * 24 * 7);
+    .createSignedUrl(path, 60 * 60 * 24 * 365);
 
   if (signErr || !signedData?.signedUrl) {
     return { data: null, error: signErr?.message ?? 'Unable to generate file URL' };
@@ -128,6 +128,97 @@ export async function uploadCustomerMedia(params: {
       sizeLabel: formatSizeLabel(params.file.size),
     },
   };
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      if (typeof reader.result === 'string') resolve(reader.result);
+      else reject(new Error('Unable to read image file'));
+    };
+    reader.onerror = () => reject(new Error('Unable to read image file'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function compressAvatarForWeb(
+  picked: PickedLocalFile
+): Promise<{ blob: Blob; dataUrl: string; mimeType: string; fileName: string }> {
+  if (Platform.OS !== 'web' || typeof document === 'undefined' || typeof Image === 'undefined') {
+    const dataUrl = await blobToDataUrl(picked.blob);
+    return {
+      blob: picked.blob,
+      dataUrl,
+      mimeType: picked.mimeType || 'image/jpeg',
+      fileName: picked.name || 'avatar.jpg',
+    };
+  }
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Unable to decode selected image'));
+      el.src = picked.previewUri;
+    });
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas unavailable');
+
+    const minSide = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
+    const sx = Math.max(0, ((img.naturalWidth || img.width) - minSide) / 2);
+    const sy = Math.max(0, ((img.naturalHeight || img.height) - minSide) / 2);
+    ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+    const compressedBlob = await new Promise<Blob>((resolve) => {
+      canvas.toBlob((b) => resolve(b ?? picked.blob), 'image/jpeg', 0.84);
+    });
+    return {
+      blob: compressedBlob,
+      dataUrl,
+      mimeType: 'image/jpeg',
+      fileName: 'profile-avatar.jpg',
+    };
+  } catch {
+    const dataUrl = await blobToDataUrl(picked.blob);
+    return {
+      blob: picked.blob,
+      dataUrl,
+      mimeType: picked.mimeType || 'image/jpeg',
+      fileName: picked.name || 'avatar.jpg',
+    };
+  }
+}
+
+/**
+ * Uploads a personal profile photo to Supabase Storage when authenticated,
+ * falling back cleanly to a compact JPEG data URL for offline/demo sessions.
+ */
+export async function uploadCustomerAvatarPhoto(
+  picked: PickedLocalFile
+): Promise<{ url: string | null; error?: string }> {
+  try {
+    const prepared = await compressAvatarForWeb(picked);
+    const uploaded = await uploadCustomerMedia({
+      folder: 'avatars',
+      file: prepared.blob,
+      fileName: prepared.fileName,
+      mimeType: prepared.mimeType,
+    });
+    if (uploaded.data?.url) {
+      return { url: uploaded.data.url };
+    }
+    return { url: prepared.dataUrl };
+  } catch (err) {
+    return {
+      url: null,
+      error: err instanceof Error ? err.message : 'Unable to process profile photo',
+    };
+  }
 }
 
 export async function createSignedCustomerUploadUrl(

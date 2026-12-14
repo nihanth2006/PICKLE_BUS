@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
@@ -11,6 +11,8 @@ import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/common/EmptyState';
 import { useAppStore } from '@/store/useAppStore';
+import { newPhase1InventoryService } from '@/services/newPhase1InventoryService';
+import { SupplierOrder } from '@/types';
 import { formatINR, formatWeight } from '@/utils/format';
 
 export default function SupplierOrderDetailScreen() {
@@ -20,8 +22,29 @@ export default function SupplierOrderDetailScreen() {
   const acceptSupplierOrder = useAppStore((s) => s.acceptSupplierOrder);
   const createInvoice = useAppStore((s) => s.createInvoice);
   const setActiveConversation = useAppStore((s) => s.setActiveConversation);
+  const showToast = useAppStore((s) => s.showToast);
 
-  const po = orders.find((o) => o.id === id);
+  const [livePo, setLivePo] = useState<SupplierOrder | null>(null);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+
+  const loadLivePo = useCallback(async () => {
+    if (!id) return;
+    const list = await newPhase1InventoryService.getPurchaseOrders('supplier');
+    const found = list.find((item) => item.id === id);
+    setLivePo(found ?? null);
+  }, [id]);
+
+  useEffect(() => {
+    loadLivePo();
+  }, [loadLivePo]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadLivePo();
+    }, [loadLivePo])
+  );
+
+  const po = livePo ?? orders.find((o) => o.id === id);
 
   if (!po) {
     return (
@@ -40,8 +63,13 @@ export default function SupplierOrderDetailScreen() {
     );
   }
 
+  const normalizedStatus = String(po.status || '').toUpperCase();
   const tone =
-    po.status === 'COMPLETED' ? 'green' : po.status === 'NEW' ? 'amber' : 'blue';
+    normalizedStatus === 'COMPLETED' || normalizedStatus === 'RECEIVED'
+      ? 'green'
+      : normalizedStatus === 'NEW'
+      ? 'amber'
+      : 'blue';
 
   const handleChat = () => {
     setActiveConversation('conv-1');
@@ -51,6 +79,18 @@ export default function SupplierOrderDetailScreen() {
   const handleCreateInvoice = () => {
     createInvoice(po.manufacturerName, po.id, po.totalValue);
     router.push('/supplier/invoices');
+  };
+
+  const handleMarkDelivered = async () => {
+    setUpdatingStatus(true);
+    const res = await newPhase1InventoryService.updatePurchaseOrderStatus(po.id, 'DELIVERED');
+    setUpdatingStatus(false);
+    if (!res.ok) {
+      showToast(res.error || 'Could not mark shipment delivered.');
+      return;
+    }
+    showToast(`Order #${po.id} marked DELIVERED. Manufacturer can now inspect and receive.`);
+    loadLivePo();
   };
 
   return (
@@ -109,7 +149,7 @@ export default function SupplierOrderDetailScreen() {
         </View>
 
         <View style={styles.actions}>
-          {po.status === 'NEW' && (
+          {normalizedStatus === 'NEW' && (
             <Button
               title="Accept order & reserve stock"
               fullWidth
@@ -118,12 +158,22 @@ export default function SupplierOrderDetailScreen() {
             />
           )}
 
-          {(po.status === 'CONFIRMED' || po.status === 'PREPARING') && (
+          {(normalizedStatus === 'CONFIRMED' || normalizedStatus === 'ACCEPTED' || normalizedStatus === 'PREPARING') && (
             <Button
               title="Prepare & record dispatch"
               fullWidth
               leftIcon={<Ionicons name="car-outline" size={18} color={Burgundy.creamBtnText} />}
               onPress={() => router.push(`/supplier/dispatch/${po.id}` as any)}
+            />
+          )}
+
+          {(normalizedStatus === 'DISPATCHED' || normalizedStatus === 'IN_TRANSIT') && (
+            <Button
+              title={updatingStatus ? 'Updating Delivery...' : 'Mark Shipment Delivered'}
+              loading={updatingStatus}
+              fullWidth
+              leftIcon={<Ionicons name="checkmark-done-outline" size={18} color={Burgundy.creamBtnText} />}
+              onPress={handleMarkDelivered}
             />
           )}
 

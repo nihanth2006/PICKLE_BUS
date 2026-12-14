@@ -96,8 +96,15 @@ export default function RootLayout() {
 
   useEffect(() => {
     if (!isSupabaseConfigured() || !customerUser?.id) return;
-    const isB2B = role === 'supplier' || role === 'manufacturer' || customerUser.role === 'supplier' || customerUser.role === 'manufacturer' || Boolean(customerUser.isAdmin);
+    const isB2B =
+      role === 'supplier' ||
+      role === 'manufacturer' ||
+      customerUser.role === 'supplier' ||
+      customerUser.role === 'manufacturer' ||
+      Boolean(customerUser.isAdmin);
     if (!isB2B) return;
+
+    useAppStore.getState().loadMarketplaceData().catch(() => {});
 
     const unsubscribe = b2bSupabaseRepository.subscribeToMarketplaceRealtime(
       customerUser.id,
@@ -154,21 +161,21 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: '#1B0404',
+    backgroundColor: '#E2E8F0',
   },
   loadingBg: {
     flex: 1,
-    backgroundColor: '#300B0A',
+    backgroundColor: '#FFF2D9',
   },
   frame: {
     flex: 1,
     width: '100%',
     maxWidth: 460,
     alignSelf: 'center',
-    backgroundColor: '#300B0A',
+    backgroundColor: '#F8FAFC',
     overflow: 'hidden',
     borderLeftWidth: Platform.OS === 'web' ? 1 : 0,
     borderRightWidth: Platform.OS === 'web' ? 1 : 0,
-    borderColor: 'rgba(255, 224, 190, 0.14)',
+    borderColor: '#CBD5E1',
   },
 });

@@ -12,7 +12,6 @@ import { useAppStore } from '@/store/useAppStore';
 
 export default function ManufacturerMoreScreen() {
   const router = useRouter();
-  const conversations = useAppStore((s) => s.conversations);
   const complaints = useAppStore((s) => s.manufacturerComplaints);
   const customerUser = useAppStore((s) => s.customerUser);
   const manufacturerProfile = useAppStore((s) => s.manufacturerProfile);
@@ -28,117 +27,68 @@ export default function ManufacturerMoreScreen() {
       .map((w) => w[0]?.toUpperCase() ?? '')
       .join('') || 'SL';
 
-  const unreadChats = conversations
-    .filter((c) => c.roleContext === 'manufacturer')
-    .reduce((sum, c) => sum + c.unreadCount, 0);
   const openComplaints = complaints.filter((c) => c.severity !== 'RESOLVED').length;
 
-  const opsItems: {
-    icon: keyof typeof Ionicons.glyphMap;
-    title: string;
-    sub: string;
-    route: string;
-  }[] = [
+  const modules = [
     {
-      icon: 'trending-up-outline',
-      title: 'Demand forecasting & batch plan',
-      sub: '2-month statistical forecast from approved ledgers & shop orders',
-      route: '/manufacturer/demand-forecasting',
+      icon: 'storefront-outline' as const,
+      title: 'Pickle Outlet Sales & Retail Hub',
+      sub: 'Manage leftover stock, packet pricing, retail shops, incoming shop requests & orders',
+      route: '/manufacturer/newPickleOutletSales',
     },
     {
-      icon: 'cube-outline',
-      title: 'Slow-moving stock & redistribution',
-      sub: 'Surplus inventory ageing, packet calculator & small shop offers',
-      route: '/manufacturer/slow-moving-stock',
+      icon: 'document-text-outline' as const,
+      title: 'Manage Purchase Orders & Supplier POs',
+      sub: 'Review supplier fulfilled requests & track 8-stage lifecycle',
+      route: '/manufacturer/newPurchaseOrders',
+      testID: 'mfg-purchase-orders-btn',
     },
     {
-      icon: 'pricetags-outline',
-      title: 'Manufacturer product catalog',
-      sub: 'Manage approved pickle SKUs, jar sizes & pricing',
-      route: '/manufacturer/products',
+      icon: 'receipt-outline' as const,
+      title: 'Customer Orders & Dispatch',
+      sub: 'Confirm orders, sort by pickle or customer, dispatch & download invoices',
+      route: '/manufacturer/newCustomerOrders',
+      testID: 'mfg-customer-orders-btn',
     },
     {
-      icon: 'chatbubble-ellipses-outline',
-      title: 'Supplier messages',
-      sub: `${unreadChats} unread FPO messages`,
-      route: '/shared/conversations',
+      icon: 'storefront-outline' as const,
+      title: 'Supplier Hub Marketplace',
+      sub: 'Browse supplier raw ingredients across godowns, filter by City & State, and request stock',
+      route: '/manufacturer/newSupplierHub',
     },
     {
-      icon: 'cart-outline',
-      title: 'Procurement hub',
-      sub: 'Raw ingredient RFQs & reorder triggers',
-      route: '/manufacturer/procurement',
+      icon: 'clipboard-outline' as const,
+      title: 'My Ingredient Requests',
+      sub: 'Track submitted Supplier Hub enquiries, stock reservations & private vendor chats',
+      route: '/manufacturer/newMyIngredientRequests',
     },
     {
-      icon: 'storefront-outline',
-      title: 'Supplier Marketplace',
-      sub: 'Browse live FPO raw materials, compare & order',
-      route: '/manufacturer/supplier-marketplace',
+      icon: 'cart-outline' as const,
+      title: 'Open requests & supplier responses',
+      sub: 'Publish raw material procurement requirements & review supplier responses',
+      route: '/manufacturer/newOpenRequests',
     },
     {
-      icon: 'git-compare-outline',
-      title: 'Quotation comparison',
-      sub: 'Weighted FPO scoring & ranking',
-      route: '/manufacturer/quotation-comparison',
+      icon: 'trending-up-outline' as const,
+      title: 'Monthly sales & production planner',
+      sub: 'Discover best-selling pickles and month-wise manufacturing recommendations',
+      route: '/manufacturer/newMonthlySalesPlanner',
     },
     {
-      icon: 'clipboard-outline',
-      title: 'Purchase orders',
-      sub: 'Track active & received raw deliveries',
-      route: '/manufacturer/purchase-orders',
-    },
-    {
-      icon: 'sparkles-outline',
-      title: 'Taste Complaint Classification',
-      sub: 'Sensory feedback intelligence & batch investigations',
-      route: '/manufacturer/taste-complaint-classification',
-    },
-    {
-      icon: 'warning-outline',
-      title: 'Complaints & batch links',
-      sub: `${openComplaints} open customer reports`,
+      icon: 'warning-outline' as const,
+      title: 'Taste complaints intelligence',
+      sub: `${openComplaints} open customer sensory reports & investigations`,
       route: '/manufacturer/complaints',
     },
-  ];
-
-  const toolItems: {
-    icon: keyof typeof Ionicons.glyphMap;
-    title: string;
-    sub: string;
-    route: string;
-  }[] = [
     {
-      icon: 'camera-outline',
-      title: 'Packaging seal inspection',
-      sub: 'Simulated visual check + QA disposition',
-      route: '/manufacturer/tools/packaging-inspection',
-    },
-    {
-      icon: 'scan-outline',
-      title: 'Supplier invoice OCR',
-      sub: 'Extract line items & duplicate check',
-      route: '/manufacturer/tools/invoice-ocr',
-    },
-    {
-      icon: 'calculator-outline',
-      title: 'Recipe cost simulator',
-      sub: 'Batch cost, per-jar & gross margin',
+      icon: 'calculator-outline' as const,
+      title: 'Batch cost simulator',
+      sub: 'Raw ingredient, labour, packaging overheads & margin calculator',
       route: '/manufacturer/tools/cost-simulator',
     },
-    {
-      icon: 'journal-outline',
-      title: 'Notebook digitization',
-      sub: 'Gemini Vision OCR & Excel ledger export',
-      route: '/manufacturer/notebook-digitization',
-    },
   ];
 
-  const accountItems: {
-    icon: keyof typeof Ionicons.glyphMap;
-    title: string;
-    sub: string;
-    route: string;
-  }[] = [
+  const accountItems = [
     ...(isAdmin
       ? [
           {
@@ -162,22 +112,16 @@ export default function ManufacturerMoreScreen() {
       route: '/manufacturer/onboarding-status',
     },
     {
-      icon: 'business-outline',
+      icon: 'business-outline' as const,
       title: 'Manufacturer profile',
       sub: `${orgName} · FSSAI & GSTIN`,
       route: '/manufacturer/profile',
     },
     {
-      icon: 'settings-outline',
+      icon: 'settings-outline' as const,
       title: 'Plant settings & audit logs',
       sub: 'Team permissions, tolerances & audit trail',
       route: '/manufacturer/settings',
-    },
-    {
-      icon: 'notifications-outline',
-      title: 'Notifications',
-      sub: 'Batch QA, stock & supplier updates',
-      route: '/shared/notifications',
     },
   ];
 
@@ -187,6 +131,7 @@ export default function ManufacturerMoreScreen() {
       title: string;
       sub: string;
       route: string;
+      testID?: string;
     }[]
   ) => (
     <View style={styles.menu}>
@@ -194,6 +139,7 @@ export default function ManufacturerMoreScreen() {
       {items.map((item, idx) => (
         <Pressable
           key={item.title}
+          testID={item.testID}
           onPress={() => router.push(item.route as any)}
           style={({ pressed }) => [
             styles.row,
@@ -216,7 +162,7 @@ export default function ManufacturerMoreScreen() {
 
   return (
     <BurgundyCanvas style={styles.root}>
-      <TopBar title="Operations & Tools" avatarText={avatarInitials} />
+      <TopBar title="Manufacturer Modules & Account" avatarText={avatarInitials} />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <Pressable
           onPress={() => router.push('/manufacturer/profile')}
@@ -233,20 +179,16 @@ export default function ManufacturerMoreScreen() {
             </Text>
           </View>
           <StatusBadge
-            label={isAdmin ? 'ADMIN' : manufacturerProfile?.status?.toUpperCase() || 'OWNER'}
+            label={isAdmin ? 'ADMIN' : manufacturerProfile?.status?.toUpperCase() || 'APPROVED'}
             tone="green"
           />
         </Pressable>
 
-        <SectionTitle title="Supply & quality" />
-        {renderGroup(opsItems)}
-
-        <SectionTitle title="Smart plant tools (Demo)" />
-        {renderGroup(toolItems)}
+        <SectionTitle title="Manufacturer modules & recipes" />
+        {renderGroup(modules)}
 
         <SectionTitle title="Governance & account" />
         {renderGroup(accountItems)}
-
       </ScrollView>
     </BurgundyCanvas>
   );

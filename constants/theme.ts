@@ -1,113 +1,142 @@
 import { Platform } from 'react-native';
+import { BrandPalette, ZoneGradients } from './newTheme';
 
+export { BrandPalette, ZoneGradients };
+
+/**
+ * Legacy `Burgundy` export preserved for backward compatibility across all 70+ screens,
+ * remapped cleanly to the official MA INTI PACHALLU Three-Colour Vertical Design System:
+ * - Emerald Green (#10B981) Top Zone
+ * - Blue (#2563EB) Middle Zone
+ * - Purple (#7C3AED) Bottom Zone
+ * - White (#FFFFFF) / Warm Cream (#FFF2D9) Light Surfaces with Dark Text (#1F2937)
+ */
 export const Burgundy = {
-  wineDeep: '#240605',
-  wineDark: '#300B0A',
-  burgundy: '#4A100C',
-  burgundyMid: '#6E1613',
-  chilliRed: '#A8161A',
-  chilliGlow: '#D12B2B',
-  cream: '#FFF3DF',
-  creamSoft: 'rgba(255, 243, 223, 0.86)',
-  creamMuted: 'rgba(255, 243, 223, 0.64)',
-  creamSubtle: 'rgba(255, 243, 223, 0.14)',
-  gold: '#F2B53A',
-  goldLight: '#F8D070',
-  goldSoft: 'rgba(242, 181, 58, 0.22)',
-  // Ultra-translucent luminous frosted glass tokens
-  glass: 'rgba(116, 24, 20, 0.27)',
-  glassElevated: 'rgba(146, 30, 24, 0.34)',
-  glassLight: 'rgba(255, 232, 208, 0.12)',
-  glassDark: 'rgba(42, 8, 7, 0.56)',
-  glassInput: 'rgba(54, 12, 11, 0.36)',
-  glassCapsule: 'rgba(64, 14, 13, 0.44)',
-  glassBorder: 'rgba(255, 236, 214, 0.28)',
-  glassBorderBright: 'rgba(255, 246, 232, 0.42)',
-  glassBorderStrong: 'rgba(248, 208, 112, 0.46)',
-  glassHighlightTop: 'rgba(255, 244, 228, 0.22)',
-  glassHighlightMid: 'rgba(255, 232, 204, 0.04)',
-  glassGlowOuter: 'rgba(209, 43, 43, 0.26)',
-  creamBtnBg: '#FFF3DF',
-  creamBtnText: '#4A100C',
-  mintText: '#A7E3B8',
-  mintBg: 'rgba(34, 168, 96, 0.24)',
-  mintBorder: 'rgba(167, 227, 184, 0.44)',
-  amberText: '#F8D070',
-  amberBg: 'rgba(242, 181, 58, 0.20)',
-  amberBorder: 'rgba(248, 208, 112, 0.44)',
-  redText: '#FFB4AC',
-  redBg: 'rgba(204, 34, 38, 0.28)',
-  redBorder: 'rgba(255, 180, 172, 0.44)',
-  blueText: '#BCE0F7',
-  blueBg: 'rgba(72, 160, 220, 0.24)',
-  blueBorder: 'rgba(188, 224, 247, 0.42)',
-  greyText: 'rgba(255, 243, 223, 0.84)',
-  greyBg: 'rgba(255, 243, 223, 0.14)',
-  greyBorder: 'rgba(255, 243, 223, 0.26)',
+  // Zone primaries & structural anchors
+  wineDeep: BrandPalette.emeraldDeep,
+  wineDark: BrandPalette.emeraldDark,
+  burgundy: BrandPalette.emerald,
+  burgundyMid: BrandPalette.blue,
+  chilliRed: BrandPalette.emerald,
+  chilliGlow: BrandPalette.blue,
+
+  // Text hierarchy on light White/Warm Cream surfaces (WCAG AA compliant)
+  cream: BrandPalette.darkText,
+  creamSoft: BrandPalette.textSecondary,
+  creamMuted: BrandPalette.textMuted,
+  creamSubtle: BrandPalette.surfaceMuted,
+
+  // Accent highlights (Blue middle-zone accent, readable on white & cream)
+  gold: BrandPalette.blue,
+  goldLight: BrandPalette.blueDark,
+  goldSoft: BrandPalette.blueSoft,
+
+  // Crisp light card & form surfaces
+  glass: BrandPalette.white,
+  glassElevated: BrandPalette.white,
+  glassLight: BrandPalette.warmCream,
+  glassDark: BrandPalette.blueSoft,
+  glassInput: BrandPalette.white,
+  glassCapsule: BrandPalette.purple,
+
+  // Clean light-mode borders
+  glassBorder: BrandPalette.borderLight,
+  glassBorderBright: BrandPalette.borderMedium,
+  glassBorderStrong: BrandPalette.blueBorder,
+  glassHighlightTop: 'rgba(255, 255, 255, 0.90)',
+  glassHighlightMid: 'rgba(255, 255, 255, 0.25)',
+  glassGlowOuter: 'rgba(37, 99, 235, 0.14)',
+
+  // Primary action button tokens (Emerald Green + White text)
+  creamBtnBg: BrandPalette.emerald,
+  creamBtnText: BrandPalette.white,
+
+  // Semantic light-mode badge & feedback tokens
+  mintText: BrandPalette.emeraldDeep,
+  mintBg: BrandPalette.emeraldSoft,
+  mintBorder: BrandPalette.emeraldBorder,
+  amberText: BrandPalette.amberText,
+  amberBg: BrandPalette.amberBg,
+  amberBorder: BrandPalette.amberBorder,
+  redText: BrandPalette.dangerDark,
+  redBg: BrandPalette.dangerBg,
+  redBorder: BrandPalette.dangerBorder,
+  blueText: BrandPalette.blueDark,
+  blueBg: BrandPalette.blueSoft,
+  blueBorder: BrandPalette.blueBorder,
+  purpleText: BrandPalette.purpleDark,
+  purpleBg: BrandPalette.purpleSoft,
+  purpleBorder: BrandPalette.purpleBorder,
+  greyText: BrandPalette.textSecondary,
+  greyBg: BrandPalette.surfaceMuted,
+  greyBorder: BrandPalette.borderMedium,
 } as const;
 
 export const Colors = {
-  primaryGreen: '#A8161A',
-  darkGreen: '#FFF3DF',
-  paleGreen: 'rgba(168, 22, 26, 0.24)',
-  softGreenBorder: 'rgba(255, 236, 214, 0.30)',
-  turmericYellow: '#F2B53A',
-  turmericSoft: 'rgba(242, 181, 58, 0.20)',
-  turmericBanner: 'rgba(242, 181, 58, 0.16)',
-  turmericText: '#F8D070',
-  chiliRed: '#D12B2B',
-  chiliRedDark: '#FFB4AC',
-  chiliRedSoft: 'rgba(204, 34, 38, 0.28)',
-  cream: '#300B0A',
-  creamDark: '#4A100C',
-  creamWarm: 'rgba(116, 24, 20, 0.28)',
-  white: '#FFFFFF',
-  ink: '#FFF3DF',
-  muted: 'rgba(255, 243, 223, 0.78)',
-  mutedLight: 'rgba(255, 243, 223, 0.58)',
-  line: 'rgba(255, 236, 214, 0.22)',
-  blue: '#7CC4F2',
-  blueSoft: 'rgba(72, 160, 220, 0.24)',
-  grey: 'rgba(255, 243, 223, 0.72)',
-  greySoft: 'rgba(255, 243, 223, 0.14)',
-  goldLight: '#F8D070',
-  mintText: '#A7E3B8',
-  // Unified MA INTI PACHALLU Role Theme Accents
-  customerBurgundy: '#4A100C',
-  customerChilli: '#A8161A',
-  customerCream: '#FFF3DF',
-  customerGold: '#F2B53A',
-  mfgForestGreen: '#4A100C',
-  mfgEmerald: '#A8161A',
-  mfgSage: '#F8D070',
-  mfgCream: '#FFF3DF',
-  mfgGold: '#F2B53A',
-  supplierOlive: '#4A100C',
-  supplierAmber: '#F2B53A',
-  supplierGold: '#F8D070',
-  supplierCream: '#FFF3DF',
+  primaryGreen: BrandPalette.emerald,
+  darkGreen: BrandPalette.darkText,
+  paleGreen: BrandPalette.emeraldSoft,
+  softGreenBorder: BrandPalette.emeraldBorder,
+  turmericYellow: BrandPalette.blue,
+  turmericSoft: BrandPalette.blueSoft,
+  turmericBanner: BrandPalette.warmCream,
+  turmericText: BrandPalette.blueDark,
+  chiliRed: BrandPalette.danger,
+  chiliRedDark: BrandPalette.dangerDark,
+  chiliRedSoft: BrandPalette.dangerBg,
+  cream: BrandPalette.canvasBg,
+  creamDark: BrandPalette.warmCream,
+  creamWarm: BrandPalette.warmCream,
+  white: BrandPalette.white,
+  ink: BrandPalette.darkText,
+  muted: BrandPalette.textSecondary,
+  mutedLight: BrandPalette.textMuted,
+  line: BrandPalette.borderLight,
+  blue: BrandPalette.blue,
+  blueSoft: BrandPalette.blueSoft,
+  purple: BrandPalette.purple,
+  purpleSoft: BrandPalette.purpleSoft,
+  grey: BrandPalette.textMuted,
+  greySoft: BrandPalette.surfaceMuted,
+  goldLight: BrandPalette.blueDark,
+  mintText: BrandPalette.emeraldDeep,
+
+  // Unified MA INTI PACHALLU Three-Colour Role Theme Accents
+  customerBurgundy: BrandPalette.emerald,
+  customerChilli: BrandPalette.blue,
+  customerCream: BrandPalette.warmCream,
+  customerGold: BrandPalette.purple,
+  mfgForestGreen: BrandPalette.emerald,
+  mfgEmerald: BrandPalette.blue,
+  mfgSage: BrandPalette.purple,
+  mfgCream: BrandPalette.warmCream,
+  mfgGold: BrandPalette.blue,
+  supplierOlive: BrandPalette.emerald,
+  supplierAmber: BrandPalette.blue,
+  supplierGold: BrandPalette.purple,
+  supplierCream: BrandPalette.warmCream,
 } as const;
 
-const UNIFIED_BURGUNDY_ROLE_THEME = {
-  primary: '#A8161A',
-  deep: '#4A100C',
-  wine: '#300B0A',
-  cream: '#FFF3DF',
-  gold: '#F2B53A',
-  canvas: '#300B0A',
-  glassBg: 'rgba(116, 24, 20, 0.28)',
-  glassBorder: 'rgba(255, 236, 214, 0.28)',
-  heroBg: 'rgba(146, 30, 24, 0.34)',
-  heroBorder: 'rgba(248, 208, 112, 0.46)',
-  pillActive: '#A8161A',
-  shadow: '#1A0404',
+const UNIFIED_TRICOLOUR_ROLE_THEME = {
+  primary: BrandPalette.emerald,
+  deep: BrandPalette.emeraldDark,
+  wine: BrandPalette.purple,
+  cream: BrandPalette.warmCream,
+  gold: BrandPalette.blue,
+  canvas: BrandPalette.canvasBg,
+  glassBg: BrandPalette.white,
+  glassBorder: BrandPalette.borderLight,
+  heroBg: BrandPalette.blue,
+  heroBorder: BrandPalette.blueBorder,
+  pillActive: BrandPalette.emerald,
+  shadow: '#0F172A',
 } as const;
 
 export const RoleThemes = {
-  customer: UNIFIED_BURGUNDY_ROLE_THEME,
-  manufacturer: UNIFIED_BURGUNDY_ROLE_THEME,
-  supplier: UNIFIED_BURGUNDY_ROLE_THEME,
-  verification_admin: UNIFIED_BURGUNDY_ROLE_THEME,
+  customer: UNIFIED_TRICOLOUR_ROLE_THEME,
+  manufacturer: UNIFIED_TRICOLOUR_ROLE_THEME,
+  supplier: UNIFIED_TRICOLOUR_ROLE_THEME,
+  verification_admin: UNIFIED_TRICOLOUR_ROLE_THEME,
 } as const;
 
 export const Fonts = {
@@ -140,125 +169,152 @@ export const Radii = {
 export const Shadows = {
   card: Platform.select({
     ios: {
-      shadowColor: '#160303',
-      shadowOffset: { width: 0, height: 10 },
-      shadowOpacity: 0.38,
-      shadowRadius: 18,
+      shadowColor: '#0F172A',
+      shadowOffset: { width: 0, height: 6 },
+      shadowOpacity: 0.08,
+      shadowRadius: 14,
     },
     android: {
-      elevation: 6,
+      elevation: 3,
     },
     default: {
-      shadowColor: '#160303',
-      shadowOffset: { width: 0, height: 10 },
-      shadowOpacity: 0.38,
-      shadowRadius: 18,
+      shadowColor: '#0F172A',
+      shadowOffset: { width: 0, height: 6 },
+      shadowOpacity: 0.08,
+      shadowRadius: 14,
     },
   }),
   primaryBtn: Platform.select({
     ios: {
-      shadowColor: '#000000',
-      shadowOffset: { width: 0, height: 6 },
-      shadowOpacity: 0.28,
-      shadowRadius: 12,
+      shadowColor: '#059669',
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.24,
+      shadowRadius: 10,
+    },
+    android: {
+      elevation: 4,
+    },
+    default: {
+      shadowColor: '#059669',
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.24,
+      shadowRadius: 10,
+    },
+  }),
+  toast: Platform.select({
+    ios: {
+      shadowColor: '#5B21B6',
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: 0.24,
+      shadowRadius: 18,
+    },
+    android: {
+      elevation: 8,
+    },
+    default: {
+      shadowColor: '#5B21B6',
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: 0.24,
+      shadowRadius: 18,
+    },
+  }),
+  elevated: Platform.select({
+    ios: {
+      shadowColor: '#0F172A',
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: 0.12,
+      shadowRadius: 20,
     },
     android: {
       elevation: 5,
     },
     default: {
-      shadowColor: '#000000',
-      shadowOffset: { width: 0, height: 6 },
-      shadowOpacity: 0.28,
-      shadowRadius: 12,
+      shadowColor: '#0F172A',
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: 0.12,
+      shadowRadius: 20,
     },
   }),
-  toast: Platform.select({
+  floating: Platform.select({
     ios: {
-      shadowColor: '#000000',
+      shadowColor: '#5B21B6',
       shadowOffset: { width: 0, height: 10 },
-      shadowOpacity: 0.45,
-      shadowRadius: 20,
+      shadowOpacity: 0.22,
+      shadowRadius: 22,
     },
     android: {
-      elevation: 10,
+      elevation: 7,
     },
     default: {
-      shadowColor: '#000000',
+      shadowColor: '#5B21B6',
       shadowOffset: { width: 0, height: 10 },
-      shadowOpacity: 0.45,
-      shadowRadius: 20,
+      shadowOpacity: 0.22,
+      shadowRadius: 22,
     },
   }),
 };
 
-export type StatusTone = 'green' | 'amber' | 'red' | 'blue' | 'grey';
+export type StatusTone = 'green' | 'amber' | 'red' | 'blue' | 'grey' | 'purple';
 
 export const StatusColors: Record<
   StatusTone,
   { bg: string; text: string; border: string }
 > = {
   green: {
-    bg: 'rgba(34, 168, 96, 0.24)',
-    text: '#A7E3B8',
-    border: 'rgba(167, 227, 184, 0.44)',
+    bg: BrandPalette.emeraldSoft,
+    text: BrandPalette.emeraldDeep,
+    border: BrandPalette.emeraldBorder,
   },
   amber: {
-    bg: 'rgba(242, 181, 58, 0.20)',
-    text: '#F8D070',
-    border: 'rgba(248, 208, 112, 0.44)',
+    bg: BrandPalette.amberBg,
+    text: BrandPalette.amberText,
+    border: BrandPalette.amberBorder,
   },
   red: {
-    bg: 'rgba(204, 34, 38, 0.28)',
-    text: '#FFB4AC',
-    border: 'rgba(255, 180, 172, 0.44)',
+    bg: BrandPalette.dangerBg,
+    text: BrandPalette.dangerDark,
+    border: BrandPalette.dangerBorder,
   },
   blue: {
-    bg: 'rgba(72, 160, 220, 0.24)',
-    text: '#BCE0F7',
-    border: 'rgba(188, 224, 247, 0.42)',
+    bg: BrandPalette.blueSoft,
+    text: BrandPalette.blueDark,
+    border: BrandPalette.blueBorder,
+  },
+  purple: {
+    bg: BrandPalette.purpleSoft,
+    text: BrandPalette.purpleDark,
+    border: BrandPalette.purpleBorder,
   },
   grey: {
-    bg: 'rgba(255, 243, 223, 0.14)',
-    text: 'rgba(255, 243, 223, 0.86)',
-    border: 'rgba(255, 243, 223, 0.26)',
+    bg: BrandPalette.surfaceMuted,
+    text: BrandPalette.textSecondary,
+    border: BrandPalette.borderMedium,
   },
 };
 
 export const WebGlassStyle = {
-  card: (blurPx = 22) =>
+  card: (_blurPx = 16) =>
     Platform.OS === 'web'
       ? ({
-          backdropFilter: `blur(${blurPx}px) saturate(145%)`,
-          WebkitBackdropFilter: `blur(${blurPx}px) saturate(145%)`,
-          boxShadow:
-            'inset 0 1px 1px rgba(255, 244, 228, 0.28), inset 0 -1px 0 rgba(42, 8, 7, 0.22), 0 10px 28px rgba(16, 3, 3, 0.42), 0 0 22px rgba(209, 43, 43, 0.14)',
+          boxShadow: '0 4px 16px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04)',
         } as any)
       : undefined,
-  elevated: (blurPx = 24) =>
+  elevated: (_blurPx = 18) =>
     Platform.OS === 'web'
       ? ({
-          backdropFilter: `blur(${blurPx}px) saturate(155%)`,
-          WebkitBackdropFilter: `blur(${blurPx}px) saturate(155%)`,
-          boxShadow:
-            'inset 0 1px 1px rgba(255, 244, 228, 0.36), 0 14px 34px rgba(16, 3, 3, 0.48), 0 0 26px rgba(242, 181, 58, 0.12)',
+          boxShadow: '0 8px 24px rgba(15, 23, 42, 0.09), 0 2px 6px rgba(15, 23, 42, 0.05)',
         } as any)
       : undefined,
-  input: (blurPx = 18) =>
+  input: (_blurPx = 12) =>
     Platform.OS === 'web'
       ? ({
-          backdropFilter: `blur(${blurPx}px) saturate(135%)`,
-          WebkitBackdropFilter: `blur(${blurPx}px) saturate(135%)`,
-          boxShadow:
-            'inset 0 1px 1px rgba(255, 243, 223, 0.18), 0 4px 16px rgba(16, 3, 3, 0.26)',
+          boxShadow: '0 1px 3px rgba(15, 23, 42, 0.05)',
         } as any)
       : undefined,
-  capsule: (blurPx = 28) =>
+  capsule: (_blurPx = 22) =>
     Platform.OS === 'web'
       ? ({
-          backdropFilter: `blur(${blurPx}px) saturate(165%)`,
-          WebkitBackdropFilter: `blur(${blurPx}px) saturate(165%)`,
-          boxShadow:
-            'inset 0 1px 1px rgba(255, 244, 228, 0.34), inset 0 -1px 0 rgba(36, 6, 5, 0.35), 0 16px 38px rgba(14, 2, 2, 0.56), 0 0 28px rgba(168, 22, 26, 0.24)',
+          boxShadow: '0 10px 28px rgba(91, 33, 182, 0.28), 0 2px 8px rgba(15, 23, 42, 0.12)',
         } as any)
       : undefined,
 };

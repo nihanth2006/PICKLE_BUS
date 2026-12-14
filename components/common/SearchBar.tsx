@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
-import { FrostedBackdrop } from './FrostedBackdrop';
+import { BrandPalette, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
 
 interface SearchBarProps {
   value: string;
@@ -26,31 +25,29 @@ export function SearchBar({
       style={[
         styles.container,
         focused && styles.containerFocused,
-        WebGlassStyle.input(20),
+        WebGlassStyle.input(),
       ]}
     >
-      <FrostedBackdrop
-        intensity={22}
-        variant="input"
-        highlightOpacity={focused ? 0.24 : 0.15}
-      />
       <Ionicons
         name="search-outline"
         size={18}
-        color={focused ? Burgundy.goldLight : Burgundy.creamSoft}
+        color={focused ? BrandPalette.emerald : BrandPalette.textMuted}
       />
       <TextInput
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
-        placeholderTextColor={Burgundy.creamMuted}
+        placeholderTextColor={BrandPalette.textMuted}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
-        style={styles.input}
+        style={[
+          styles.input,
+          Platform.OS === 'web' && ({ outlineStyle: 'none' } as any),
+        ]}
       />
       {value.length > 0 && (
-        <Pressable onPress={() => onChangeText('')} hitSlop={8}>
-          <Ionicons name="close-circle" size={18} color={Burgundy.creamMuted} />
+        <Pressable onPress={() => onChangeText('')} hitSlop={8} accessibilityLabel="Clear search">
+          <Ionicons name="close-circle" size={18} color={BrandPalette.textMuted} />
         </Pressable>
       )}
       {rightLabel && onRightPress && (
@@ -66,9 +63,9 @@ const styles = StyleSheet.create({
   container: {
     height: 46,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorderBright,
+    borderColor: BrandPalette.borderMedium,
     borderRadius: Radii.pill,
-    backgroundColor: Burgundy.glassInput,
+    backgroundColor: BrandPalette.white,
     paddingHorizontal: 15,
     flexDirection: 'row',
     alignItems: 'center',
@@ -78,19 +75,19 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   containerFocused: {
-    borderColor: Burgundy.glassBorderStrong,
-    backgroundColor: 'rgba(116, 24, 20, 0.42)',
+    borderColor: BrandPalette.emerald,
+    backgroundColor: BrandPalette.white,
   },
   input: {
     flex: 1,
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Burgundy.cream,
+    color: BrandPalette.darkText,
     paddingVertical: 0,
   },
   rightLabel: {
     fontFamily: Fonts.sansBold,
     fontSize: 11,
-    color: Burgundy.goldLight,
+    color: BrandPalette.blue,
   },
 });

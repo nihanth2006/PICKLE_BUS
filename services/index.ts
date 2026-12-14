@@ -17,8 +17,17 @@ export const inviteVerificationAdminSchema = z.object({
 
 export type InviteVerificationAdminValues = z.infer<typeof inviteVerificationAdminSchema>;
 
+export const CUSTOMER_GENDER_OPTIONS = ['Male', 'Female'] as const;
+export type CustomerGender = (typeof CUSTOMER_GENDER_OPTIONS)[number];
+
 export const customerRegisterSchema = z.object({
   fullName: z.string().trim().min(2, 'Full name is required'),
+  gender: z
+    .string()
+    .refine(
+      (v): v is CustomerGender => (CUSTOMER_GENDER_OPTIONS as readonly string[]).includes(v),
+      'Please select your gender'
+    ),
   mobile: z
     .string()
     .trim()
@@ -74,20 +83,6 @@ export const businessRegisterSchema = z.object({
   fssaiNumber: z.string().trim().optional().default(''),
   password: z.string().min(6, 'Password must be at least 6 characters'),
 });
-
-export const ingredientSchema = z.object({
-  name: z.string().min(2, 'Ingredient name is required'),
-  category: z.string().min(2, 'Category is required'),
-  grade: z.string().min(2, 'Variety or grade is required'),
-  description: z.string().optional(),
-  availableKg: z.coerce.number().min(0, 'Quantity must be 0 or more'),
-  minOrderKg: z.coerce.number().min(1, 'Minimum order must be at least 1'),
-  pricePerKg: z.coerce.number().min(1, 'Price per unit must be greater than 0'),
-  origin: z.string().min(2, 'Origin is required'),
-  lotId: z.string().min(3, 'Lot ID is required'),
-});
-
-export type IngredientFormValues = z.infer<typeof ingredientSchema>;
 
 export const quotationOfferSchema = z.object({
   offeredQty: z.coerce.number().min(1, 'Quantity is required'),
@@ -329,4 +324,26 @@ export const manufacturerProductSchema = z.object({
   sellingPrice: z.coerce.number().int().min(1, 'Selling price must be greater than 0'),
   imageUrl: z.string().trim().optional().default(''),
 });
+
+export const shopOwnerRegisterSchema = z
+  .object({
+    shopName: z.string().trim().min(2, 'Shop name is required'),
+    ownerName: z.string().trim().min(2, 'Shop owner name is required'),
+    mobile: z.string().trim().regex(/^(?:\+91[\s-]?)?[6-9]\d{9}$/, 'Enter a valid 10-digit Indian mobile number'),
+    email: z.string().trim().email('Enter a valid email address'),
+    password: z.string().min(6, 'Password must be at least 6 characters'),
+    confirmPassword: z.string().min(6, 'Confirm password is required'),
+    shopType: z.string().trim().min(2, 'Shop type is required'),
+    address: z.string().trim().min(5, 'Shop address is required'),
+    city: z.string().trim().min(2, 'City is required'),
+    state: z.string().trim().min(2, 'State is required'),
+    pinCode: z.string().trim().regex(/^\d{6}$/, 'Enter a valid 6-digit PIN code'),
+  })
+  .refine((v) => v.password === v.confirmPassword, {
+    path: ['confirmPassword'],
+    message: 'Passwords do not match',
+  });
+
+export type ShopOwnerRegisterFormValues = z.infer<typeof shopOwnerRegisterSchema>;
+
 

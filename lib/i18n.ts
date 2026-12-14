@@ -803,6 +803,55 @@ export function translateWeight(weight: string, lang?: string): string {
   return weight;
 }
 
+const SPICE_LEVEL_TRANSLATIONS: Record<string, Record<LanguageCode, string>> = {
+  mild: {
+    en: 'Mild',
+    hi: 'हल्का तीखा',
+    mr: 'सौम्य तिखट',
+    gu: 'હળવું તીખું',
+    ta: 'மிதமான காரம்',
+    te: 'తక్కువ కారం',
+  },
+  medium: {
+    en: 'Medium',
+    hi: 'मध्यम तीखा',
+    mr: 'मध्यम तिखट',
+    gu: 'મધ્યમ તીખું',
+    ta: 'நடுத்தர காரம்',
+    te: 'మధ్యస్థ కారం',
+  },
+  spicy: {
+    en: 'Spicy',
+    hi: 'तीखा',
+    mr: 'तिखट',
+    gu: 'તીખું',
+    ta: 'காரம்',
+    te: 'కారం',
+  },
+  'extra spicy': {
+    en: 'Extra spicy',
+    hi: 'अति तीखा',
+    mr: 'अति तिखट',
+    gu: 'ખૂબ તીખું',
+    ta: 'அதிக காரம்',
+    te: 'అధిక కారం',
+  },
+};
+
+export function translateSpiceLevel(
+  tOrLevel: TFunction | string,
+  maybeLevel?: string
+): string {
+  const raw = (typeof tOrLevel === 'function' ? maybeLevel : tOrLevel) ?? '';
+  if (!raw) return '';
+  const lang = (isSupportedLanguage(i18next.language) ? i18next.language : 'en') as LanguageCode;
+  const found = SPICE_LEVEL_TRANSLATIONS[raw.trim().toLowerCase()];
+  if (found && found[lang]) {
+    return found[lang];
+  }
+  return raw;
+}
+
 export const COMBO_TRANSLATIONS: Record<string, Record<LanguageCode, { title: string; description: string }>> = {
   'combo-andhra-classics': {
     en: {

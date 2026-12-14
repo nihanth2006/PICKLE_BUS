@@ -1,7 +1,10 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { usePathname } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Burgundy, Fonts, WebGlassStyle } from '@/constants/theme';
+import { useAppStore } from '@/store/useAppStore';
+import { shouldApplySupplierThemeBackground } from '@/services/newSupplierThemeRules';
 import { Button } from './Button';
 import { FrostedBackdrop } from './FrostedBackdrop';
 
@@ -20,8 +23,14 @@ export function EmptyState({
   actionLabel,
   onAction,
 }: EmptyStateProps) {
+  const pathname = usePathname();
+  const role = useAppStore((s) => s.role);
+  const customerUser = useAppStore((s) => s.customerUser);
+  const isAdmin = Boolean(customerUser?.isAdmin || customerUser?.role === 'admin');
+  const useSupplierSurface = shouldApplySupplierThemeBackground({ pathname, role, isAdmin });
+
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, useSupplierSurface && styles.containerSupplier]}>
       <View style={styles.iconCircle}>
         <FrostedBackdrop variant="pill" intensity={24} />
         <Ionicons name={icon} size={30} color={Burgundy.goldLight} />
@@ -43,6 +52,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 48,
     paddingHorizontal: 24,
+  },
+  containerSupplier: {
+    backgroundColor: 'rgba(255, 253, 247, 0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(184, 138, 86, 0.28)',
+    borderRadius: 20,
+    paddingVertical: 30,
+    marginTop: 12,
   },
   iconCircle: {
     position: 'relative',

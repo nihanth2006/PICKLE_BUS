@@ -3,13 +3,14 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { Burgundy, Fonts, WebGlassStyle } from '@/constants/theme';
+import { BrandPalette, Fonts, Shadows, WebGlassStyle } from '@/constants/theme';
 import { getProductImageSource } from '@/data/mock/images';
 import { CustomerProduct } from '@/types';
 import { useAppStore } from '@/store/useAppStore';
 import { formatINR } from '@/utils/format';
-import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { translateProductName, translateWeight } from '@/lib/i18n';
+import { newOutOfStockService } from '@/services/newOutOfStockService';
+import { getProductCartItem } from '@/services/newCartStepperRules';
 
 interface ProductTileProps {
   product: CustomerProduct;
@@ -19,14 +20,25 @@ interface ProductTileProps {
 export function ProductTile({ product, width }: ProductTileProps) {
   const router = useRouter();
   const language = useAppStore((s) => s.language);
+  const cart = useAppStore((s) => s.cart);
   const wishlistIds = useAppStore((s) => s.wishlistIds);
+  const stockAlertProductIds = useAppStore((s) => s.stockAlertProductIds);
   const toggleWishlist = useAppStore((s) => s.toggleWishlist);
   const addToCart = useAppStore((s) => s.addToCart);
+  const updateCartQty = useAppStore((s) => s.updateCartQty);
+  const addStockAlertProductId = useAppStore((s) => s.addStockAlertProductId);
+  const showToast = useAppStore((s) => s.showToast);
 
   const isWishlisted = wishlistIds.includes(product.id);
+  const isSubscribed = stockAlertProductIds.includes(product.id);
   const imageSource = getProductImageSource(product.image);
   const isOutOfStock =
-    product.activeBatchStockJars !== undefined && product.activeBatchStockJars <= 0;
+    product.isAvailable === false ||
+    product.manualOutOfStock === true ||
+    (product.activeBatchStockJars !== undefined && product.activeBatchStockJars <= 0);
+
+  const matchingCartItem = getProductCartItem(cart, product);
+  const cartQty = matchingCartItem ? Math.max(0, matchingCartItem.quantity) : 0;
 
   const stockText = isOutOfStock
     ? language === 'te'
@@ -34,27 +46,42 @@ export function ProductTile({ product, width }: ProductTileProps) {
       : 'OUT OF STOCK'
     : `${product.activeBatchStockJars} ${language === 'te' ? 'జార్లు' : 'JARS'}`;
 
+  const handleNotifyMe = async () => {
+    const res = await newOutOfStockService.subscribeNotifyMe(product);
+    if (res.requiresAuth) {
+      showToast(res.message);
+      router.push('/auth/customer-login');
+      return;
+    }
+    if (res.ok) {
+      addStockAlertProductId(product.id);
+      showToast(res.message);
+    } else {
+      showToast(res.message);
+    }
+  };
+
   return (
     <Pressable
       onPress={() => router.push(`/customer/product/${product.id}`)}
       style={({ pressed }) => [
         styles.card,
         width ? { width } : styles.flexCard,
-        WebGlassStyle.card(22),
+        WebGlassStyle.card(),
         pressed && styles.pressed,
       ]}
     >
-      <FrostedBackdrop intensity={24} variant="default" highlightOpacity={0.24} />
-
       <View style={styles.imageBox}>
         <Image
           source={imageSource}
           style={styles.image}
-          contentFit={imageSource.uri.startsWith('/assets/picklepro/') ? 'cover' : 'cover'}
+          contentFit="cover"
         />
         {(isOutOfStock || product.activeBatchStockJars !== undefined) && (
-          <View style={styles.stockTag}>
-            <Text style={styles.stockTagText}>{stockText}</Text>
+          <View style={[styles.stockTag, isOutOfStock && styles.stockTagOut]}>
+            <Text style={[styles.stockTagText, isOutOfStock && styles.stockTagTextOut]}>
+              {stockText}
+            </Text>
           </View>
         )}
         <Pressable
@@ -62,13 +89,18 @@ export function ProductTile({ product, width }: ProductTileProps) {
             e.stopPropagation();
             toggleWishlist(product.id);
           }}
-          style={[styles.heartBtn, WebGlassStyle.input(14)]}
+          style={styles.heartBtn}
           hitSlop={8}
+          accessibilityLabel={
+            isWishlisted
+              ? `Remove ${product.name} from wishlist`
+              : `Add ${product.name} to wishlist`
+          }
         >
           <Ionicons
             name={isWishlisted ? 'heart' : 'heart-outline'}
             size={16}
-            color={isWishlisted ? '#FF6B6B' : Burgundy.cream}
+            color={isWishlisted ? BrandPalette.danger : BrandPalette.darkText}
           />
         </Pressable>
       </View>
@@ -78,32 +110,109 @@ export function ProductTile({ product, width }: ProductTileProps) {
           {translateProductName(product.name, language)}
         </Text>
         <View style={styles.ratingRow}>
-          <Ionicons name="star" size={11} color={Burgundy.gold} />
-          <Text style={styles.ratingText}>
+          <Ionicons name="star" size={11} color="#D97706" />
+          <Text style={styles.ratingText} numberOfLines={1}>
             {product.rating.toFixed(1)} · {translateWeight(product.weightLabel, language)}
           </Text>
         </View>
         <View style={styles.footer}>
           <Text style={styles.price}>{formatINR(product.price)}</Text>
-          <Pressable
-            disabled={isOutOfStock}
-            onPress={(e) => {
-              e.stopPropagation();
-              if (!isOutOfStock) addToCart(product);
-            }}
-            style={({ pressed }) => [
-              styles.cartCircleBtn,
-              isOutOfStock && styles.cartCircleDisabled,
-              pressed && styles.pressed,
-            ]}
-            accessibilityLabel={isOutOfStock ? 'Sold out' : `Add ${product.name} to cart`}
-          >
-            <Ionicons
-              name={isOutOfStock ? 'ban-outline' : 'cart-outline'}
-              size={16}
-              color={isOutOfStock ? Burgundy.creamMuted : Burgundy.creamBtnText}
-            />
-          </Pressable>
+          {isOutOfStock ? (
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation();
+                handleNotifyMe();
+              }}
+              style={({ pressed }) => [
+                styles.notifyPillBtn,
+                isSubscribed && styles.notifyPillBtnSubscribed,
+                pressed && styles.pressed,
+              ]}
+              accessibilityLabel={`Notify me when ${product.name} is back in stock`}
+            >
+              <Ionicons
+                name={isSubscribed ? 'checkmark-circle' : 'notifications-outline'}
+                size={12}
+                color={isSubscribed ? BrandPalette.emeraldDeep : BrandPalette.blueDark}
+              />
+              <Text
+                style={[
+                  styles.notifyPillText,
+                  isSubscribed && styles.notifyPillTextSubscribed,
+                ]}
+              >
+                {isSubscribed ? 'NOTIFIED' : 'NOTIFY'}
+              </Text>
+            </Pressable>
+          ) : cartQty > 0 ? (
+            <View
+              style={styles.stepperPill}
+              testID={`product-stepper-${product.id}`}
+            >
+              <Pressable
+                onPress={(e) => {
+                  e.stopPropagation();
+                  if (matchingCartItem) {
+                    updateCartQty(product.id, matchingCartItem.sizeLabel, -1);
+                  }
+                }}
+                style={({ pressed }) => [
+                  styles.stepperBtn,
+                  pressed && styles.stepperBtnPressed,
+                ]}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel={`Decrease ${product.name} quantity`}
+                testID={`product-stepper-minus-${product.id}`}
+              >
+                <Ionicons name="remove" size={15} color={BrandPalette.emeraldDark} />
+              </Pressable>
+
+              <Text
+                style={styles.stepperQtyText}
+                testID={`product-stepper-qty-${product.id}`}
+              >
+                {cartQty}
+              </Text>
+
+              <Pressable
+                onPress={(e) => {
+                  e.stopPropagation();
+                  if (matchingCartItem) {
+                    updateCartQty(product.id, matchingCartItem.sizeLabel, 1);
+                  } else {
+                    addToCart(product);
+                  }
+                }}
+                style={({ pressed }) => [
+                  styles.stepperBtn,
+                  pressed && styles.stepperBtnPressed,
+                ]}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel={`Increase ${product.name} quantity`}
+                testID={`product-stepper-plus-${product.id}`}
+              >
+                <Ionicons name="add" size={15} color={BrandPalette.emeraldDark} />
+              </Pressable>
+            </View>
+          ) : (
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation();
+                addToCart(product);
+              }}
+              style={({ pressed }) => [
+                styles.addBtn,
+                pressed && styles.pressed,
+              ]}
+              accessibilityLabel={`Add ${product.name} to cart`}
+              testID={`product-add-btn-${product.id}`}
+            >
+              <Ionicons name="add" size={14} color={BrandPalette.white} />
+              <Text style={styles.addBtnText}>Add</Text>
+            </Pressable>
+          )}
         </View>
       </View>
     </Pressable>
@@ -112,29 +221,25 @@ export function ProductTile({ product, width }: ProductTileProps) {
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: Burgundy.glass,
+    backgroundColor: BrandPalette.white,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorderBright,
-    borderRadius: 20,
+    borderColor: BrandPalette.creamBorder,
+    borderRadius: 18,
     overflow: 'hidden',
     position: 'relative',
-    shadowColor: '#160303',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.36,
-    shadowRadius: 16,
-    elevation: 5,
+    ...Shadows.card,
   },
   flexCard: {
     flex: 1,
   },
   pressed: {
-    opacity: 0.88,
+    opacity: 0.9,
     transform: [{ scale: 0.985 }],
   },
   imageBox: {
     height: 132,
     position: 'relative',
-    backgroundColor: Burgundy.wineDeep,
+    backgroundColor: BrandPalette.warmCream,
     overflow: 'hidden',
   },
   image: {
@@ -148,14 +253,21 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     paddingHorizontal: 7,
     paddingVertical: 3,
-    backgroundColor: 'rgba(42, 8, 7, 0.64)',
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
     borderWidth: 1,
-    borderColor: Burgundy.glassBorderStrong,
+    borderColor: BrandPalette.emeraldBorder,
+  },
+  stockTagOut: {
+    backgroundColor: BrandPalette.danger,
+    borderColor: '#FCA5A5',
   },
   stockTagText: {
     fontFamily: Fonts.sansBold,
-    fontSize: 8,
-    color: Burgundy.goldLight,
+    fontSize: 8.5,
+    color: BrandPalette.emeraldDeep,
+  },
+  stockTagTextOut: {
+    color: BrandPalette.white,
   },
   heartBtn: {
     position: 'absolute',
@@ -164,19 +276,20 @@ const styles = StyleSheet.create({
     width: 30,
     height: 30,
     borderRadius: 15,
-    backgroundColor: 'rgba(42, 8, 7, 0.44)',
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255, 236, 214, 0.34)',
+    borderColor: BrandPalette.borderLight,
   },
   body: {
     padding: 11,
+    backgroundColor: BrandPalette.white,
   },
   name: {
     fontFamily: Fonts.serif,
     fontSize: 15,
-    color: Burgundy.cream,
+    color: BrandPalette.darkText,
   },
   ratingRow: {
     flexDirection: 'row',
@@ -186,38 +299,87 @@ const styles = StyleSheet.create({
   },
   ratingText: {
     fontFamily: Fonts.sansMedium,
-    fontSize: 10,
-    color: Burgundy.creamSoft,
+    fontSize: 10.5,
+    color: BrandPalette.textMuted,
   },
   footer: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 8,
+    marginTop: 9,
+    gap: 6,
   },
   price: {
     fontFamily: Fonts.sansBold,
-    fontSize: 16,
-    color: Burgundy.cream,
+    fontSize: 15.5,
+    color: BrandPalette.darkText,
   },
-  cartCircleBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: Burgundy.creamBtnBg,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.72)',
+  addBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
-    elevation: 3,
+    gap: 3,
+    paddingHorizontal: 10,
+    height: 30,
+    borderRadius: 999,
+    backgroundColor: BrandPalette.emerald,
   },
-  cartCircleDisabled: {
-    backgroundColor: 'rgba(255, 243, 223, 0.14)',
-    borderColor: 'rgba(255, 243, 223, 0.22)',
-    shadowOpacity: 0,
+  addBtnText: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 11,
+    color: BrandPalette.white,
+  },
+  notifyPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 8,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: BrandPalette.blueSoft,
+    borderWidth: 1,
+    borderColor: BrandPalette.blueBorder,
+  },
+  notifyPillBtnSubscribed: {
+    backgroundColor: BrandPalette.emeraldSoft,
+    borderColor: BrandPalette.emeraldBorder,
+  },
+  notifyPillText: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 8.5,
+    color: BrandPalette.blueDark,
+  },
+  notifyPillTextSubscribed: {
+    color: BrandPalette.emeraldDeep,
+  },
+  stepperPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    height: 30,
+    minWidth: 76,
+    paddingHorizontal: 4,
+    borderRadius: 999,
+    backgroundColor: BrandPalette.emeraldSoft,
+    borderWidth: 1.2,
+    borderColor: BrandPalette.emeraldBorder,
+  },
+  stepperBtn: {
+    width: 24,
+    height: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 13,
+  },
+  stepperBtnPressed: {
+    backgroundColor: 'rgba(16, 185, 129, 0.18)',
+  },
+  stepperQtyText: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 13,
+    color: BrandPalette.darkText,
+    minWidth: 18,
+    textAlign: 'center',
+    paddingHorizontal: 2,
   },
 });

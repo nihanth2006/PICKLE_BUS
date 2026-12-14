@@ -3,7 +3,10 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
-import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import {
+  CustomerThemePalette,
+  NewCustomerThemeCanvas,
+} from '@/components/common/newCustomerThemeCanvas';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
@@ -30,7 +33,7 @@ export default function CustomerSupportScreen() {
   const [openIdx, setOpenIdx] = useState<number | null>(0);
 
   return (
-    <BurgundyCanvas style={styles.root}>
+    <NewCustomerThemeCanvas variant="account" style={styles.root}>
       <TopBar title="Customer support" showBack />
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.heroCard}>
@@ -62,7 +65,9 @@ export default function CustomerSupportScreen() {
           </View>
         </View>
 
-        <Text style={styles.sectionTitle}>Frequently asked questions</Text>
+        <View style={styles.sectionHeaderPill}>
+          <Text style={styles.sectionTitle}>Frequently asked questions</Text>
+        </View>
         <View style={styles.faqCard}>
           <FrostedBackdrop />
           {FAQS.map((item, idx) => {
@@ -99,7 +104,7 @@ export default function CustomerSupportScreen() {
           />
         </View>
       </ScrollView>
-    </BurgundyCanvas>
+    </NewCustomerThemeCanvas>
   );
 }
 
@@ -109,9 +114,9 @@ const styles = StyleSheet.create({
   heroCard: {
     position: 'relative',
     overflow: 'hidden',
-    backgroundColor: Burgundy.glassElevated,
+    backgroundColor: CustomerThemePalette.elevatedSurface,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorderStrong,
+    borderColor: CustomerThemePalette.warmBorder,
     borderRadius: Radii.xl,
     padding: 18,
     flexDirection: 'row',
@@ -123,14 +128,24 @@ const styles = StyleSheet.create({
   heroCopy: { flex: 1, gap: 3 },
   heroTitle: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.cream },
   heroSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
-  quickRow: { flexDirection: 'row', gap: 10, marginBottom: 20 },
+  quickRow: { flexDirection: 'row', gap: 10, marginBottom: 18 },
   half: { flex: 1 },
-  sectionTitle: { fontFamily: Fonts.serif, fontSize: 20, color: Burgundy.cream, marginBottom: 10 },
+  sectionHeaderPill: {
+    alignSelf: 'flex-start',
+    backgroundColor: CustomerThemePalette.elevatedSurface,
+    borderWidth: 1,
+    borderColor: CustomerThemePalette.warmBorder,
+    borderRadius: Radii.lg,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    marginBottom: 10,
+  },
+  sectionTitle: { fontFamily: Fonts.serif, fontSize: 19, color: Burgundy.cream },
   faqCard: {
     position: 'relative',
-    backgroundColor: Burgundy.glass,
+    backgroundColor: CustomerThemePalette.cardSurface,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
+    borderColor: CustomerThemePalette.warmBorder,
     borderRadius: Radii.xl,
     overflow: 'hidden',
     ...WebGlassStyle.card(Radii.xl),
@@ -144,9 +159,9 @@ const styles = StyleSheet.create({
     position: 'relative',
     overflow: 'hidden',
     marginTop: 18,
-    backgroundColor: Burgundy.goldSoft,
+    backgroundColor: CustomerThemePalette.elevatedSurface,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorderStrong,
+    borderColor: CustomerThemePalette.warmBorderStrong,
     borderRadius: Radii.xl,
     padding: 16,
     gap: 8,

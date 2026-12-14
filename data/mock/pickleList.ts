@@ -1307,7 +1307,51 @@ const ALL_56_PICKLES_BASE: CustomerProduct[] = [
   },
 ];
 
-export const ALL_56_PICKLES: CustomerProduct[] = ALL_56_PICKLES_BASE.map((product) => ({
-  ...product,
-  image: getPickleProImage(product.name) ?? product.image,
-}));
+const CATEGORY_INGREDIENT_FALLBACK: Record<string, string> = {
+  Mango: IMAGES.mango,
+  Lemon: IMAGES.lemon,
+  Gongura: IMAGES.market,
+  Chilli: IMAGES.chilli,
+  Amla: IMAGES.spices,
+  Tomato: IMAGES.tomato,
+  Special: IMAGES.chilli,
+  Prawns: IMAGES.market,
+  Fish: IMAGES.market,
+  Mutton: IMAGES.market,
+  Chicken: IMAGES.market,
+};
+
+export const ALL_56_PICKLES: CustomerProduct[] = ALL_56_PICKLES_BASE.map((product) => {
+  const jarImage = getPickleProImage(product.name) ?? product.image;
+  const ingredientImage = CATEGORY_INGREDIENT_FALLBACK[product.category] ?? IMAGES.spices;
+  return {
+    ...product,
+    image: jarImage,
+    galleryImages: [
+      {
+        id: `${product.id}-img-0`,
+        productId: product.id,
+        imageUrl: jarImage,
+        label: 'Product jar',
+        sortOrder: 0,
+        isPrimary: true,
+      },
+      {
+        id: `${product.id}-img-1`,
+        productId: product.id,
+        imageUrl: ingredientImage,
+        label: 'Key ingredient',
+        sortOrder: 1,
+        isPrimary: false,
+      },
+      {
+        id: `${product.id}-img-2`,
+        productId: product.id,
+        imageUrl: IMAGES.spices,
+        label: 'Whole spices',
+        sortOrder: 2,
+        isPrimary: false,
+      },
+    ],
+  };
+});

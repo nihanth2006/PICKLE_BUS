@@ -10,7 +10,10 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import {
+  CustomerThemePalette,
+  NewCustomerThemeCanvas,
+} from '@/components/common/newCustomerThemeCanvas';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { Button } from '@/components/common/Button';
 import { TopBar } from '@/components/common/TopBar';
@@ -55,7 +58,7 @@ export default function CustomerTasteResultsScreen() {
   }, [tasteProfile]);
 
   return (
-    <BurgundyCanvas style={styles.root}>
+    <NewCustomerThemeCanvas variant="taste" style={styles.root}>
       <TopBar title="Your taste matches" showBack />
       {loading ? (
         <View style={styles.center}>
@@ -71,11 +74,13 @@ export default function CustomerTasteResultsScreen() {
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-          <Text style={styles.heading}>Made for your taste</Text>
-          <Text style={styles.intro}>
-            Ranked by heat, tanginess, oil, hero ingredient, and garlic preference. Your jar size
-            is used separately to select available packs and prices.
-          </Text>
+          <View style={styles.headerCard}>
+            <Text style={styles.heading}>Made for your taste</Text>
+            <Text style={styles.intro}>
+              Ranked by heat, tanginess, oil, hero ingredient, and garlic preference. Your jar size
+              is used separately to select available packs and prices.
+            </Text>
+          </View>
 
           {!results?.hasPerfectTasteMatch && (
             <View style={styles.notice}>
@@ -169,7 +174,7 @@ export default function CustomerTasteResultsScreen() {
           ))}
         </ScrollView>
       )}
-    </BurgundyCanvas>
+    </NewCustomerThemeCanvas>
   );
 }
 
@@ -193,14 +198,21 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 8,
   },
-  heading: { fontFamily: Fonts.serif, fontSize: 28, color: Burgundy.cream },
+  headerCard: {
+    backgroundColor: CustomerThemePalette.elevatedSurface,
+    borderWidth: 1,
+    borderColor: CustomerThemePalette.warmBorder,
+    borderRadius: Radii.xl,
+    padding: 14,
+    marginBottom: 14,
+  },
+  heading: { fontFamily: Fonts.serif, fontSize: 26, color: CustomerThemePalette.ink },
   intro: {
     marginTop: 6,
-    marginBottom: 14,
     fontFamily: Fonts.sans,
     fontSize: 12,
     lineHeight: 18,
-    color: Burgundy.creamSoft,
+    color: CustomerThemePalette.inkMuted,
   },
   notice: {
     position: 'relative',
@@ -210,9 +222,9 @@ const styles = StyleSheet.create({
     gap: 9,
     borderRadius: Radii.md,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorderStrong,
+    borderColor: CustomerThemePalette.warmBorder,
     padding: 12,
-    backgroundColor: Burgundy.goldSoft,
+    backgroundColor: CustomerThemePalette.elevatedSurface,
     marginBottom: 10,
     ...WebGlassStyle.card(Radii.md),
   },
@@ -222,14 +234,17 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sans,
     fontSize: 10,
     lineHeight: 15,
-    color: Burgundy.creamMuted,
+    color: CustomerThemePalette.inkMuted,
+    backgroundColor: CustomerThemePalette.sectionSurface,
+    padding: 10,
+    borderRadius: 12,
   },
   card: {
     position: 'relative',
     overflow: 'hidden',
-    backgroundColor: Burgundy.glass,
+    backgroundColor: CustomerThemePalette.cardSurface,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
+    borderColor: CustomerThemePalette.warmBorder,
     borderRadius: Radii.xl,
     padding: 13,
     marginBottom: 12,

@@ -6,6 +6,7 @@ import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
 import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
+import { NewUserProfileAvatar } from '@/components/common/newUserProfileAvatar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
 import { useAppStore } from '@/store/useAppStore';
@@ -51,9 +52,15 @@ export default function SupplierProfileScreen() {
         <TopBar title="Supplier Profile" showBack avatarText={avatarInitials} />
         <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{avatarInitials}</Text>
-          </View>
+          <NewUserProfileAvatar
+            avatarUrl={customerUser?.avatarUrl}
+            gender={customerUser?.gender}
+            size={76}
+            showGlow
+            borderWidth={3}
+            style={{ marginBottom: 10 }}
+            testID="supplier-profile-avatar"
+          />
           <Text style={styles.name}>{orgName}</Text>
           <Text style={styles.sub}>{contact}</Text>
           <View style={{ marginTop: 8 }}>
@@ -223,15 +230,15 @@ const styles = StyleSheet.create({
   val: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.cream, textAlign: 'right', flex: 1, marginLeft: 12 },
   docRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 },
   docText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Burgundy.creamSoft, flex: 1 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(18,4,3,0.72)', justifyContent: 'flex-end', alignItems: 'center' },
+  backdrop: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.56)', justifyContent: 'flex-end', alignItems: 'center' },
   sheet: {
     width: '100%',
     maxWidth: 460,
     position: 'relative',
     overflow: 'hidden',
-    backgroundColor: 'rgba(66, 14, 13, 0.78)',
-    borderTopWidth: 1,
-    borderColor: Burgundy.glassBorderBright,
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 2,
+    borderColor: '#2563EB',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,

@@ -1,8 +1,7 @@
 import React from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BrandPalette, Fonts, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
 import { Button } from './Button';
-import { FrostedBackdrop } from './FrostedBackdrop';
 
 interface ConfirmDialogProps {
   visible: boolean;
@@ -29,10 +28,9 @@ export function ConfirmDialog({
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
       <Pressable style={styles.backdrop} onPress={onCancel}>
         <Pressable
-          style={[styles.card, WebGlassStyle.elevated(26)]}
+          style={[styles.card, WebGlassStyle.elevated()]}
           onPress={(e) => e.stopPropagation()}
         >
-          <FrostedBackdrop intensity={38} variant="elevated" highlightOpacity={0.26} />
           <Text style={styles.title}>{title}</Text>
           <Text style={styles.message}>{message}</Text>
           <View style={styles.actions}>
@@ -57,7 +55,7 @@ export function ConfirmDialog({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(18, 3, 3, 0.64)',
+    backgroundColor: 'rgba(15, 23, 42, 0.52)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
@@ -65,24 +63,25 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 360,
-    backgroundColor: 'rgba(84, 18, 16, 0.64)',
+    backgroundColor: BrandPalette.white,
     borderRadius: Radii.xl,
     padding: 20,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorderBright,
+    borderColor: BrandPalette.borderLight,
     overflow: 'hidden',
     position: 'relative',
+    ...Shadows.card,
   },
   title: {
     fontFamily: Fonts.serif,
     fontSize: 21,
-    color: Burgundy.cream,
+    color: BrandPalette.darkText,
     marginBottom: 8,
   },
   message: {
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Burgundy.creamSoft,
+    color: BrandPalette.textSecondary,
     lineHeight: 19,
     marginBottom: 18,
   },

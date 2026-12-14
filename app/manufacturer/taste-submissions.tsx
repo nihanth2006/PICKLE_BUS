@@ -391,7 +391,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Burgundy.glassBorderBright,
     borderRadius: Radii.md,
-    backgroundColor: 'rgba(66, 14, 13, 0.78)',
+    backgroundColor: '#FFFFFF',
     ...WebGlassStyle.elevated(24),
   },
   productOption: {

@@ -15,7 +15,8 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Burgundy, Fonts, Radii, StatusTone, WebGlassStyle } from '@/constants/theme';
+import { LinearGradient } from 'expo-linear-gradient';
+import { BrandPalette, Burgundy, Fonts, Radii, Shadows, StatusTone, WebGlassStyle, ZoneGradients } from '@/constants/theme';
 import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
@@ -33,6 +34,7 @@ import {
   VerificationAdminMember,
 } from '@/types';
 import { translateCategory, translateStatus, useTranslation } from '@/lib/i18n';
+import { useRootBackProtection } from '@/services/newAuthSecurityGuard';
 
 const STATUS_FILTERS: (ManufacturerApplicationStatus | 'All')[] = [
   'All',
@@ -85,6 +87,8 @@ export default function AdminManufacturerApprovalsScreen() {
   const customerUser = useAppStore((s) => s.customerUser);
   const showToast = useAppStore((s) => s.showToast);
   const signOut = useAppStore((s) => s.signOut);
+
+  useRootBackProtection('Super Admin');
 
   const isAdmin = Boolean(customerUser?.isAdmin || customerUser?.role === 'admin');
   const isSuperAdmin = Boolean(customerUser?.isSuperAdmin);
@@ -234,36 +238,45 @@ export default function AdminManufacturerApprovalsScreen() {
       />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.innerColumn}>
-          <View style={styles.headerRow}>
-            <View style={{ flex: 1 }}>
-              <View style={styles.roleHeadlineRow}>
-                <Text style={styles.title}>{t('manufacturer.catalog.adminApprovalsTitle')}</Text>
-                <StatusBadge
-                  label={translateStatus('ADMIN')}
-                  tone={isSuperAdmin ? 'green' : 'amber'}
-                />
+          {/* TOP EMERALD ZONE */}
+          <LinearGradient
+            colors={ZoneGradients.emeraldTop}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.emeraldHeaderCard}
+          >
+            <View style={styles.headerRow}>
+              <View style={{ flex: 1 }}>
+                <View style={styles.roleHeadlineRow}>
+                  <Text style={styles.title}>{t('manufacturer.catalog.adminApprovalsTitle')}</Text>
+                  <StatusBadge
+                    label={translateStatus('ADMIN')}
+                    tone={isSuperAdmin ? 'green' : 'amber'}
+                  />
+                </View>
+                <Text style={styles.sub}>
+                  {t('manufacturer.more.adminApprovalsSub')}
+                </Text>
               </View>
-              <Text style={styles.sub}>
-                {t('manufacturer.more.adminApprovalsSub')}
-              </Text>
+              <Button
+                title={t('actions.refresh')}
+                variant="ghost"
+                compact
+                loading={loading}
+                onPress={() => loadList()}
+              />
             </View>
-            <Button
-              title={t('actions.refresh')}
-              variant="secondary"
-              compact
-              loading={loading}
-              onPress={() => loadList()}
+
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder={t('actions.search')}
+              placeholderTextColor={BrandPalette.textMuted}
+              style={styles.searchInput}
             />
-          </View>
+          </LinearGradient>
 
-          <TextInput
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder={t('actions.search')}
-            placeholderTextColor={Burgundy.creamMuted}
-            style={styles.searchInput}
-          />
-
+          {/* MIDDLE BLUE FILTER BAR */}
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -760,20 +773,25 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
   },
+  emeraldHeaderCard: {
+    borderRadius: 22,
+    padding: 16,
+    gap: 12,
+    ...Shadows.card,
+  },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  title: { fontFamily: Fonts.serif, fontSize: 24, color: Burgundy.cream },
-  sub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted },
+  title: { fontFamily: Fonts.serif, fontSize: 23, color: BrandPalette.white },
+  sub: { fontFamily: Fonts.sans, fontSize: 12, color: 'rgba(255, 255, 255, 0.92)' },
   searchInput: {
     height: 44,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
+    borderColor: 'rgba(255, 255, 255, 0.45)',
     borderRadius: Radii.md,
-    backgroundColor: Burgundy.glassInput,
+    backgroundColor: BrandPalette.white,
     paddingHorizontal: 13,
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Burgundy.cream,
-    ...WebGlassStyle.input(16),
+    color: BrandPalette.darkText,
   },
   filterRow: { gap: 8, paddingVertical: 2 },
   filterChip: {
@@ -781,45 +799,45 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: Radii.pill,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
-    backgroundColor: Burgundy.glass,
+    borderColor: BrandPalette.borderBlue,
+    backgroundColor: BrandPalette.white,
   },
-  filterChipOn: { backgroundColor: Burgundy.chilliRed, borderColor: Burgundy.gold },
-  filterTxt: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Burgundy.creamMuted },
-  filterTxtOn: { color: Burgundy.cream, fontFamily: Fonts.sansBold },
+  filterChipOn: { backgroundColor: BrandPalette.blue, borderColor: BrandPalette.blueDark },
+  filterTxt: { fontFamily: Fonts.sansMedium, fontSize: 11, color: BrandPalette.textSecondary },
+  filterTxtOn: { color: BrandPalette.white, fontFamily: Fonts.sansBold },
   appCard: {
-    backgroundColor: Burgundy.glass,
+    backgroundColor: BrandPalette.white,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
+    borderColor: BrandPalette.border,
     borderRadius: Radii.lg,
     padding: 15,
     gap: 8,
     overflow: 'hidden',
     position: 'relative',
-    ...WebGlassStyle.card(20),
+    ...Shadows.card,
   },
   pressed: { opacity: 0.9 },
   appTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  appCompany: { fontFamily: Fonts.sansBold, fontSize: 15, color: Burgundy.cream },
-  appMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
+  appCompany: { fontFamily: Fonts.sansBold, fontSize: 15, color: BrandPalette.darkText },
+  appMeta: { fontFamily: Fonts.sans, fontSize: 11, color: BrandPalette.textSecondary },
   appBottom: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  inspectLink: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.goldLight },
+  inspectLink: { fontFamily: Fonts.sansBold, fontSize: 12, color: BrandPalette.blue },
   loadingBox: { padding: 30, alignItems: 'center' },
   emptyCard: {
-    backgroundColor: Burgundy.glass,
+    backgroundColor: BrandPalette.white,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
+    borderColor: BrandPalette.border,
     borderRadius: Radii.lg,
     padding: 22,
     alignItems: 'center',
     gap: 6,
     overflow: 'hidden',
     position: 'relative',
-    ...WebGlassStyle.card(20),
+    ...Shadows.card,
   },
-  emptyTitle: { fontFamily: Fonts.serif, fontSize: 19, color: Burgundy.cream },
-  emptySub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted, textAlign: 'center' },
-  errText: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.redText },
+  emptyTitle: { fontFamily: Fonts.serif, fontSize: 19, color: BrandPalette.darkText },
+  emptySub: { fontFamily: Fonts.sans, fontSize: 12, color: BrandPalette.textSecondary, textAlign: 'center' },
+  errText: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: BrandPalette.dangerDark },
   centerLock: {
     flex: 1,
     width: '100%',
@@ -830,11 +848,11 @@ const styles = StyleSheet.create({
     padding: 28,
     gap: 10,
   },
-  lockTitle: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.cream },
-  lockSub: { fontFamily: Fonts.sans, fontSize: 12, lineHeight: 18, color: Burgundy.creamMuted, textAlign: 'center' },
+  lockTitle: { fontFamily: Fonts.serif, fontSize: 22, color: BrandPalette.darkText },
+  lockSub: { fontFamily: Fonts.sans, fontSize: 12, lineHeight: 18, color: BrandPalette.textSecondary, textAlign: 'center' },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(18, 3, 3, 0.72)',
+    backgroundColor: 'rgba(15, 23, 42, 0.56)',
     justifyContent: 'center',
     padding: 16,
   },
@@ -843,18 +861,18 @@ const styles = StyleSheet.create({
     maxWidth: 460,
     maxHeight: '90%',
     alignSelf: 'center',
-    backgroundColor: 'rgba(66, 14, 13, 0.78)',
+    backgroundColor: BrandPalette.white,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorderBright,
+    borderColor: BrandPalette.border,
     borderRadius: Radii.xl,
     padding: 18,
     gap: 12,
     overflow: 'hidden',
     position: 'relative',
-    ...WebGlassStyle.elevated(28),
+    ...Shadows.elevated,
   },
   modalHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
-  modalTitle: { flex: 1, fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.cream },
+  modalTitle: { flex: 1, fontFamily: Fonts.serif, fontSize: 22, color: BrandPalette.darkText },
   detailBanner: {
     flexDirection: 'row',
     flexWrap: 'wrap',

@@ -7,9 +7,20 @@
     "scheme": "picklepro",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
+    "splash": {
+      "backgroundColor": "#FFF3DF",
+      "resizeMode": "contain"
+    },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.picklepro.intelligence"
+      "bundleIdentifier": "com.picklepro.intelligence",
+      "infoPlist": {
+        "LSApplicationQueriesSchemes": [
+          "tez",
+          "phonepe",
+          "paytmmp"
+        ]
+      }
     },
     "android": {
       "package": "com.picklepro.intelligence",
@@ -25,6 +36,9 @@
       "expo-router",
       "expo-font"
     ],
+    "extra": {
+      "apiBaseUrl": ""
+    },
     "experiments": {
       "typedRoutes": false
     }

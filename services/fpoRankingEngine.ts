@@ -94,6 +94,101 @@ function convertToRequestUnit(
   return { qty, price: pricePerIngUnit };
 }
 
+const PRODUCE_SYNONYMS: Record<string, string> = {
+  mangoes: 'mango',
+  kairi: 'mango',
+  chillies: 'chilli',
+  chilies: 'chilli',
+  chili: 'chilli',
+  chilly: 'chilli',
+  mirch: 'chilli',
+  mirchi: 'chilli',
+  lemons: 'lemon',
+  lime: 'lemon',
+  limes: 'lemon',
+  nimbu: 'lemon',
+  gingelly: 'sesame',
+  til: 'sesame',
+  amlas: 'amla',
+  gooseberry: 'amla',
+  haldi: 'turmeric',
+  methi: 'fenugreek',
+  jeera: 'cumin',
+  hing: 'asafoetida',
+  rai: 'mustard',
+  sarso: 'mustard',
+  lasun: 'garlic',
+  adrak: 'ginger',
+  imli: 'tamarind',
+  seed: 'seeds',
+};
+
+const PRODUCE_MODIFIERS = new Set([
+  'raw',
+  'fresh',
+  'organic',
+  'farm',
+  'grade',
+  'cleaned',
+  'whole',
+  'aged',
+  'cold',
+  'pressed',
+  'coldpressed',
+  'unrefined',
+  'filtered',
+  'pure',
+  'deseeded',
+  'seedless',
+  'peeled',
+  'dried',
+  'dry',
+  'green',
+  'red',
+  'yellow',
+  'bold',
+  'brown',
+  'wild',
+  'forest',
+  'cultivated',
+  'young',
+  'totapuri',
+  'guntur',
+  'sannam',
+  'teja',
+  'byadgi',
+  'kagzi',
+  'avakaya',
+  'natural',
+  'premium',
+  'extra',
+  'local',
+  'desi',
+  'tender',
+  'ripe',
+  'unripe',
+  'unpolished',
+  'crushed',
+  'split',
+  'roasted',
+  'sun',
+  'sundried',
+]);
+
+const FORM_DISCRIMINATORS = new Set([
+  'oil',
+  'powder',
+  'paste',
+  'seeds',
+  'salt',
+  'jaggery',
+  'vinegar',
+]);
+
+function canonicalTokens(value: string): string[] {
+  return tokenize(value).map((t) => PRODUCE_SYNONYMS[t] ?? t);
+}
+
 function ingredientMatchesRequest(
   ingredient: SupplierIngredient,
   reqMaterial: string,
@@ -106,15 +201,40 @@ function ingredientMatchesRequest(
   const candidate = norm(ingredient.name);
   if (!target || !candidate) return { matched: false, score: 0 };
   if (candidate === target) return { matched: true, score: 1 };
+
+  const reqTokens = canonicalTokens(target);
+  const candTokens = canonicalTokens(candidate);
+
+  // Prevent cross-form mismatches (e.g., Red Chilli Powder vs Green Chilli, Mustard Oil vs Mustard Seeds)
+  const reqForms = new Set(reqTokens.filter((t) => FORM_DISCRIMINATORS.has(t)));
+  const candForms = new Set(candTokens.filter((t) => FORM_DISCRIMINATORS.has(t)));
+  const formsCompatible =
+    reqForms.size === candForms.size &&
+    Array.from(reqForms).every((f) => candForms.has(f));
+
+  if (!formsCompatible) {
+    return { matched: false, score: 0 };
+  }
+
   if (candidate.includes(target) || target.includes(candidate)) {
     return { matched: true, score: 0.9 };
   }
-  const reqTokens = tokenize(target);
-  const candTokens = tokenize(candidate);
+
   const overlap = reqTokens.filter((t) => candTokens.includes(t));
   if (overlap.length > 0 && overlap.length >= Math.min(reqTokens.length, candTokens.length)) {
-    return { matched: true, score: 0.75 };
+    return { matched: true, score: 0.85 };
   }
+
+  // Strip cultivar/freshness modifiers and form words to compare core produce nouns
+  const reqCore = reqTokens.filter((t) => !PRODUCE_MODIFIERS.has(t) && !FORM_DISCRIMINATORS.has(t));
+  const candCore = candTokens.filter((t) => !PRODUCE_MODIFIERS.has(t) && !FORM_DISCRIMINATORS.has(t));
+  if (reqCore.length > 0 && candCore.length > 0) {
+    const coreOverlap = reqCore.filter((t) => candCore.includes(t));
+    if (coreOverlap.length > 0 && coreOverlap.length >= Math.min(reqCore.length, candCore.length)) {
+      return { matched: true, score: 0.8 };
+    }
+  }
+
   return { matched: false, score: 0 };
 }
 
@@ -648,12 +768,12 @@ export function evaluateFposForRequirement(
         status: 'PASS',
         detail: `₹${effectivePrice}/${req.unit} within ₹${req.maxPricePerUnit}/${req.unit} max budget`,
       };
-    } else if (effectivePrice <= Math.round(req.maxPricePerUnit * 1.15)) {
+    } else if (effectivePrice <= Math.round(req.maxPricePerUnit * 1.5)) {
       budgetCheck = {
         key: 'budget',
         label: 'Budget fit',
         status: 'PARTIAL',
-        detail: `₹${effectivePrice}/${req.unit} is slightly above ₹${req.maxPricePerUnit} budget (negotiable)`,
+        detail: `₹${effectivePrice}/${req.unit} is above ₹${req.maxPricePerUnit} target budget (negotiable via quote)`,
       };
     } else {
       budgetCheck = {

@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { Burgundy, Fonts } from '@/constants/theme';
+import { BrandPalette, Fonts } from '@/constants/theme';
 import { IMAGES } from '@/data/mock/images';
 
 interface BrandMarkProps {
@@ -10,11 +10,17 @@ interface BrandMarkProps {
   centered?: boolean;
 }
 
-export function BrandMark({ size = 'md', centered = false }: BrandMarkProps) {
+export function BrandMark({ light = false, size = 'md', centered = false }: BrandMarkProps) {
   const isSmall = size === 'sm';
   return (
     <View style={[styles.row, centered && styles.centeredRow]}>
-      <View style={[styles.jarFrame, isSmall && styles.jarFrameSm]}>
+      <View
+        style={[
+          styles.jarFrame,
+          isSmall && styles.jarFrameSm,
+          light && styles.jarFrameLight,
+        ]}
+      >
         <Image
           source={{ uri: IMAGES.brandJar }}
           style={styles.jarImg}
@@ -22,16 +28,30 @@ export function BrandMark({ size = 'md', centered = false }: BrandMarkProps) {
         />
       </View>
       <View style={styles.textCol}>
-        <Text style={[styles.teluguTitle, isSmall && styles.teluguTitleSm]} numberOfLines={1}>
+        <Text
+          style={[
+            styles.teluguTitle,
+            isSmall && styles.teluguTitleSm,
+            light && styles.teluguTitleLight,
+          ]}
+          numberOfLines={1}
+        >
           మా ఇంటి పచ్చళ్ళు
         </Text>
-        <Text style={[styles.englishTitle, isSmall && styles.englishTitleSm]} numberOfLines={1}>
+        <Text
+          style={[
+            styles.englishTitle,
+            isSmall && styles.englishTitleSm,
+            light && styles.englishTitleLight,
+          ]}
+          numberOfLines={1}
+        >
           MA INTI PACHALLU
         </Text>
         <View style={styles.flourishRow}>
-          <View style={styles.flourishLine} />
-          <View style={styles.flourishDiamond} />
-          <View style={styles.flourishLine} />
+          <View style={[styles.flourishLine, light && styles.flourishLineLight]} />
+          <View style={[styles.flourishDiamond, light && styles.flourishDiamondLight]} />
+          <View style={[styles.flourishLine, light && styles.flourishLineLight]} />
         </View>
       </View>
     </View>
@@ -52,13 +72,13 @@ const styles = StyleSheet.create({
     height: 36,
     borderRadius: 11,
     overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: Burgundy.glassBorderStrong,
-    backgroundColor: Burgundy.wineDeep,
-    shadowColor: '#F2B53A',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
+    borderWidth: 1.5,
+    borderColor: BrandPalette.emerald,
+    backgroundColor: BrandPalette.warmCream,
+  },
+  jarFrameLight: {
+    borderColor: 'rgba(255, 255, 255, 0.85)',
+    backgroundColor: BrandPalette.white,
   },
   jarFrameSm: {
     width: 30,
@@ -75,8 +95,11 @@ const styles = StyleSheet.create({
   teluguTitle: {
     fontFamily: Fonts.sansBold,
     fontSize: 10,
-    color: Burgundy.cream,
+    color: BrandPalette.emeraldDeep,
     letterSpacing: 0.2,
+  },
+  teluguTitleLight: {
+    color: '#FFF2D9',
   },
   teluguTitleSm: {
     fontSize: 9,
@@ -85,8 +108,11 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.serif,
     fontSize: 14,
     letterSpacing: 0.9,
-    color: Burgundy.goldLight,
+    color: BrandPalette.darkText,
     lineHeight: 16,
+  },
+  englishTitleLight: {
+    color: BrandPalette.white,
   },
   englishTitleSm: {
     fontSize: 12,
@@ -102,12 +128,18 @@ const styles = StyleSheet.create({
   flourishLine: {
     flex: 1,
     height: 1,
-    backgroundColor: 'rgba(242, 181, 58, 0.48)',
+    backgroundColor: BrandPalette.emeraldBorder,
+  },
+  flourishLineLight: {
+    backgroundColor: 'rgba(255, 255, 255, 0.55)',
   },
   flourishDiamond: {
     width: 4,
     height: 4,
-    backgroundColor: Burgundy.gold,
+    backgroundColor: BrandPalette.emerald,
     transform: [{ rotate: '45deg' }],
+  },
+  flourishDiamondLight: {
+    backgroundColor: BrandPalette.warmCream,
   },
 });

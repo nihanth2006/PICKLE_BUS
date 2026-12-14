@@ -6,6 +6,7 @@ import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
 import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
+import { NewUserProfileAvatar } from '@/components/common/newUserProfileAvatar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { useAppStore } from '@/store/useAppStore';
 
@@ -17,7 +18,6 @@ export default function SupplierMoreScreen() {
   const supplierProfile = useAppStore((s) => s.supplierProfile);
   const customerUser = useAppStore((s) => s.customerUser);
   const myFpoListings = useAppStore((s) => s.myFpoListings);
-  const incomingRequests = useAppStore((s) => s.incomingRequests);
 
   const orgName = supplierProfile?.orgName || customerUser?.fullName || 'GreenHarvest FPO';
   const contactPerson = supplierProfile?.contactPerson || customerUser?.fullName || 'FPO Coordinator';
@@ -35,7 +35,6 @@ export default function SupplierMoreScreen() {
       .join('') || 'FP';
 
   const pendingQuotes = quotations.filter((q) => q.status === 'NEW').length;
-  const newIncoming = incomingRequests.filter((r) => r.status === 'NEW' || r.status === 'VIEWED').length;
   const unpaidInvoices = invoices.filter((i) => i.status !== 'Paid').length;
   const unreadChats = conversations
     .filter((c) => c.roleContext === 'supplier')
@@ -48,16 +47,40 @@ export default function SupplierMoreScreen() {
     route: string;
   }[] = [
     {
+      icon: 'grid-outline',
+      title: 'Supplier Hub Command Center',
+      sub: 'Manage multi-godown raw material listings, stock reservations & enquiries',
+      route: '/supplier/newSupplierHubDashboard',
+    },
+    {
+      icon: 'add-circle-outline',
+      title: 'Add Raw Ingredient (15 Fields)',
+      sub: 'Publish harvest stock with photos and mandatory warehouse City & State',
+      route: '/supplier/newAddIngredient',
+    },
+    {
+      icon: 'business-outline',
+      title: 'My Godowns & Warehouses',
+      sub: 'Create or edit physical storage warehouses and sync stock locations',
+      route: '/supplier/newGodowns',
+    },
+    {
+      icon: 'chatbubbles-outline',
+      title: 'Supplier Business Chat Inbox',
+      sub: 'Direct private 1-to-1 negotiation threads with manufacturers',
+      route: '/supplier/newSupplierChatInbox',
+    },
+    {
+      icon: 'storefront-outline',
+      title: 'Incoming Manufacturer Requests',
+      sub: 'Browse & respond to manufacturer open raw material requirements',
+      route: '/supplier/newIncomingRequests',
+    },
+    {
       icon: 'megaphone-outline',
       title: 'Publish Raw Materials',
       sub: `${myFpoListings.length} active marketplace offers & certificates`,
       route: '/supplier/publish-raw-material',
-    },
-    {
-      icon: 'git-compare-outline',
-      title: 'Incoming Manufacturer Requests',
-      sub: `${newIncoming} new matched procurement request${newIncoming === 1 ? '' : 's'}`,
-      route: '/supplier/incoming-requests',
     },
     {
       icon: 'chatbubble-ellipses-outline',
@@ -112,9 +135,14 @@ export default function SupplierMoreScreen() {
           style={({ pressed }) => [styles.orgCard, pressed && styles.pressed]}
         >
           <FrostedBackdrop variant="elevated" intensity={28} />
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{initials}</Text>
-          </View>
+          <NewUserProfileAvatar
+            avatarUrl={customerUser?.avatarUrl}
+            gender={customerUser?.gender}
+            size={48}
+            showGlow={false}
+            borderWidth={2}
+            testID="supplier-more-avatar"
+          />
           <View style={styles.orgCopy}>
             <Text style={styles.orgName}>{orgName}</Text>
             <Text style={styles.orgMeta}>{contactPerson} · {locationText}</Text>

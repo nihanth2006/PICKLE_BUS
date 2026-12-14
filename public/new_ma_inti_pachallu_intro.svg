@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 640" width="360" height="640" role="img" aria-label="MA INTI PACHALLU 25-second continuous shadow-puppet brand story animation">
+  <title>MA INTI PACHALLU — From Fresh Ingredients to Your Family's Happiness</title>
+  <defs>
+    <radialGradient id="parchment" cx="50%" cy="42%" r="72%">
+      <stop offset="0%" stop-color="#FFFBF0" />
+      <stop offset="60%" stop-color="#FFF3DF" />
+      <stop offset="100%" stop-color="#F0D7B0" />
+    </radialGradient>
+    <linearGradient id="ribbonRed" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#7F0E12" />
+      <stop offset="50%" stop-color="#A8161A" />
+      <stop offset="100%" stop-color="#7F0E12" />
+    </linearGradient>
+    <style><![CDATA[
+      .world-pan { animation: panWorld 25s cubic-bezier(0.35, 0.04, 0.35, 0.96) forwards; }
+      .hills-pan { animation: panHills 25s linear forwards; }
+      .wheel-spin { animation: spinWheel 2.4s linear infinite; transform-box: fill-box; transform-origin: center; }
+      .steam-rise { animation: steamRise 2.8s ease-in-out infinite; }
+      .brand-fade { opacity: 0; animation: brandIn 1.6s ease-out 19.95s forwards; }
+      .story-fade { animation: worldDim 0.85s ease-in-out 19.45s forwards; }
+      @keyframes panWorld {
+        0% { transform: translateX(0px); }
+        20% { transform: translateX(-420px); }
+        44% { transform: translateX(-910px); }
+        60% { transform: translateX(-1360px); }
+        80% { transform: translateX(-1780px); }
+        100% { transform: translateX(-1880px); }
+      }
+      @keyframes panHills {
+        0% { transform: translateX(0px); }
+        100% { transform: translateX(-560px); }
+      }
+      @keyframes spinWheel {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+      @keyframes steamRise {
+        0% { transform: translateY(0px); opacity: 0; }
+        45% { opacity: 0.95; }
+        100% { transform: translateY(-28px); opacity: 0; }
+      }
+      @keyframes brandIn {
+        0% { opacity: 0; transform: scale(0.88); }
+        100% { opacity: 1; transform: scale(1); }
+      }
+      @keyframes worldDim {
+        to { opacity: 0; }
+      }
+    ]]></style>
+  </defs>
+
+  <rect width="360" height="640" fill="url(#parchment)" />
+
+  <!-- Distant Parallax Hills -->
+  <g class="hills-pan story-fade">
+    <path d="M-40,448 Q60,398 165,422 T380,414 T610,420 T840,404 T1060,422 L1060,448 Z" fill="#E9D3B1" />
+  </g>
+
+  <!-- Continuous Panoramic Shadow-Puppet World (Editable Vector Layers) -->
+  <g class="world-pan story-fade">
+    <!-- 1. Supplier Orchard & Farmer -->
+    <g id="scene-supplier" transform="translate(0, 448)">
+      <path d="M24,0 C26,-46 30,-88 44,-132 C60,-158 94,-172 134,-178 L136,-171 C100,-164 70,-150 54,-126 C46,-86 48,-46 52,0 Z" fill="#120C0A" />
+      <circle cx="46" cy="-158" r="26" fill="#120C0A" />
+      <circle cx="78" cy="-166" r="24" fill="#120C0A" />
+      <!-- Farmer with Mango Basket -->
+      <g transform="translate(175, 0)">
+        <path d="M-12,-46 L11,-46 L14,-24 C6,-20 -5,-20 -14,-24 Z" fill="#120C0A" />
+        <path d="M-11,-45 C-11,-66 -6,-77 3,-77 C11,-77 14,-66 12,-45 Z" fill="#120C0A" />
+        <circle cx="4" cy="-86" r="9.5" fill="#120C0A" />
+        <path d="M-8,-90 C-9,-101 5,-106 15,-98 L-6,-88 Z" fill="#120C0A" />
+        <path d="M16,-57 L52,-57 L46,-40 L22,-40 Z" fill="#120C0A" />
+        <ellipse cx="34" cy="-62" rx="14" ry="7" fill="#120C0A" />
+      </g>
+      <!-- Tractor with Ingredient Baskets -->
+      <g transform="translate(465, 0)">
+        <rect x="-82" y="-24" width="44" height="12" rx="2" fill="#120C0A" />
+        <path d="M-22,-22 L-22,-31 L-6,-31 L0,-36 L34,-36 C37,-36 39,-33 39,-30 L39,-14 L-22,-14 Z" fill="#120C0A" />
+        <rect x="24" y="-55" width="3.8" height="20" rx="1.5" fill="#120C0A" />
+        <g class="wheel-spin">
+          <circle cx="-12" cy="-18" r="18" fill="#120C0A" />
+          <circle cx="-12" cy="-18" r="10" fill="#FFF3DF" />
+          <line x1="-22" y1="-18" x2="-2" y2="-18" stroke="#120C0A" stroke-width="2" />
+        </g>
+        <g class="wheel-spin">
+          <circle cx="29" cy="-11" r="11" fill="#120C0A" />
+          <circle cx="29" cy="-11" r="6" fill="#FFF3DF" />
+        </g>
+      </g>
+    </g>
+
+    <!-- 2. Manufacturer Shed & Woman Stirring -->
+    <g id="scene-manufacturer" transform="translate(845, 448)">
+      <path d="M-130,-104 L0,-140 L130,-104 L126,-98 L0,-132 L-126,-98 Z" fill="#120C0A" />
+      <rect x="-114" y="-104" width="6" height="104" fill="#120C0A" />
+      <rect x="108" y="-104" width="6" height="104" fill="#120C0A" />
+      <path d="M-42,0 C-40,-22 -34,-42 -26,-54 L-6,-54 C-4,-38 -3,-18 -6,0 Z" fill="#120C0A" />
+      <circle cx="-15" cy="-88" r="11" fill="#120C0A" />
+      <circle cx="-27" cy="-86" r="6.5" fill="#120C0A" />
+      <circle cx="-25" cy="-86" r="2.8" fill="#FFF3DF" />
+      <path d="M2,-25 C2,-6 10,0 26,0 C42,0 50,-6 50,-25 Z" fill="#120C0A" />
+      <path class="steam-rise" d="M26,-36 Q32,-48 26,-60 T28,-78" fill="none" stroke="#120C0A" stroke-width="2.4" stroke-linecap="round" />
+      <rect x="64" y="-8" width="76" height="8" rx="3" fill="#120C0A" />
+      <rect x="68" y="-30" width="18" height="22" rx="4" fill="#120C0A" />
+      <rect x="92" y="-30" width="18" height="22" rx="4" fill="#120C0A" />
+      <rect x="116" y="-30" width="18" height="22" rx="4" fill="#120C0A" />
+    </g>
+
+    <!-- 3. Delivery Truck & Village Cottage -->
+    <g id="scene-delivery" transform="translate(1285, 448)">
+      <rect x="-86" y="-82" width="106" height="62" rx="5" fill="#120C0A" />
+      <text x="-25" y="-51" fill="#FFF3DF" font-size="9.6" font-weight="800" text-anchor="middle">MA INTI</text>
+      <text x="-25" y="-39" fill="#FFF3DF" font-size="9.6" font-weight="800" text-anchor="middle">PACHALLU</text>
+      <path d="M23,-68 L43,-68 C47,-68 50,-64 53,-53 L61,-30 L61,-18 L23,-18 Z" fill="#120C0A" />
+      <path d="M29,-62 L42,-62 L49,-44 L29,-44 Z" fill="#FFF3DF" />
+      <g class="wheel-spin">
+        <circle cx="-56" cy="-14" r="14" fill="#120C0A" />
+        <circle cx="-56" cy="-14" r="7" fill="#FFF3DF" />
+      </g>
+      <g class="wheel-spin">
+        <circle cx="38" cy="-14" r="14" fill="#120C0A" />
+        <circle cx="38" cy="-14" r="7" fill="#FFF3DF" />
+      </g>
+      <g transform="translate(310, 0)">
+        <rect x="-2" y="-44" width="60" height="44" fill="#120C0A" />
+        <polygon points="-10,-43 28,-74 66,-43" fill="#120C0A" />
+        <rect x="12" y="-27" width="14" height="27" fill="#FFF3DF" />
+      </g>
+    </g>
+
+    <!-- 4. Customer Happiness Family Scene -->
+    <g id="scene-customer" transform="translate(1862, 448)">
+      <circle cx="-78" cy="-74" r="14" fill="#120C0A" />
+      <circle cx="-16" cy="-46" r="12.5" fill="#120C0A" />
+      <circle cx="54" cy="-64" r="12.5" fill="#120C0A" />
+      <rect x="90" y="-32" width="22" height="24" rx="5" fill="#120C0A" />
+      <circle cx="112" cy="-88" r="18" fill="#F9C94E" stroke="#120C0A" stroke-width="2" />
+      <path d="M148,-46 C136,-56 136,-66 143,-66 C146,-66 148,-63 148,-63 C148,-63 150,-66 153,-66 C160,-66 160,-56 148,-46 Z" fill="#A8161A" />
+    </g>
+  </g>
+
+  <!-- Continuous Shadow Earth Ground -->
+  <rect x="0" y="447" width="360" height="193" fill="#120C0A" />
+
+  <!-- 5. Brand Reveal Lockup -->
+  <g id="scene-brand-reveal" class="brand-fade" style="transform-origin: 180px 300px;">
+    <g transform="translate(180, 294)">
+      <rect x="-101" y="-50" width="38" height="7" rx="3" fill="none" stroke="#A8161A" stroke-width="2.6" />
+      <path d="M-98,-37 C-106,-34 -108,-27 -108,-18 L-108,18 C-108,28 -100,32 -82,32 C-64,32 -56,28 -56,18 L-56,-18 C-56,-27 -58,-34 -66,-37" fill="none" stroke="#A8161A" stroke-width="2.8" />
+      <path d="M-42,-34 L22,-72 L86,-34" fill="none" stroke="#A8161A" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <text x="22" y="-6" fill="#A8161A" font-size="29" font-weight="800" text-anchor="middle" letter-spacing="1.4">MA INTI</text>
+      <text x="22" y="26" fill="#A8161A" font-size="29" font-weight="800" text-anchor="middle" letter-spacing="1.2">PACHALLU</text>
+    </g>
+    <polygon points="26,386 334,386 322,404 334,422 26,422 38,404" fill="url(#ribbonRed)" />
+    <text x="180" y="408" fill="#FFF3DF" font-size="11.8" font-weight="600" font-style="italic" text-anchor="middle">From Fresh Ingredients to Your Family's Happiness.</text>
+  </g>
+</svg>

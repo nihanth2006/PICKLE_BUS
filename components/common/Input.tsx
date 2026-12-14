@@ -8,8 +8,7 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
-import { FrostedBackdrop } from './FrostedBackdrop';
+import { BrandPalette, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
 
 interface InputProps extends TextInputProps {
   label?: string;
@@ -42,16 +41,11 @@ export function Input({
           multiline && styles.multilineBox,
           focused && styles.fieldFocused,
           !!error && styles.fieldError,
-          WebGlassStyle.input(18),
+          WebGlassStyle.input(),
         ]}
       >
-        <FrostedBackdrop
-          intensity={20}
-          variant="input"
-          highlightOpacity={focused ? 0.22 : 0.14}
-        />
         <TextInput
-          placeholderTextColor={Burgundy.creamMuted}
+          placeholderTextColor={BrandPalette.textMuted}
           multiline={multiline}
           onFocus={(e) => {
             setFocused(true);
@@ -86,14 +80,14 @@ const styles = StyleSheet.create({
   label: {
     fontFamily: Fonts.sansBold,
     fontSize: 12,
-    color: Burgundy.cream,
+    color: BrandPalette.darkText,
   },
   fieldBox: {
     minHeight: 46,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
+    borderColor: BrandPalette.borderMedium,
     borderRadius: Radii.md,
-    backgroundColor: Burgundy.glassInput,
+    backgroundColor: BrandPalette.white,
     paddingHorizontal: 13,
     flexDirection: 'row',
     alignItems: 'center',
@@ -106,17 +100,17 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   fieldFocused: {
-    borderColor: Burgundy.glassBorderStrong,
-    backgroundColor: 'rgba(116, 24, 20, 0.36)',
+    borderColor: BrandPalette.blue,
+    backgroundColor: BrandPalette.white,
   },
   fieldError: {
-    borderColor: Burgundy.redText,
+    borderColor: BrandPalette.danger,
   },
   input: {
     flex: 1,
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: Burgundy.cream,
+    color: BrandPalette.darkText,
     paddingVertical: 0,
   },
   multilineInput: {
@@ -126,11 +120,11 @@ const styles = StyleSheet.create({
   errorText: {
     fontFamily: Fonts.sans,
     fontSize: 11,
-    color: Burgundy.redText,
+    color: BrandPalette.dangerDark,
   },
   helperText: {
     fontFamily: Fonts.sans,
     fontSize: 11,
-    color: Burgundy.creamMuted,
+    color: BrandPalette.textMuted,
   },
 });

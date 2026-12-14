@@ -1,7 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Fonts, Radii, StatusColors, StatusTone, WebGlassStyle } from '@/constants/theme';
-import { FrostedBackdrop } from './FrostedBackdrop';
+import { Fonts, Radii, StatusColors, StatusTone } from '@/constants/theme';
 
 interface StatusBadgeProps {
   label: string;
@@ -9,16 +8,14 @@ interface StatusBadgeProps {
 }
 
 export function StatusBadge({ label, tone = 'green' }: StatusBadgeProps) {
-  const palette = StatusColors[tone];
+  const palette = StatusColors[tone] ?? StatusColors.green;
   return (
     <View
       style={[
         styles.badge,
         { backgroundColor: palette.bg, borderColor: palette.border },
-        WebGlassStyle.input(12),
       ]}
     >
-      <FrostedBackdrop intensity={14} variant="pill" highlightOpacity={0.18} />
       <Text style={[styles.text, { color: palette.text }]} numberOfLines={1}>
         {label}
       </Text>
@@ -36,13 +33,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     alignSelf: 'flex-start',
-    overflow: 'hidden',
-    position: 'relative',
   },
   text: {
     fontFamily: Fonts.sansBold,
     fontSize: 9,
-    letterSpacing: 0.6,
+    letterSpacing: 0.5,
     textTransform: 'uppercase',
   },
 });

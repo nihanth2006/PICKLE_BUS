@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -20,6 +20,14 @@ import { Button } from '@/components/common/Button';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { SectionTitle } from '@/components/common/SectionTitle';
 import { FilterChips } from '@/components/common/FilterChips';
+import { newBatchService } from '@/services/newBatchService';
+import {
+  SingleFlightBatchGuard,
+  buildBatchDetailsRoute,
+  buildConfirmedSimulatorBatchPayload,
+  validateSimulatorBatchConfirmation,
+  type ConfirmedSimulatorBatchPayload,
+} from '@/services/newCostSimulatorBatch';
 import { useAppStore } from '@/store/useAppStore';
 import { formatINR, formatWeight } from '@/utils/format';
 import { useTranslation } from '@/lib/i18n';
@@ -59,8 +67,14 @@ export default function CostSimulatorScreen() {
   const router = useRouter();
   const { t } = useTranslation();
   const showToast = useAppStore((s) => s.showToast);
+  const customerUser = useAppStore((s) => s.customerUser);
+  const manufacturerProfile = useAppStore((s) => s.manufacturerProfile);
   const manufacturerProducts = useAppStore((s) => s.manufacturerProducts);
   const createProductionBatch = useAppStore((s) => s.createProductionBatch);
+  const batchGuardRef = useRef(
+    new SingleFlightBatchGuard<{ payload: ConfirmedSimulatorBatchPayload; batchId: string; persistedToSupabase: boolean }>()
+  );
+  const submitLockRef = useRef(false);
 
   // Module 1: Product & Batch Input State
   const [selectedProductId, setSelectedProductId] = useState(DEFAULT_PRODUCTS[0].id);
@@ -218,42 +232,146 @@ export default function CostSimulatorScreen() {
     }
   };
 
+  const handleOpenApprovalModal = () => {
+    if (submitLockRef.current || submittingBatch) return;
+    batchGuardRef.current.reset();
+    setShowApprovalModal(true);
+  };
+
   // Handle Batch Approval & Generation (Module 7 & 8)
   const handleConfirmAndGenerateBatch = async () => {
-    setSubmittingBatch(true);
-    try {
-      const batchCode = `PP-${productName.slice(0, 3).toUpperCase()}-2026-${Math.floor(100 + Math.random() * 899)}`;
-      
-      // Create production batch in store / Supabase
-      createProductionBatch(
-        productName,
-        recipeVersion,
-        targetKg,
-        'R. Prasad (Plant Supervisor)'
-      );
+    if (submitLockRef.current) return;
 
-      // Update product price in store / Supabase
-      const mfgProduct = manufacturerProducts.find((p) => p.id === selectedProductId);
-      if (mfgProduct) {
-        await useAppStore.getState().upsertManufacturerProduct({
-          id: mfgProduct.id,
-          name: mfgProduct.name,
-          category: mfgProduct.category,
-          packagingSizes: mfgProduct.packagingSizes,
-          shelfLife: mfgProduct.shelfLife,
-          sellingPrice: Math.round(recommendedSellingPricePerJar),
-          isActive: mfgProduct.isActive,
-          imageUrl: mfgProduct.imageUrl,
+    const verifiedBy =
+      manufacturerProfile?.companyName ||
+      customerUser?.fullName ||
+      customerUser?.email ||
+      'R. Prasad (Plant Supervisor)';
+
+    const validationInput = {
+      productId: selectedProductId,
+      productName,
+      category,
+      recipeVersion,
+      targetKg,
+      packageGrams,
+      finishedJars,
+      manufacturingLocation,
+      ingredients,
+      expenses,
+      totalRawCost,
+      totalExpenseCost,
+      totalProductionCost,
+      costPerKg,
+      costPerJar,
+      selectedMarginPct,
+      recommendedSellingPricePerJar,
+      approvalNotes,
+      verifiedBy,
+    };
+
+    const validation = validateSimulatorBatchConfirmation(validationInput);
+    if (!validation.valid) {
+      showToast(validation.error || 'Please check batch inputs before confirming.');
+      return;
+    }
+
+    submitLockRef.current = true;
+    setSubmittingBatch(true);
+
+    try {
+      const guardResult = await batchGuardRef.current.runOnce(async () => {
+        const payload = buildConfirmedSimulatorBatchPayload(validationInput);
+
+        // 1. Create production batch in store & sync to production_batches
+        createProductionBatch(
+          payload.productName,
+          payload.recipeVersion,
+          payload.targetKg,
+          payload.verifiedBy,
+          {
+            id: payload.batchId,
+            productId: payload.productId,
+            recipeId: payload.recipeId,
+            productionLocation: payload.manufacturingLocation,
+            productionNotes: payload.approvalNotes,
+            lotsUsed: payload.ingredientSnapshot.map((ing, idx) => ({
+              ingredient: ing.name,
+              lotId: `COST-LOT-${idx + 1}`,
+              quantityLabel: `${ing.quantity} ${ing.unit}`,
+            })),
+            packagingPlan: {
+              packagingType: 'Glass Jar',
+              jarMaterial: 'Food-grade Amber/Clear Glass',
+              jarSize: `${payload.packageGrams} g`,
+              plannedJars: payload.finishedJars,
+              packagingMaterialLot: 'PKG-SIM-01',
+              labelVersion: payload.recipeVersion,
+              batchCode: payload.batchId,
+              storageInstructions: 'Cool dry ambient storage',
+              plannedDate: new Date().toISOString().slice(0, 10),
+            },
+          }
+        );
+
+        // 2. Save immutable verified snapshot to Supabase new_production_batches
+        const batchSaveRes = await newBatchService.saveBatchSnapshot({
+          batchId: payload.batchId,
+          productId: payload.productId,
+          pickleName: payload.productName,
+          recipeId: payload.recipeId,
+          recipeVersion: payload.recipeVersion,
+          ingredientSnapshot: payload.ingredientSnapshot,
+          verifiedBy: payload.verifiedBy,
+          targetKg: payload.targetKg,
+          packageGrams: payload.packageGrams,
+          finishedJars: payload.finishedJars,
+          manufacturingLocation: payload.manufacturingLocation,
+          totalProductionCost: payload.totalProductionCost,
+          costPerJar: payload.costPerJar,
+          selectedMarginPct: payload.selectedMarginPct,
+          recommendedSellingPricePerJar: payload.recommendedSellingPricePerJar,
+          approvalNotes: payload.approvalNotes,
+          expenses: payload.expenses,
         });
+
+        // 3. Update product selling price in store / Supabase
+        const mfgProduct = manufacturerProducts.find((p) => p.id === selectedProductId);
+        if (mfgProduct) {
+          await useAppStore.getState().upsertManufacturerProduct({
+            id: mfgProduct.id,
+            name: mfgProduct.name,
+            category: mfgProduct.category,
+            packagingSizes: mfgProduct.packagingSizes,
+            shelfLife: mfgProduct.shelfLife,
+            sellingPrice: Math.round(recommendedSellingPricePerJar),
+            isActive: mfgProduct.isActive,
+            imageUrl: mfgProduct.imageUrl,
+          });
+        }
+
+        return {
+          payload,
+          batchId: payload.batchId,
+          persistedToSupabase: Boolean(batchSaveRes.persistedToSupabase),
+        };
+      });
+
+      if (guardResult.status === 'skipped_in_flight' || !guardResult.result) {
+        return;
       }
 
-      showToast(`Batch ${batchCode} generated & price updated to ${formatINR(recommendedSellingPricePerJar)}`);
-      setSubmittingBatch(false);
+      const { payload, persistedToSupabase } = guardResult.result;
+      showToast(
+        `Batch ${payload.batchId} created & price updated to ${formatINR(recommendedSellingPricePerJar)}`
+      );
       setShowApprovalModal(false);
-      router.replace('/manufacturer/purchase-orders' as any);
+      router.push(buildBatchDetailsRoute(payload, persistedToSupabase) as any);
     } catch (e: any) {
-      setSubmittingBatch(false);
       showToast(e?.message ?? 'Failed to generate batch and update price');
+    } finally {
+      submitLockRef.current = false;
+      setSubmittingBatch(false);
     }
   };
 
@@ -509,7 +627,7 @@ export default function CostSimulatorScreen() {
             title={t('manufacturer.createBatch.reviewSectionRecipe')}
             variant="turmeric"
             fullWidth
-            onPress={() => setShowApprovalModal(true)}
+            onPress={handleOpenApprovalModal}
             style={{ marginTop: 12 }}
           />
         </View>
@@ -795,7 +913,7 @@ const styles = StyleSheet.create({
   actSub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft },
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(18, 4, 3, 0.72)',
+    backgroundColor: 'rgba(15, 23, 42, 0.56)',
     justifyContent: 'flex-end',
     alignItems: 'center',
   },
@@ -804,9 +922,9 @@ const styles = StyleSheet.create({
     maxWidth: 460,
     position: 'relative',
     overflow: 'hidden',
-    backgroundColor: 'rgba(66, 14, 13, 0.78)',
-    borderTopWidth: 1,
-    borderColor: Burgundy.glassBorderBright,
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 2,
+    borderColor: '#2563EB',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,

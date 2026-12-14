@@ -1,13 +1,12 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { Burgundy, Fonts, WebGlassStyle } from '@/constants/theme';
+import { BrandPalette, Fonts, Shadows, WebGlassStyle } from '@/constants/theme';
 import { getProductImageSource, IMAGES } from '@/data/mock/images';
 import { ComboOffer } from '@/data/mock/comboOffers';
 import { CustomerProduct } from '@/types';
 import { useAppStore } from '@/store/useAppStore';
 import { formatINR } from '@/utils/format';
-import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { useTranslation, translateProductName, translateWeight, translateCombo } from '@/lib/i18n';
 
 interface ComboOfferTileProps {
@@ -35,9 +34,7 @@ export function ComboOfferTile({ offer, products, width = 300 }: ComboOfferTileP
   const addToCartLabel = t('customer.home.addToCart', 'Add to cart');
 
   return (
-    <View style={[styles.card, { width }, WebGlassStyle.card(22)]}>
-      <FrostedBackdrop intensity={24} variant="default" highlightOpacity={0.22} />
-
+    <View style={[styles.card, { width }, WebGlassStyle.card()]}>
       <View style={styles.main}>
         <View style={styles.imageGroup}>
           {offer.items.map((item, index) => {
@@ -94,17 +91,13 @@ const styles = StyleSheet.create({
   card: {
     padding: 14,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorderBright,
-    borderRadius: 20,
-    backgroundColor: Burgundy.glass,
+    borderColor: BrandPalette.creamBorder,
+    borderRadius: 18,
+    backgroundColor: BrandPalette.warmCream,
     gap: 10,
     overflow: 'hidden',
     position: 'relative',
-    shadowColor: '#160303',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.36,
-    shadowRadius: 16,
-    elevation: 5,
+    ...Shadows.card,
   },
   main: { flexDirection: 'row', gap: 10 },
   imageGroup: { width: 92, height: 104, position: 'relative', overflow: 'hidden' },
@@ -114,9 +107,9 @@ const styles = StyleSheet.create({
     width: 56,
     height: 82,
     borderRadius: 10,
-    backgroundColor: Burgundy.wineDeep,
-    borderWidth: 1,
-    borderColor: Burgundy.glassBorderBright,
+    backgroundColor: BrandPalette.white,
+    borderWidth: 1.5,
+    borderColor: BrandPalette.white,
   },
   copy: { flex: 1, gap: 4 },
   badges: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 4 },
@@ -126,49 +119,42 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 8,
-    backgroundColor: Burgundy.amberBg,
+    backgroundColor: BrandPalette.purpleSoft,
     borderWidth: 1,
-    borderColor: Burgundy.amberBorder,
-    color: Burgundy.goldLight,
+    borderColor: BrandPalette.purpleBorder,
+    color: BrandPalette.purpleDark,
     fontFamily: Fonts.sansBold,
     fontSize: 9,
   },
   savingsBadge: {
-    color: Burgundy.mintText,
-    backgroundColor: Burgundy.mintBg,
+    color: BrandPalette.emeraldDeep,
+    backgroundColor: BrandPalette.emeraldSoft,
     borderWidth: 1,
-    borderColor: Burgundy.mintBorder,
+    borderColor: BrandPalette.emeraldBorder,
     paddingHorizontal: 7,
     paddingVertical: 3,
     borderRadius: 8,
     fontFamily: Fonts.sansBold,
     fontSize: 9,
   },
-  title: { color: Burgundy.cream, fontFamily: Fonts.serif, fontSize: 15 },
-  description: { color: Burgundy.creamSoft, fontFamily: Fonts.sans, fontSize: 10 },
-  itemName: { color: Burgundy.cream, fontFamily: Fonts.sans, fontSize: 10 },
+  title: { color: BrandPalette.darkText, fontFamily: Fonts.serif, fontSize: 15 },
+  description: { color: BrandPalette.textSecondary, fontFamily: Fonts.sans, fontSize: 10.5 },
+  itemName: { color: BrandPalette.darkText, fontFamily: Fonts.sansMedium, fontSize: 10 },
   footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 },
   priceGroup: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   originalPrice: {
-    color: Burgundy.creamMuted,
+    color: BrandPalette.textMuted,
     fontFamily: Fonts.sans,
     fontSize: 11,
     textDecorationLine: 'line-through',
   },
-  price: { color: Burgundy.goldLight, fontFamily: Fonts.sansBold, fontSize: 16 },
+  price: { color: BrandPalette.purpleDark, fontFamily: Fonts.sansBold, fontSize: 16 },
   addButton: {
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 999,
-    backgroundColor: Burgundy.creamBtnBg,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.72)',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.24,
-    shadowRadius: 4,
-    elevation: 2,
+    backgroundColor: BrandPalette.emerald,
   },
-  addButtonText: { color: Burgundy.creamBtnText, fontFamily: Fonts.sansBold, fontSize: 11 },
-  pressed: { opacity: 0.8 },
+  addButtonText: { color: BrandPalette.white, fontFamily: Fonts.sansBold, fontSize: 11 },
+  pressed: { opacity: 0.85 },
 });

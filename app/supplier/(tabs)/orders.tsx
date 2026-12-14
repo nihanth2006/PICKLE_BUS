@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
 import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
@@ -10,28 +10,61 @@ import { TabBar } from '@/components/common/TabBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { EmptyState } from '@/components/common/EmptyState';
 import { useAppStore } from '@/store/useAppStore';
+import { newPhase1InventoryService } from '@/services/newPhase1InventoryService';
+import { SupplierOrder } from '@/types';
 import { formatINR, formatWeight } from '@/utils/format';
 
 export default function SupplierOrdersScreen() {
   const router = useRouter();
-  const orders = useAppStore((s) => s.supplierOrders);
-  const [tab, setTab] = useState('NEW');
+  const storeOrders = useAppStore((s) => s.supplierOrders);
+  const [liveOrders, setLiveOrders] = useState<SupplierOrder[] | null>(null);
+  const [tab, setTab] = useState('CONFIRMED');
+
+  const loadSupplierOrders = useCallback(async () => {
+    const fetched = await newPhase1InventoryService.getPurchaseOrders('supplier');
+    setLiveOrders(fetched);
+  }, []);
+
+  useEffect(() => {
+    loadSupplierOrders();
+  }, [loadSupplierOrders]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadSupplierOrders();
+    }, [loadSupplierOrders])
+  );
+
+  const orders = liveOrders && liveOrders.length > 0 ? liveOrders : storeOrders;
+
+  const isCompletedStatus = (status: string) => {
+    const s = String(status || '').toUpperCase();
+    return s === 'COMPLETED' || s === 'RECEIVED' || s === 'PARTIALLY_RECEIVED';
+  };
+  const isPreparingOrTransitStatus = (status: string) => {
+    const s = String(status || '').toUpperCase();
+    return s === 'PREPARING' || s === 'DISPATCHED' || s === 'IN_TRANSIT' || s === 'DELIVERED';
+  };
+  const isConfirmedStatus = (status: string) => {
+    const s = String(status || '').toUpperCase();
+    return s === 'CONFIRMED' || s === 'ACCEPTED';
+  };
 
   const counts = useMemo(
     () => ({
-      NEW: orders.filter((o) => o.status === 'NEW').length,
-      CONFIRMED: orders.filter((o) => o.status === 'CONFIRMED').length,
-      PREPARING: orders.filter((o) => o.status === 'PREPARING' || o.status === 'DISPATCHED').length,
-      COMPLETED: orders.filter((o) => o.status === 'COMPLETED').length,
+      NEW: orders.filter((o) => String(o.status).toUpperCase() === 'NEW').length,
+      CONFIRMED: orders.filter((o) => isConfirmedStatus(o.status)).length,
+      PREPARING: orders.filter((o) => isPreparingOrTransitStatus(o.status)).length,
+      COMPLETED: orders.filter((o) => isCompletedStatus(o.status)).length,
     }),
     [orders]
   );
 
   const visibleOrders = useMemo(() => {
-    if (tab === 'PREPARING') {
-      return orders.filter((o) => o.status === 'PREPARING' || o.status === 'DISPATCHED');
-    }
-    return orders.filter((o) => o.status === tab);
+    if (tab === 'PREPARING') return orders.filter((o) => isPreparingOrTransitStatus(o.status));
+    if (tab === 'CONFIRMED') return orders.filter((o) => isConfirmedStatus(o.status));
+    if (tab === 'COMPLETED') return orders.filter((o) => isCompletedStatus(o.status));
+    return orders.filter((o) => String(o.status).toUpperCase() === tab);
   }, [orders, tab]);
 
   return (
@@ -59,9 +92,9 @@ export default function SupplierOrdersScreen() {
         ) : (
           visibleOrders.map((po) => {
             const tone =
-              po.status === 'COMPLETED'
+              isCompletedStatus(po.status)
                 ? 'green'
-                : po.status === 'NEW'
+                : String(po.status).toUpperCase() === 'NEW'
                 ? 'amber'
                 : 'blue';
             return (
@@ -108,7 +141,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingBottom: 116,
   },
-  heading: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.cream, marginTop: 14, marginBottom: 8 },
+  heading: {
+    fontFamily: Fonts.serif,
+    fontSize: 21,
+    color: Burgundy.cream,
+    marginTop: 14,
+    marginBottom: 10,
+    backgroundColor: 'rgba(255, 253, 247, 0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(184, 138, 86, 0.28)',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    overflow: 'hidden',
+  },
   card: {
     position: 'relative',
     overflow: 'hidden',

@@ -2,12 +2,14 @@ import React, { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BrandPalette, Fonts, Radii, ZoneGradients } from '@/constants/theme';
 import { useAppStore } from '@/store/useAppStore';
 import { supabase } from '@/lib/supabase';
 import { BrandMark } from './BrandMark';
-import { FrostedBackdrop } from './FrostedBackdrop';
+import { NewUserProfileAvatar } from './newUserProfileAvatar';
+import { countUnreadNotificationsForRole } from '@/services/procurementWorkflow';
 
 interface TopBarProps {
   title?: string;
@@ -17,6 +19,7 @@ interface TopBarProps {
   avatarText?: string;
   onAvatarPress?: () => void;
   onSignOutPress?: () => void;
+  rightAction?: React.ReactNode;
 }
 
 export function TopBar({
@@ -27,18 +30,25 @@ export function TopBar({
   avatarText,
   onAvatarPress,
   onSignOutPress,
+  rightAction,
 }: TopBarProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const role = useAppStore((s) => s.role);
   const cart = useAppStore((s) => s.cart);
   const notifications = useAppStore((s) => s.notifications);
+  const procurementNotifications = useAppStore((s) => s.procurementNotifications);
   const customerUser = useAppStore((s) => s.customerUser);
   const signOut = useAppStore((s) => s.signOut);
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [customerAccountModalOpen, setCustomerAccountModalOpen] = useState(false);
 
-  const unreadCount = notifications.filter((n) => n.role === role && n.unread).length;
+  const unreadCount = countUnreadNotificationsForRole(
+    notifications,
+    procurementNotifications,
+    role
+  );
   const cartCount = cart.reduce((sum, i) => sum + i.quantity, 0);
 
   const handleBack = () => {
@@ -57,9 +67,13 @@ export function TopBar({
       onAvatarPress();
       return;
     }
-    if (role === 'supplier') router.push('/supplier/profile');
-    else if (role === 'manufacturer') router.push('/manufacturer/profile');
-    else router.push('/customer/(tabs)/profile');
+    if (role === 'supplier') {
+      router.push('/supplier/profile');
+    } else if (role === 'manufacturer') {
+      router.push('/manufacturer/profile');
+    } else {
+      setCustomerAccountModalOpen(true);
+    }
   };
 
   const navigateFromDrawer = (path: string) => {
@@ -84,6 +98,7 @@ export function TopBar({
     role === 'manufacturer'
       ? [
           { icon: 'home-outline' as const, label: 'Production Floor', route: '/manufacturer/(tabs)' },
+          { icon: 'receipt-outline' as const, label: 'Customer Orders', route: '/manufacturer/newCustomerOrders' },
           { icon: 'storefront-outline' as const, label: 'Supplier Marketplace', route: '/manufacturer/supplier-marketplace' },
           { icon: 'git-compare-outline' as const, label: 'FPO Ranking & Quotes', route: '/manufacturer/quotation-comparison' },
           { icon: 'cart-outline' as const, label: 'Purchase Orders', route: '/manufacturer/purchase-orders' },
@@ -118,19 +133,31 @@ export function TopBar({
         style={[
           styles.container,
           { paddingTop: Math.max(insets.top, 8) + 4 },
-          WebGlassStyle.capsule(22),
         ]}
       >
-        <FrostedBackdrop intensity={32} variant="capsule" highlightOpacity={0.14} />
+        <LinearGradient
+          pointerEvents="none"
+          colors={ZoneGradients.emeraldTop}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={StyleSheet.absoluteFill}
+        />
 
-        <View style={styles.left}>
+        <View
+          style={[
+            styles.left,
+            Boolean(title) && (showCart || role === 'customer') && Boolean(customerUser)
+              ? styles.leftBalanced
+              : null,
+          ]}
+        >
           {showBack && (
             <Pressable
               onPress={handleBack}
               style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
               accessibilityLabel="Go back"
             >
-              <Ionicons name="chevron-back" size={23} color={Burgundy.cream} />
+              <Ionicons name="chevron-back" size={23} color={BrandPalette.white} />
             </Pressable>
           )}
         </View>
@@ -141,18 +168,27 @@ export function TopBar({
               {title}
             </Text>
           ) : (
-            <BrandMark centered size="sm" />
+            <BrandMark centered light size="sm" />
           )}
         </View>
 
         <View style={styles.right}>
+          {rightAction}
           <Pressable
             onPress={() => router.push('/shared/notifications')}
             style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
-            accessibilityLabel="Notifications"
+            accessibilityLabel={
+              unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'
+            }
           >
-            <Ionicons name="notifications-outline" size={21} color={Burgundy.cream} />
-            {unreadCount > 0 && <View style={styles.bellDot} />}
+            <Ionicons name="notifications-outline" size={21} color={BrandPalette.white} />
+            {unreadCount > 0 && (
+              <View style={styles.bellBadge}>
+                <Text style={styles.bellBadgeText}>
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </Text>
+              </View>
+            )}
           </Pressable>
 
           {onSignOutPress ? (
@@ -161,29 +197,56 @@ export function TopBar({
               style={({ pressed }) => [styles.signOutBtn, pressed && styles.pressed]}
               accessibilityLabel="Sign out"
             >
-              <Ionicons name="log-out-outline" size={18} color={Burgundy.cream} />
+              <Ionicons name="log-out-outline" size={17} color={BrandPalette.white} />
               <Text style={styles.signOutText}>Exit</Text>
             </Pressable>
           ) : showCart || role === 'customer' ? (
-            <Pressable
-              onPress={() => router.push('/customer/cart')}
-              style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
-              accessibilityLabel="Cart"
-            >
-              <Ionicons name="cart-outline" size={22} color={Burgundy.cream} />
-              {cartCount > 0 && (
-                <View style={styles.cartBadge}>
-                  <Text style={styles.cartBadgeText}>{cartCount}</Text>
-                </View>
-              )}
-            </Pressable>
+            <>
+              <Pressable
+                onPress={() => router.push('/customer/cart')}
+                style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
+                accessibilityLabel="Cart"
+              >
+                <Ionicons name="cart-outline" size={22} color={BrandPalette.white} />
+                {cartCount > 0 && (
+                  <View style={styles.cartBadge}>
+                    <Text style={styles.cartBadgeText}>{cartCount}</Text>
+                  </View>
+                )}
+              </Pressable>
+              <Pressable
+                onPress={handleAvatar}
+                style={({ pressed }) => [styles.headerAvatarBtn, pressed && styles.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel="Account profile"
+                testID="topbar-profile-avatar-btn"
+              >
+                <NewUserProfileAvatar
+                  avatarUrl={customerUser?.avatarUrl}
+                  gender={customerUser?.gender}
+                  size={32}
+                  showGlow={false}
+                  borderWidth={2}
+                  testID="topbar-user-avatar"
+                />
+              </Pressable>
+            </>
           ) : (
             <Pressable
               onPress={handleAvatar}
-              style={({ pressed }) => [styles.avatar, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.headerAvatarBtn, pressed && styles.pressed]}
+              accessibilityRole="button"
               accessibilityLabel="Account profile"
+              testID="topbar-profile-avatar-btn"
             >
-              <Text style={styles.avatarText}>{defaultAvatar}</Text>
+              <NewUserProfileAvatar
+                avatarUrl={customerUser?.avatarUrl}
+                gender={customerUser?.gender}
+                size={34}
+                showGlow={false}
+                borderWidth={2}
+                testID="topbar-user-avatar"
+              />
             </Pressable>
           )}
         </View>
@@ -198,37 +261,52 @@ export function TopBar({
         <Pressable style={styles.drawerOverlay} onPress={() => setMenuOpen(false)}>
           <View style={styles.drawerFrame} pointerEvents="box-none">
             <Pressable
-              style={[
-                styles.drawerCard,
-                { paddingTop: Math.max(insets.top, 16) + 10 },
-                WebGlassStyle.capsule(28),
-              ]}
+              style={styles.drawerCard}
               onPress={(e) => e.stopPropagation()}
             >
-              <FrostedBackdrop intensity={42} variant="dark" highlightOpacity={0.18} />
+              {/* Top Zone: Emerald Green Drawer Header */}
+              <View style={[styles.drawerTopZone, { paddingTop: Math.max(insets.top, 16) + 10 }]}>
+                <LinearGradient
+                  pointerEvents="none"
+                  colors={ZoneGradients.emeraldTop}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={StyleSheet.absoluteFill}
+                />
+                <View style={styles.drawerHeader}>
+                  <BrandMark light size="sm" />
+                  <Pressable
+                    onPress={() => setMenuOpen(false)}
+                    style={styles.closeBtn}
+                    accessibilityLabel="Close menu"
+                  >
+                    <Ionicons name="close" size={20} color={BrandPalette.white} />
+                  </Pressable>
+                </View>
 
-              <View style={styles.drawerHeader}>
-                <BrandMark size="sm" />
-                <Pressable
-                  onPress={() => setMenuOpen(false)}
-                  style={styles.closeBtn}
-                  accessibilityLabel="Close menu"
-                >
-                  <Ionicons name="close" size={20} color={Burgundy.cream} />
-                </Pressable>
+                {customerUser && (
+                  <View style={styles.drawerUserBox}>
+                    <NewUserProfileAvatar
+                      avatarUrl={customerUser.avatarUrl}
+                      gender={customerUser.gender}
+                      size={44}
+                      showGlow={false}
+                      borderWidth={2}
+                      testID="drawer-user-avatar"
+                    />
+                    <View style={styles.drawerUserCopy}>
+                      <Text style={styles.drawerUserName} numberOfLines={1}>
+                        {customerUser.fullName}
+                      </Text>
+                      <Text style={styles.drawerUserSub} numberOfLines={1}>
+                        {customerUser.email} · {role.toUpperCase()}
+                      </Text>
+                    </View>
+                  </View>
+                )}
               </View>
 
-              {customerUser && (
-                <View style={styles.drawerUserBox}>
-                  <Text style={styles.drawerUserName} numberOfLines={1}>
-                    {customerUser.fullName}
-                  </Text>
-                  <Text style={styles.drawerUserSub} numberOfLines={1}>
-                    {customerUser.email} · {role.toUpperCase()}
-                  </Text>
-                </View>
-              )}
-
+              {/* Middle Zone: Clean White & Blue Menu Items */}
               <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.drawerList}>
                 {drawerItems.map((item) => (
                   <Pressable
@@ -237,25 +315,104 @@ export function TopBar({
                     style={({ pressed }) => [styles.drawerRow, pressed && styles.drawerRowPressed]}
                   >
                     <View style={styles.drawerIconWrap}>
-                      <Ionicons name={item.icon} size={18} color={Burgundy.goldLight} />
+                      <Ionicons name={item.icon} size={18} color={BrandPalette.blue} />
                     </View>
                     <Text style={styles.drawerLabel}>{item.label}</Text>
-                    <Ionicons name="chevron-forward" size={15} color={Burgundy.creamMuted} />
+                    <Ionicons name="chevron-forward" size={15} color={BrandPalette.textMuted} />
                   </Pressable>
                 ))}
               </ScrollView>
 
+              {/* Bottom Zone: Purple Sign Out Footer */}
               <View style={[styles.drawerFooter, { paddingBottom: Math.max(insets.bottom, 16) }]}>
                 <Pressable
                   onPress={handleDrawerSignOut}
                   style={({ pressed }) => [styles.drawerSignOut, pressed && styles.pressed]}
                 >
-                  <Ionicons name="log-out-outline" size={18} color={Burgundy.cream} />
+                  <Ionicons name="log-out-outline" size={18} color={BrandPalette.white} />
                   <Text style={styles.drawerSignOutText}>Sign Out</Text>
                 </Pressable>
               </View>
             </Pressable>
           </View>
+        </Pressable>
+      </Modal>
+
+      {/* Customer Quick Profile & Sign Out Modal */}
+      <Modal
+        visible={customerAccountModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCustomerAccountModalOpen(false)}
+      >
+        <Pressable
+          style={styles.accountModalBackdrop}
+          onPress={() => setCustomerAccountModalOpen(false)}
+        >
+          <Pressable
+            style={styles.accountModalCard}
+            onPress={(e) => e.stopPropagation()}
+            testID="customer-account-modal"
+          >
+            <View style={styles.accountModalHeader}>
+              <NewUserProfileAvatar
+                avatarUrl={customerUser?.avatarUrl}
+                gender={customerUser?.gender}
+                size={68}
+                showGlow
+                borderWidth={3}
+                testID="topbar-modal-avatar"
+              />
+              <Text style={styles.accountModalName}>
+                {customerUser?.fullName?.trim() || 'PRASOONA'}
+              </Text>
+              <Text style={styles.accountModalSub}>
+                {customerUser?.email
+                  ? `${customerUser.email} • Customer Account`
+                  : 'prasoona1006@gmail.com • Customer Account'}
+              </Text>
+            </View>
+
+            <View style={styles.accountModalDivider} />
+
+            <Pressable
+              onPress={() => {
+                setCustomerAccountModalOpen(false);
+                router.push('/customer/(tabs)/profile');
+              }}
+              style={({ pressed }) => [
+                styles.accountModalViewProfileBtn,
+                pressed && styles.pressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="View full profile"
+            >
+              <Ionicons name="person-outline" size={17} color={BrandPalette.emerald} />
+              <Text style={styles.accountModalViewProfileText}>View full profile & orders</Text>
+              <Ionicons name="chevron-forward" size={16} color={BrandPalette.textMuted} />
+            </Pressable>
+
+            {/* Attached Sign Out Card */}
+            <Pressable
+              onPress={async () => {
+                setCustomerAccountModalOpen(false);
+                if (supabase) {
+                  await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+                }
+                signOut();
+                router.replace('/auth/login');
+              }}
+              style={({ pressed }) => [
+                styles.accountModalSignOutBtn,
+                pressed && styles.pressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Sign out"
+              testID="customer-modal-sign-out-btn"
+            >
+              <Text style={styles.accountModalSignOutText}>Sign out</Text>
+            </Pressable>
+          </Pressable>
         </Pressable>
       </Modal>
     </>
@@ -264,61 +421,75 @@ export function TopBar({
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: 'rgba(54, 11, 10, 0.42)',
+    backgroundColor: BrandPalette.emerald,
     paddingHorizontal: 14,
     paddingBottom: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 236, 214, 0.22)',
+    borderBottomColor: 'rgba(255, 255, 255, 0.22)',
     zIndex: 40,
     overflow: 'hidden',
     position: 'relative',
   },
   left: {
-    width: 68,
+    minWidth: 36,
     alignItems: 'flex-start',
+    justifyContent: 'center',
+  },
+  leftBalanced: {
+    minWidth: 96,
   },
   center: {
     flex: 1,
+    paddingHorizontal: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
   title: {
     textAlign: 'center',
     fontFamily: Fonts.serif,
-    fontSize: 18,
-    color: Burgundy.cream,
+    fontSize: 17,
+    color: BrandPalette.white,
   },
   right: {
-    width: 68,
+    minWidth: 68,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
     gap: 2,
+    flexShrink: 0,
   },
   iconBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 34,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
   },
   pressed: {
-    opacity: 0.72,
+    opacity: 0.78,
   },
-  bellDot: {
+  bellBadge: {
     position: 'absolute',
-    right: 7,
-    top: 7,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Burgundy.gold,
+    right: 1,
+    top: 1,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 9,
+    backgroundColor: BrandPalette.purple,
     borderWidth: 1.5,
-    borderColor: Burgundy.wineDark,
+    borderColor: BrandPalette.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  bellBadgeText: {
+    color: BrandPalette.white,
+    fontFamily: Fonts.sansBold,
+    fontSize: 9,
   },
   cartBadge: {
     position: 'absolute',
@@ -327,25 +498,30 @@ const styles = StyleSheet.create({
     minWidth: 17,
     height: 17,
     borderRadius: 9,
-    backgroundColor: Burgundy.chilliRed,
+    backgroundColor: BrandPalette.blue,
     borderWidth: 1.5,
-    borderColor: Burgundy.cream,
+    borderColor: BrandPalette.white,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 3,
   },
   cartBadgeText: {
-    color: '#FFFFFF',
+    color: BrandPalette.white,
     fontFamily: Fonts.sansBold,
     fontSize: 9,
   },
+  headerAvatarBtn: {
+    marginLeft: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   avatar: {
-    width: 32,
-    height: 32,
+    width: 34,
+    height: 34,
     borderRadius: 11,
-    backgroundColor: 'rgba(168, 22, 26, 0.78)',
-    borderWidth: 1,
-    borderColor: Burgundy.glassBorderStrong,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.72)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -354,25 +530,25 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     borderRadius: Radii.pill,
-    backgroundColor: 'rgba(168, 22, 26, 0.34)',
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
     borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
+    borderColor: 'rgba(255, 255, 255, 0.45)',
   },
   signOutText: {
-    color: Burgundy.cream,
+    color: BrandPalette.white,
     fontSize: 11,
     fontFamily: Fonts.sansBold,
   },
   avatarText: {
-    color: Burgundy.cream,
+    color: BrandPalette.white,
     fontFamily: Fonts.sansBold,
     fontSize: 11,
   },
   drawerOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(18, 3, 3, 0.64)',
+    backgroundColor: 'rgba(15, 23, 42, 0.48)',
     alignItems: 'center',
   },
   drawerFrame: {
@@ -385,49 +561,61 @@ const styles = StyleSheet.create({
     width: '82%',
     maxWidth: 330,
     height: '100%',
-    backgroundColor: 'rgba(62, 13, 11, 0.76)',
+    backgroundColor: BrandPalette.white,
     borderRightWidth: 1,
-    borderRightColor: Burgundy.glassBorderBright,
-    paddingHorizontal: 18,
+    borderRightColor: BrandPalette.borderLight,
     overflow: 'hidden',
     position: 'relative',
+  },
+  drawerTopZone: {
+    backgroundColor: BrandPalette.emerald,
+    paddingHorizontal: 18,
+    paddingBottom: 16,
+    position: 'relative',
+    overflow: 'hidden',
   },
   drawerHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 16,
+    marginBottom: 12,
   },
   closeBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(255, 243, 223, 0.14)',
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
     borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
+    borderColor: 'rgba(255, 255, 255, 0.4)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   drawerUserBox: {
-    backgroundColor: Burgundy.glass,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
     borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
-    borderRadius: 16,
+    borderColor: 'rgba(255, 255, 255, 0.35)',
+    borderRadius: 14,
     padding: 12,
-    marginBottom: 14,
+  },
+  drawerUserCopy: {
+    flex: 1,
   },
   drawerUserName: {
     fontFamily: Fonts.serif,
     fontSize: 17,
-    color: Burgundy.cream,
+    color: BrandPalette.white,
   },
   drawerUserSub: {
     fontFamily: Fonts.sans,
     fontSize: 11,
-    color: Burgundy.goldLight,
+    color: BrandPalette.warmCream,
     marginTop: 2,
   },
   drawerList: {
+    padding: 14,
     gap: 6,
     paddingBottom: 20,
   },
@@ -438,18 +626,19 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     paddingHorizontal: 10,
     borderRadius: 14,
-    backgroundColor: 'rgba(255, 243, 223, 0.08)',
+    backgroundColor: BrandPalette.canvasBg,
     borderWidth: 1,
-    borderColor: 'rgba(255, 236, 214, 0.12)',
+    borderColor: BrandPalette.borderLight,
   },
   drawerRowPressed: {
-    backgroundColor: 'rgba(168, 22, 26, 0.35)',
+    backgroundColor: BrandPalette.blueSoft,
+    borderColor: BrandPalette.blueBorder,
   },
   drawerIconWrap: {
     width: 34,
     height: 34,
     borderRadius: 10,
-    backgroundColor: 'rgba(242, 181, 58, 0.18)',
+    backgroundColor: BrandPalette.blueSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -457,19 +646,19 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: Fonts.sansMedium,
     fontSize: 13,
-    color: Burgundy.cream,
+    color: BrandPalette.darkText,
   },
   drawerFooter: {
+    paddingHorizontal: 16,
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: Burgundy.glassBorder,
+    borderTopColor: BrandPalette.purpleBorder,
+    backgroundColor: BrandPalette.purpleSoft,
   },
   drawerSignOut: {
     height: 44,
     borderRadius: Radii.pill,
-    backgroundColor: Burgundy.chilliRed,
-    borderWidth: 1,
-    borderColor: Burgundy.glassBorderStrong,
+    backgroundColor: BrandPalette.purple,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -478,6 +667,82 @@ const styles = StyleSheet.create({
   drawerSignOutText: {
     fontFamily: Fonts.sansBold,
     fontSize: 13,
-    color: Burgundy.cream,
+    color: BrandPalette.white,
+  },
+  accountModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  accountModalCard: {
+    width: '100%',
+    maxWidth: 340,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.15,
+    shadowRadius: 20,
+    elevation: 8,
+  },
+  accountModalHeader: {
+    alignItems: 'center',
+    gap: 8,
+    paddingBottom: 4,
+  },
+  accountModalName: {
+    fontFamily: Fonts.serif,
+    fontSize: 20,
+    color: '#1F2937',
+    textAlign: 'center',
+    marginTop: 4,
+  },
+  accountModalSub: {
+    fontFamily: Fonts.sans,
+    fontSize: 12,
+    color: '#4B5563',
+    textAlign: 'center',
+  },
+  accountModalDivider: {
+    height: 1,
+    backgroundColor: 'rgba(214, 184, 146, 0.35)',
+    marginVertical: 14,
+  },
+  accountModalViewProfileBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 11,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    backgroundColor: '#F0FDF4',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    gap: 10,
+    marginBottom: 10,
+  },
+  accountModalViewProfileText: {
+    flex: 1,
+    fontFamily: Fonts.sansBold,
+    fontSize: 12.5,
+    color: '#047857',
+  },
+  accountModalSignOutBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 13,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: 'rgba(220, 38, 38, 0.35)',
+    backgroundColor: 'rgba(254, 242, 242, 0.94)',
+  },
+  accountModalSignOutText: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 13,
+    color: '#DC2626',
   },
 });

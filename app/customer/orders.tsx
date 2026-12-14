@@ -1,9 +1,21 @@
-import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
+import { Ionicons } from '@expo/vector-icons';
 import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
-import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import {
+  CustomerThemePalette,
+  NewCustomerThemeCanvas,
+} from '@/components/common/newCustomerThemeCanvas';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { TabBar } from '@/components/common/TabBar';
@@ -11,21 +23,80 @@ import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/common/EmptyState';
 import { useAppStore } from '@/store/useAppStore';
+import { supabase } from '@/lib/supabase';
 import { formatINR } from '@/utils/format';
 import { getProductImageSource } from '@/data/mock/images';
 import { translateProductName, useTranslation } from '@/lib/i18n';
+import {
+  getOrderStatusLabel,
+  type CanonicalOrderStatus,
+  type ManagedCustomerOrder,
+} from '@/services/newCustomerOrderRules';
+import { fetchCustomerMyOrders } from '@/services/newCustomerOrderService';
+
+function isCancelledStatus(status: CanonicalOrderStatus): boolean {
+  return ['CANCELLED', 'REJECTED', 'RETURNED', 'RETURN_REQUESTED'].includes(status);
+}
 
 export default function CustomerOrdersScreen() {
   const router = useRouter();
   const { t } = useTranslation();
   const language = useAppStore((s) => s.language);
-  const orders = useAppStore((s) => s.customerOrders);
+  const customerUser = useAppStore((s) => s.customerUser);
+  const [orders, setOrders] = useState<ManagedCustomerOrder[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState('active');
 
+  const loadOrders = useCallback(async (isPull = false) => {
+    if (isPull) setRefreshing(true);
+    else setLoading(true);
+    setError(null);
+    try {
+      const liveOrders = await fetchCustomerMyOrders();
+      setOrders(liveOrders);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to load your live orders.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadOrders(false);
+    }, [loadOrders])
+  );
+
+  // Realtime status sync when Manufacturer updates any of this customer's orders
+  useEffect(() => {
+    if (!supabase || !customerUser?.id) return;
+    const channel = supabase
+      .channel(`customer-my-orders-${customerUser.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'customer_orders',
+          filter: `user_id=eq.${customerUser.id}`,
+        },
+        () => {
+          loadOrders(true);
+        }
+      )
+      .subscribe();
+    return () => {
+      supabase?.removeChannel(channel);
+    };
+  }, [customerUser?.id, loadOrders]);
+
   const filtered = orders.filter((o) => {
-    if (tab === 'active') return o.status === 'IN TRANSIT' || o.status === 'DISPATCHED' || o.status === 'CONFIRMED';
     if (tab === 'delivered') return o.status === 'DELIVERED';
-    return o.status === 'CANCELLED';
+    if (tab === 'cancelled') return isCancelledStatus(o.status);
+    return o.status !== 'DELIVERED' && !isCancelledStatus(o.status);
   });
 
   const tabLabel =
@@ -36,9 +107,33 @@ export default function CustomerOrdersScreen() {
       : t('customer.orders.cancelled', 'Cancelled');
 
   return (
-    <BurgundyCanvas style={styles.root}>
-      <TopBar title={t('customer.orders.title', 'My orders')} showBack showCart />
-      <ScrollView contentContainerStyle={styles.scroll}>
+    <NewCustomerThemeCanvas variant="orders" style={styles.root}>
+      <TopBar
+        title={t('customer.orders.title', 'My orders')}
+        showBack
+        showCart
+        rightAction={
+          <Pressable
+            onPress={() => loadOrders(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Refresh my orders"
+            testID="customer-orders-refresh-btn"
+            style={styles.refreshBtn}
+          >
+            <Ionicons name="refresh" size={18} color={Burgundy.cream} />
+          </Pressable>
+        }
+      />
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => loadOrders(true)}
+            tintColor={Burgundy.goldLight}
+          />
+        }
+      >
         <TabBar
           activeKey={tab}
           onSelect={setTab}
@@ -49,19 +144,39 @@ export default function CustomerOrdersScreen() {
           ]}
         />
 
-        {filtered.length === 0 ? (
-          <EmptyState
-            icon="receipt-outline"
-            title={t('customer.orders.emptyTabTitle', 'No {{tab}} orders', { tab: tabLabel })}
-            description={t('customer.orders.emptyDesc', 'Your pickle orders and live status timelines will appear here.')}
-            actionLabel={t('customer.orders.explorePickles', 'Browse pickles')}
-            onAction={() => router.push('/customer/(tabs)/explore')}
-          />
+        {loading ? (
+          <View style={[styles.stateCard, styles.centerBox]}>
+            <ActivityIndicator color={Burgundy.goldLight} size="large" />
+            <Text style={styles.centerText}>Loading your live orders...</Text>
+          </View>
+        ) : error ? (
+          <View style={styles.stateCard}>
+            <EmptyState
+              icon="alert-circle-outline"
+              title="Could not load orders"
+              description={error}
+              actionLabel="Try Again"
+              onAction={() => loadOrders(false)}
+            />
+          </View>
+        ) : filtered.length === 0 ? (
+          <View style={styles.stateCard}>
+            <EmptyState
+              icon="receipt-outline"
+              title={t('customer.orders.emptyTabTitle', 'No {{tab}} orders', { tab: tabLabel })}
+              description={t(
+                'customer.orders.emptyDesc',
+                'Your pickle orders and live manufacturer delivery updates will appear here.'
+              )}
+              actionLabel={t('customer.orders.explorePickles', 'Browse pickles')}
+              onAction={() => router.push('/customer/(tabs)/explore')}
+            />
+          </View>
         ) : (
           filtered.map((order) => {
             const firstItem = order.items[0];
             const isDelivered = order.status === 'DELIVERED';
-            const isCancelled = order.status === 'CANCELLED';
+            const isCancelled = isCancelledStatus(order.status);
             return (
               <Pressable
                 key={order.id}
@@ -71,40 +186,54 @@ export default function CustomerOrdersScreen() {
                 <FrostedBackdrop />
                 <View style={styles.cardTop}>
                   <Text style={styles.orderId}>
-                    {t('customer.orders.orderPrefix', 'ORDER #{{id}}', { id: order.id })}
+                    {t('customer.orders.orderPrefix', 'ORDER #{{id}}', { id: order.orderNumber })}
                   </Text>
                   <StatusBadge
-                    label={order.status}
-                    tone={isDelivered ? 'green' : isCancelled ? 'red' : 'blue'}
+                    label={getOrderStatusLabel(order.status)}
+                    tone={isDelivered ? 'green' : isCancelled ? 'red' : 'amber'}
                   />
                 </View>
 
                 <Text style={styles.headline}>
                   {isDelivered
-                    ? t('customer.orders.deliveredDate', 'Delivered {{date}}', { date: order.expectedDate })
+                    ? `Delivered · ${order.deliveredAt ? order.deliveredAt.slice(0, 10) : order.dateLabel}`
                     : isCancelled
-                    ? t('customer.orders.cancelledDate', 'Order cancelled · {{date}}', { date: order.date })
-                    : t('customer.orders.arrivingDate', 'Arriving {{date}}', { date: order.expectedDate })}
+                    ? `${getOrderStatusLabel(order.status)} · ${order.dateLabel}`
+                    : `Expected by ${order.expectedDate || order.dateLabel}`}
                 </Text>
 
                 <View style={styles.itemRow}>
                   {firstItem && (
-                    <Image source={getProductImageSource(firstItem.image)} style={styles.thumb} contentFit="cover" />
+                    <Image
+                      source={getProductImageSource(firstItem.image)}
+                      style={styles.thumb}
+                      contentFit="cover"
+                    />
                   )}
                   <View style={styles.itemCopy}>
-                    <Text style={styles.itemName}>
-                      {order.items.length > 1
-                        ? t('customer.orders.itemsCount', '{{count}} items', { count: order.items.length })
-                        : translateProductName(firstItem?.name || '', language)}
+                    <Text style={styles.itemName} numberOfLines={2}>
+                      {order.items
+                        .map(
+                          (it) =>
+                            `${translateProductName(it.name, language)} (${it.sizeLabel} × ${it.quantity})`
+                        )
+                        .join(', ')}
                     </Text>
                     <Text style={styles.itemSub}>
-                      {formatINR(order.total)} · {order.paymentMethod}
+                      {formatINR(order.total)} · {order.paymentMethod} ({order.paymentStatus})
                     </Text>
+                    <Text style={styles.makerSub}>Fulfilled by {order.manufacturerName}</Text>
                   </View>
                 </View>
 
                 {isDelivered ? (
                   <View style={{ gap: 8 }}>
+                    <Button
+                      title="View Order & Download Invoice"
+                      fullWidth
+                      compact
+                      onPress={() => router.push(`/customer/order/${order.id}`)}
+                    />
                     <Button
                       title={t('customer.orders.shareTasteFeedback', 'Share Taste Feedback')}
                       variant="turmeric"
@@ -117,82 +246,89 @@ export default function CustomerOrdersScreen() {
                         })
                       }
                     />
-                    <View style={styles.btnRow}>
-                      <View style={styles.halfBtn}>
-                        <Button
-                          title={t('customer.orders.requestReturn', 'Return / refund')}
-                          variant="secondary"
-                          compact
-                          onPress={() =>
-                            router.push({
-                              pathname: '/customer/returns',
-                              params: { orderId: order.id },
-                            })
-                          }
-                        />
-                      </View>
-                      <View style={styles.halfBtn}>
-                        <Button
-                          title={t('customer.orders.reportIssue', 'Report issue')}
-                          variant="secondary"
-                          compact
-                          onPress={() =>
-                            router.push({
-                              pathname: '/customer/complaints',
-                              params: { orderId: order.id },
-                            })
-                          }
-                        />
-                      </View>
-                    </View>
                   </View>
                 ) : isCancelled ? (
                   <Button
-                    title={t('customer.orders.viewDetails', 'View details')}
+                    title={t('customer.orders.viewDetails', 'View details & invoice')}
                     variant="secondary"
                     fullWidth
                     compact
                     onPress={() => router.push(`/customer/order/${order.id}`)}
                   />
                 ) : (
-                  <Button
-                    title={t('customer.orders.track', 'Track order')}
-                    fullWidth
-                    compact
-                    onPress={() => router.push(`/customer/tracking/${order.id}`)}
-                  />
+                  <View style={styles.btnRow}>
+                    <View style={styles.halfBtn}>
+                      <Button
+                        title={t('customer.orders.track', 'Track order')}
+                        fullWidth
+                        compact
+                        onPress={() => router.push(`/customer/tracking/${order.id}`)}
+                      />
+                    </View>
+                    <View style={styles.halfBtn}>
+                      <Button
+                        title="Details & Invoice"
+                        variant="secondary"
+                        fullWidth
+                        compact
+                        onPress={() => router.push(`/customer/order/${order.id}`)}
+                      />
+                    </View>
+                  </View>
                 )}
               </Pressable>
             );
           })
         )}
       </ScrollView>
-    </BurgundyCanvas>
+    </NewCustomerThemeCanvas>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
   scroll: { paddingHorizontal: 18, paddingBottom: 28 },
+  refreshBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: Burgundy.glassCapsule,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stateCard: {
+    marginTop: 14,
+    borderRadius: Radii.xl,
+    backgroundColor: CustomerThemePalette.elevatedSurface,
+    borderWidth: 1,
+    borderColor: CustomerThemePalette.warmBorder,
+    paddingHorizontal: 10,
+    ...WebGlassStyle.card(Radii.xl),
+  },
+  centerBox: { paddingVertical: 48, alignItems: 'center', gap: 10 },
+  centerText: { fontFamily: Fonts.sans, fontSize: 13, color: Burgundy.creamSoft },
   card: {
     position: 'relative',
     overflow: 'hidden',
-    backgroundColor: Burgundy.glass,
+    backgroundColor: CustomerThemePalette.cardSurface,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
+    borderColor: CustomerThemePalette.warmBorder,
     borderRadius: Radii.xl,
     padding: 14,
     marginBottom: 12,
     ...WebGlassStyle.card(Radii.xl),
   },
-  cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  orderId: { fontFamily: Fonts.sansBold, fontSize: 10, color: Burgundy.goldLight, letterSpacing: 0.7 },
-  headline: { fontFamily: Fonts.serif, fontSize: 19, color: Burgundy.cream, marginTop: 8 },
+  cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  orderId: { fontFamily: Fonts.sansBold, fontSize: 10.5, color: Burgundy.goldLight, letterSpacing: 0.7 },
+  headline: { fontFamily: Fonts.serif, fontSize: 18, color: Burgundy.cream, marginTop: 8 },
   itemRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 12 },
   thumb: { width: 56, height: 56, borderRadius: 10, backgroundColor: Burgundy.wineDeep },
   itemCopy: { flex: 1, gap: 3 },
   itemName: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
-  itemSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
+  itemSub: { fontFamily: Fonts.sans, fontSize: 11.5, color: Burgundy.creamSoft },
+  makerSub: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Burgundy.goldLight },
   btnRow: { flexDirection: 'row', gap: 8 },
   halfBtn: { flex: 1 },
 });

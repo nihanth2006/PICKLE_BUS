@@ -3,7 +3,6 @@ import {
   CustomerProduct,
   ProductionBatch,
   QuotationRequest,
-  SupplierIngredient,
 } from '@/types';
 import { b2bSupabaseRepository } from './b2bSupabaseRepository';
 import { customerSupabaseRepository } from './customerSupabaseRepository';
@@ -30,15 +29,6 @@ export const productRepository = {
   async getById(id: string): Promise<CustomerProduct | undefined> {
     const products = await this.list();
     return products.find((p) => p.id === id);
-  },
-};
-
-export const inventoryRepository = {
-  async listSupplierLots(): Promise<SupplierIngredient[]> {
-    return useAppStore.getState().supplierIngredients;
-  },
-  async getSupplierLotById(id: string): Promise<SupplierIngredient | undefined> {
-    return useAppStore.getState().supplierIngredients.find((i) => i.id === id);
   },
 };
 

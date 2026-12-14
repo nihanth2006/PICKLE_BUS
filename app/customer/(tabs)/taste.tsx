@@ -1,9 +1,13 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
-import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import {
+  CustomerThemePalette,
+  NewCustomerThemeCanvas,
+} from '@/components/common/newCustomerThemeCanvas';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
@@ -28,6 +32,7 @@ export default function CustomerTasteMatcherScreen() {
     {
       key: 'heatLevel' as const,
       emoji: '🌶️',
+      bannerImage: '/assets/aistudio/Spicy_Chili_Surprise_Banner_8155abb2.png',
       title: t('customer.taste.questions.heatLevel.title', 'How much heat makes you happy?'),
       subtitle: t('customer.taste.questions.heatLevel.subtitle', 'Choose the level you usually enjoy. You can update this later.'),
       options: [
@@ -40,6 +45,7 @@ export default function CustomerTasteMatcherScreen() {
     {
       key: 'tanginess' as const,
       emoji: '🍋',
+      bannerImage: '/assets/aistudio/Tangy_Lemon_Delight_b5fb0438.png',
       title: t('customer.taste.questions.tanginess.title', 'What level of tanginess do you prefer?'),
       subtitle: t('customer.taste.questions.tanginess.subtitle', 'From mellow sun-cured fruit to crisp sour punch.'),
       options: [
@@ -51,6 +57,7 @@ export default function CustomerTasteMatcherScreen() {
     {
       key: 'oilBase' as const,
       emoji: '🫙',
+      bannerImage: '/assets/aistudio/Traditional_Oils_Tastefully_Presented_f06c3628.png',
       title: t('customer.taste.questions.oilBase.title', 'Preferred traditional oil base?'),
       subtitle: t('customer.taste.questions.oilBase.subtitle', 'Regional recipes use distinct cold-pressed oils.'),
       options: [
@@ -62,6 +69,7 @@ export default function CustomerTasteMatcherScreen() {
     {
       key: 'favouriteBase' as const,
       emoji: '🥭',
+      bannerImage: '/assets/aistudio/Which_Pickle_Should_I_Choose__bb8799ea.png',
       title: t('customer.taste.questions.favouriteBase.title', 'Which hero ingredients sound best?'),
       subtitle: t('customer.taste.questions.favouriteBase.subtitle', 'Choose one or more bases you enjoy in daily meals.'),
       options: [
@@ -76,6 +84,8 @@ export default function CustomerTasteMatcherScreen() {
     {
       key: 'garlicPreference' as const,
       emoji: '🧄',
+      bannerImage: '/assets/aistudio/Choose_Garlic_or_Not__c5a458f7.png',
+      bannerFit: 'contain' as const,
       title: t('customer.taste.questions.garlicPreference.title', 'How about crushed garlic?'),
       subtitle: t('customer.taste.questions.garlicPreference.subtitle', 'Choose whether you enjoy garlic tempering.'),
       options: [
@@ -86,6 +96,7 @@ export default function CustomerTasteMatcherScreen() {
     {
       key: 'jarSize' as const,
       emoji: '📦',
+      bannerImage: '/assets/aistudio/Which_Jar_Size_Should_You_Choose__fe4cf985.png',
       title: t('customer.taste.questions.jarSize.title', 'Usual household jar size?'),
       subtitle: t('customer.taste.questions.jarSize.subtitle', 'Helps us highlight your best value pack.'),
       options: [
@@ -136,32 +147,54 @@ export default function CustomerTasteMatcherScreen() {
   };
 
   return (
-    <BurgundyCanvas themeKey="taste">
+    <NewCustomerThemeCanvas variant="taste">
       <TopBar title={t('customer.taste.title', 'Taste matcher')} showBack />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <View style={styles.progressRow}>
-          <Text style={styles.progressKicker}>{t('customer.taste.kicker', 'YOUR TASTE PROFILE')}</Text>
-          <Text style={styles.progressCount}>
-            {t('customer.taste.progressCount', '{{current}} of {{total}}', { current: step + 1, total: QUESTIONS.length })}
-          </Text>
-        </View>
-        <View style={styles.track}>
-          <View
-            style={[
-              styles.fill,
-              { width: `${Math.round(((step + 1) / QUESTIONS.length) * 100)}%` },
-            ]}
-          />
-        </View>
-
-        <View style={[styles.visualBox, WebGlassStyle.elevated(24)]}>
-          <FrostedBackdrop intensity={28} variant="elevated" highlightOpacity={0.26} />
-          <Text style={styles.visualEmoji}>{q.emoji}</Text>
-          <Text style={styles.visualStar}>✦</Text>
+        <View style={styles.progressCard}>
+          <View style={styles.progressRow}>
+            <Text style={styles.progressKicker}>{t('customer.taste.kicker', 'YOUR TASTE PROFILE')}</Text>
+            <Text style={styles.progressCount}>
+              {t('customer.taste.progressCount', '{{current}} of {{total}}', { current: step + 1, total: QUESTIONS.length })}
+            </Text>
+          </View>
+          <View style={styles.track}>
+            <View
+              style={[
+                styles.fill,
+                { width: `${Math.round(((step + 1) / QUESTIONS.length) * 100)}%` },
+              ]}
+            />
+          </View>
         </View>
 
-        <Text style={styles.title}>{q.title}</Text>
-        <Text style={styles.subtitle}>{q.subtitle}</Text>
+        <View
+          style={[
+            styles.visualBox,
+            'bannerImage' in q && q.bannerImage ? styles.visualBoxBanner : styles.visualBoxEmoji,
+            WebGlassStyle.elevated(24),
+          ]}
+          testID="taste-question-visual"
+        >
+          {'bannerImage' in q && q.bannerImage ? (
+            <Image
+              source={{ uri: q.bannerImage }}
+              style={styles.visualBannerImage}
+              contentFit="contain"
+              accessibilityLabel={q.title}
+            />
+          ) : (
+            <>
+              <FrostedBackdrop intensity={28} variant="elevated" highlightOpacity={0.26} />
+              <Text style={styles.visualEmoji}>{q.emoji}</Text>
+              <Text style={styles.visualStar}>✦</Text>
+            </>
+          )}
+        </View>
+
+        <View style={styles.questionHeaderCard}>
+          <Text style={styles.title}>{q.title}</Text>
+          <Text style={styles.subtitle}>{q.subtitle}</Text>
+        </View>
 
         <View style={styles.optionsList}>
           {q.options.map((opt) => {
@@ -231,63 +264,89 @@ export default function CustomerTasteMatcherScreen() {
           {t('customer.taste.disclaimer', 'Suggestions are preference-based and do not guarantee an identical taste experience.')}
         </Text>
       </ScrollView>
-    </BurgundyCanvas>
+    </NewCustomerThemeCanvas>
   );
 }
 
 const styles = StyleSheet.create({
   scroll: { paddingHorizontal: 18, paddingBottom: 118 },
+  progressCard: {
+    marginTop: 12,
+    backgroundColor: CustomerThemePalette.elevatedSurface,
+    borderWidth: 1,
+    borderColor: CustomerThemePalette.warmBorder,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
   progressRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginTop: 14,
     marginBottom: 8,
   },
-  progressKicker: { fontFamily: Fonts.sansBold, fontSize: 10, color: Burgundy.goldLight, letterSpacing: 0.8 },
-  progressCount: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.cream },
+  progressKicker: { fontFamily: Fonts.sansBold, fontSize: 10, color: CustomerThemePalette.leafGreen, letterSpacing: 0.8 },
+  progressCount: { fontFamily: Fonts.sansBold, fontSize: 11, color: CustomerThemePalette.ink },
   track: {
-    height: 5,
-    backgroundColor: 'rgba(255, 243, 223, 0.14)',
+    height: 6,
+    backgroundColor: '#E5E7EB',
     borderRadius: 3,
     overflow: 'hidden',
   },
-  fill: { height: '100%', backgroundColor: Burgundy.gold },
+  fill: { height: '100%', backgroundColor: '#10B981' },
   visualBox: {
-    height: 122,
     borderRadius: Radii.xxl,
-    backgroundColor: Burgundy.glassElevated,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: Burgundy.glassBorderStrong,
+    borderColor: CustomerThemePalette.warmBorder,
     alignItems: 'center',
     justifyContent: 'center',
-    marginVertical: 18,
+    marginVertical: 14,
     position: 'relative',
     overflow: 'hidden',
   },
+  visualBoxEmoji: {
+    height: 132,
+  },
+  visualBoxBanner: {
+    width: '100%',
+    aspectRatio: 3,
+  },
+  visualBannerImage: {
+    width: '100%',
+    height: '100%',
+  },
   visualEmoji: { fontSize: 54 },
   visualStar: { position: 'absolute', right: 64, top: 22, fontSize: 20, color: Burgundy.gold },
+  questionHeaderCard: {
+    backgroundColor: CustomerThemePalette.elevatedSurface,
+    borderWidth: 1,
+    borderColor: CustomerThemePalette.warmBorder,
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 14,
+  },
   title: {
     fontFamily: Fonts.serif,
-    fontSize: 26,
-    lineHeight: 30,
-    color: Burgundy.cream,
+    fontSize: 24,
+    lineHeight: 28,
+    color: CustomerThemePalette.ink,
     textAlign: 'center',
   },
   subtitle: {
     fontFamily: Fonts.sans,
     fontSize: 12,
-    color: Burgundy.creamSoft,
+    color: CustomerThemePalette.inkMuted,
     textAlign: 'center',
-    marginTop: 6,
-    marginBottom: 18,
+    marginTop: 5,
   },
-  optionsList: { gap: 9, marginBottom: 20 },
+  optionsList: { gap: 9, marginBottom: 18 },
   optionCard: {
     minHeight: 62,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
+    borderColor: CustomerThemePalette.warmBorder,
     borderRadius: Radii.lg,
-    backgroundColor: Burgundy.glass,
+    backgroundColor: CustomerThemePalette.cardSurface,
     paddingHorizontal: 14,
     paddingVertical: 11,
     flexDirection: 'row',
@@ -297,8 +356,8 @@ const styles = StyleSheet.create({
   },
   optionSelected: {
     borderWidth: 1.5,
-    borderColor: Burgundy.goldLight,
-    backgroundColor: 'rgba(182, 28, 30, 0.44)',
+    borderColor: '#2563EB',
+    backgroundColor: '#EFF6FF',
   },
   optCopy: { flex: 1, gap: 2 },
   optLabel: { fontFamily: Fonts.serif, fontSize: 17, color: Burgundy.cream },
@@ -318,8 +377,13 @@ const styles = StyleSheet.create({
     marginTop: 14,
     textAlign: 'center',
     fontFamily: Fonts.sans,
-    fontSize: 10,
-    color: Burgundy.creamMuted,
+    fontSize: 10.5,
+    color: CustomerThemePalette.inkMuted,
+    backgroundColor: CustomerThemePalette.sectionSurface,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+    overflow: 'hidden',
   },
   error: {
     marginTop: 10,

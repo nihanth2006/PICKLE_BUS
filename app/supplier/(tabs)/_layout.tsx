@@ -15,7 +15,6 @@ export default function SupplierTabsLayout() {
           {...props}
           iconMap={{
             index: { icon: 'home-outline', activeIcon: 'home' },
-            inventory: { icon: 'cube-outline', activeIcon: 'cube' },
             orders: {
               icon: 'clipboard-outline',
               activeIcon: 'clipboard',
@@ -28,7 +27,6 @@ export default function SupplierTabsLayout() {
       )}
     >
       <Tabs.Screen name="index" options={{ title: 'Home' }} />
-      <Tabs.Screen name="inventory" options={{ title: 'Inventory' }} />
       <Tabs.Screen name="orders" options={{ title: 'Orders' }} />
       <Tabs.Screen name="deliveries" options={{ title: 'Deliveries' }} />
       <Tabs.Screen name="more" options={{ title: 'More' }} />

@@ -12,7 +12,10 @@ import {
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
-import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
+import {
+  CustomerThemePalette,
+  NewCustomerThemeCanvas,
+} from '@/components/common/newCustomerThemeCanvas';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { Button } from '@/components/common/Button';
@@ -158,7 +161,7 @@ export default function CustomerTasteFeedbackScreen() {
   }, [tasteFeedbacks, customerUser]);
 
   return (
-    <BurgundyCanvas style={styles.root}>
+    <NewCustomerThemeCanvas variant="account" style={styles.root}>
       <TopBar title="Taste Complaint Detective" showBack />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         
@@ -188,7 +191,9 @@ export default function CustomerTasteFeedbackScreen() {
 
         {activeTab === 'history' ? (
           <View style={{ gap: 12 }}>
-            <Text style={styles.sectionHeader}>Your Submitted Taste Reports</Text>
+            <View style={styles.sectionHeaderPill}>
+              <Text style={styles.sectionHeader}>Your Submitted Taste Reports</Text>
+            </View>
             {mySubmissions.length === 0 ? (
               <View style={styles.emptyCard}>
                 <FrostedBackdrop />
@@ -612,7 +617,7 @@ export default function CustomerTasteFeedbackScreen() {
           </View>
         )}
       </Modal>
-    </BurgundyCanvas>
+    </NewCustomerThemeCanvas>
   );
 }
 
@@ -621,11 +626,11 @@ const styles = StyleSheet.create({
   scroll: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 40 },
   tabRow: {
     flexDirection: 'row',
-    backgroundColor: Burgundy.glassDark,
+    backgroundColor: CustomerThemePalette.elevatedSurface,
     borderRadius: Radii.pill,
     padding: 4,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
+    borderColor: CustomerThemePalette.warmBorder,
     marginBottom: 14,
     overflow: 'hidden',
     position: 'relative',
@@ -635,12 +640,21 @@ const styles = StyleSheet.create({
   tabBtnActive: { backgroundColor: Burgundy.chilliRed },
   tabText: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.creamSoft },
   tabTextActive: { color: Burgundy.cream },
-  sectionHeader: { fontFamily: Fonts.serif, fontSize: 18, color: Burgundy.cream, marginBottom: 8 },
+  sectionHeaderPill: {
+    alignSelf: 'flex-start',
+    backgroundColor: CustomerThemePalette.elevatedSurface,
+    borderWidth: 1,
+    borderColor: CustomerThemePalette.warmBorder,
+    borderRadius: Radii.lg,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  sectionHeader: { fontFamily: Fonts.serif, fontSize: 18, color: Burgundy.cream },
   card: {
-    backgroundColor: Burgundy.glass,
+    backgroundColor: CustomerThemePalette.elevatedSurface,
     borderRadius: Radii.xl,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
+    borderColor: CustomerThemePalette.warmBorder,
     padding: 16,
     gap: 10,
     overflow: 'hidden',
@@ -715,10 +729,10 @@ const styles = StyleSheet.create({
   reviewVal: { fontFamily: Fonts.sansMedium, fontSize: 13, color: Burgundy.cream },
   btnRow: { flexDirection: 'row', gap: 10, marginTop: 8 },
   successCard: {
-    backgroundColor: Burgundy.glassElevated,
+    backgroundColor: CustomerThemePalette.elevatedSurface,
     borderRadius: Radii.xl,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorderStrong,
+    borderColor: CustomerThemePalette.warmBorderStrong,
     padding: 24,
     alignItems: 'center',
     gap: 12,
@@ -745,14 +759,14 @@ const styles = StyleSheet.create({
     padding: 12,
     gap: 4,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
+    borderColor: CustomerThemePalette.warmBorder,
   },
   summaryRow: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Burgundy.cream },
   historyCard: {
-    backgroundColor: Burgundy.glass,
+    backgroundColor: CustomerThemePalette.cardSurface,
     borderRadius: Radii.xl,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
+    borderColor: CustomerThemePalette.warmBorder,
     padding: 14,
     gap: 8,
     overflow: 'hidden',
@@ -786,10 +800,10 @@ const styles = StyleSheet.create({
   findingText: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.cream },
   viewDetailLink: { fontFamily: Fonts.sansBold, fontSize: 11, color: Burgundy.goldLight, marginTop: 4 },
   emptyCard: {
-    backgroundColor: Burgundy.glass,
+    backgroundColor: CustomerThemePalette.elevatedSurface,
     borderRadius: Radii.xl,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
+    borderColor: CustomerThemePalette.warmBorder,
     padding: 24,
     alignItems: 'center',
     gap: 8,
@@ -799,15 +813,16 @@ const styles = StyleSheet.create({
   },
   emptyTitle: { fontFamily: Fonts.serif, fontSize: 16, color: Burgundy.cream },
   emptySub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft, textAlign: 'center' },
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(18, 3, 3, 0.72)', justifyContent: 'flex-end', alignItems: 'center' },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.56)', justifyContent: 'flex-end', alignItems: 'center' },
   modalSheet: {
     width: '100%',
     maxWidth: 460,
-    backgroundColor: 'rgba(66, 14, 13, 0.78)',
+    backgroundColor: '#FFFFFF',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorderBright,
+    borderTopWidth: 2,
+    borderColor: '#2563EB',
     padding: 20,
     maxHeight: '85%',
     gap: 12,

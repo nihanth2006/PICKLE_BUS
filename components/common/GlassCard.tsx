@@ -1,7 +1,6 @@
 import React from 'react';
 import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import { Burgundy, Radii, WebGlassStyle } from '@/constants/theme';
-import { FrostedBackdrop } from './FrostedBackdrop';
+import { BrandPalette, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
 
 interface GlassCardProps {
   children: React.ReactNode;
@@ -11,30 +10,24 @@ interface GlassCardProps {
 
 export function GlassCard({ children, style, intensity = 'medium' }: GlassCardProps) {
   const surfaceBg =
-    intensity === 'heavy'
-      ? Burgundy.glassElevated
-      : intensity === 'light'
-      ? Burgundy.glassLight
-      : Burgundy.glass;
+    intensity === 'light' ? BrandPalette.warmCream : BrandPalette.white;
 
   const borderColor =
-    intensity === 'heavy' ? Burgundy.glassBorderStrong : Burgundy.glassBorderBright;
-
-  const blurVal = intensity === 'heavy' ? 28 : intensity === 'light' ? 18 : 24;
+    intensity === 'heavy'
+      ? BrandPalette.blueBorder
+      : intensity === 'light'
+      ? BrandPalette.creamBorder
+      : BrandPalette.borderLight;
 
   return (
     <View
       style={[
         styles.card,
         { backgroundColor: surfaceBg, borderColor },
-        intensity === 'heavy' ? WebGlassStyle.elevated(blurVal) : WebGlassStyle.card(blurVal),
+        intensity === 'heavy' ? WebGlassStyle.elevated() : WebGlassStyle.card(),
         style,
       ]}
     >
-      <FrostedBackdrop
-        intensity={intensity === 'heavy' ? 34 : intensity === 'light' ? 20 : 28}
-        variant={intensity === 'heavy' ? 'elevated' : 'default'}
-      />
       {children}
     </View>
   );
@@ -47,10 +40,6 @@ const styles = StyleSheet.create({
     padding: 16,
     overflow: 'hidden',
     position: 'relative',
-    shadowColor: '#160303',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.36,
-    shadowRadius: 18,
-    elevation: 6,
+    ...Shadows.card,
   },
 });

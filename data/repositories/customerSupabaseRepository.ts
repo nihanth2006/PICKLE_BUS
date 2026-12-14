@@ -16,11 +16,25 @@ import {
   TasteProfile,
 } from '@/types';
 
+import { normalizeProfileAvatarUrl } from '@/services/newProfileAvatarRules';
+
+export type CustomerGenderValue = 'Male' | 'Female';
+
+function normalizeCustomerGender(raw: unknown): CustomerGenderValue | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw.trim().toLowerCase();
+  if (cleaned === 'male') return 'Male';
+  if (cleaned === 'female') return 'Female';
+  return undefined;
+}
+
 export interface CustomerAuthUser {
   id: string;
   email: string;
   fullName: string;
   mobile?: string;
+  gender?: CustomerGenderValue;
+  avatarUrl?: string | null;
   role?: 'customer' | 'supplier' | 'manufacturer' | 'admin';
   isAdmin?: boolean;
   isSuperAdmin?: boolean;
@@ -88,7 +102,8 @@ function mapProductRow(row: any, imagesByProduct?: Map<string, ProductImageRecor
     allergens: row.allergens,
     traceability: row.traceability,
     sizes: Array.isArray(row.sizes) ? row.sizes : [],
-    isAvailable: Boolean(row.is_available),
+    isAvailable: row.is_available !== false && !row.manual_out_of_stock,
+    manualOutOfStock: Boolean(row.manual_out_of_stock),
     tasteAttributes: parseProductTasteAttributes(row.taste_attributes),
     galleryImages: gallery && gallery.length > 0 ? gallery : undefined,
   };
@@ -410,6 +425,8 @@ export const customerSupabaseRepository = {
           meta.full_name ??
           (data.user.email?.split('@')[0] || 'User'),
         mobile: ctx.profile?.mobile ?? meta.mobile,
+        gender: normalizeCustomerGender(ctx.profile?.gender ?? meta.gender),
+        avatarUrl: normalizeProfileAvatarUrl(ctx.profile?.avatar_url ?? meta.avatar_url),
         role: ctx.primaryRole,
         isAdmin: ctx.isAdmin,
         isSuperAdmin: ctx.isSuperAdmin,
@@ -460,10 +477,13 @@ export const customerSupabaseRepository = {
     password: string;
     fullName: string;
     mobile: string;
+    gender?: CustomerGenderValue;
   }): Promise<{ user: CustomerAuthUser | null; error?: string; needsEmailConfirm?: boolean }> {
     if (!supabase) {
       return { user: null, error: 'Supabase is not configured' };
     }
+
+    const normalizedGender = normalizeCustomerGender(params.gender);
 
     // Security: NEVER pass a privileged or chosen role inside frontend signup metadata.
     // All newly registered users start strictly with the lowest-privilege 'customer' role
@@ -475,6 +495,7 @@ export const customerSupabaseRepository = {
         data: {
           full_name: params.fullName.trim(),
           mobile: params.mobile.trim(),
+          ...(normalizedGender ? { gender: normalizedGender } : {}),
         },
       },
     });
@@ -485,16 +506,23 @@ export const customerSupabaseRepository = {
       return { user: null, error: 'Unable to create account' };
     }
     if (data.session) {
-      await supabase.from('customer_profiles').upsert(
-        {
-          id: data.user.id,
-          full_name: params.fullName.trim(),
-          email: params.email.trim(),
-          mobile: params.mobile.trim(),
-          role: 'customer',
-        },
-        { onConflict: 'id' }
-      );
+      const profileRow: Record<string, unknown> = {
+        id: data.user.id,
+        full_name: params.fullName.trim(),
+        email: params.email.trim(),
+        mobile: params.mobile.trim(),
+        role: 'customer',
+      };
+      if (normalizedGender) {
+        profileRow.gender = normalizedGender;
+      }
+      const upsertRes = await supabase
+        .from('customer_profiles')
+        .upsert(profileRow, { onConflict: 'id' });
+      if (upsertRes.error && normalizedGender && /gender/i.test(upsertRes.error.message || '')) {
+        delete profileRow.gender;
+        await supabase.from('customer_profiles').upsert(profileRow, { onConflict: 'id' });
+      }
     }
     return {
       user: {
@@ -502,6 +530,8 @@ export const customerSupabaseRepository = {
         email: data.user.email ?? params.email.trim(),
         fullName: params.fullName.trim(),
         mobile: params.mobile.trim(),
+        gender: normalizedGender,
+        avatarUrl: null,
         role: 'customer',
         isAdmin: false,
         authorizedRoles: ['customer'],
@@ -768,6 +798,8 @@ export const customerSupabaseRepository = {
           email: profile?.email ?? authUser.email ?? '',
           fullName: profile?.full_name ?? meta.full_name ?? 'User',
           mobile: profile?.mobile ?? meta.mobile,
+          gender: normalizeCustomerGender(profile?.gender ?? meta.gender),
+          avatarUrl: normalizeProfileAvatarUrl(profile?.avatar_url ?? meta.avatar_url),
           role: authCtx.primaryRole,
           isAdmin: authCtx.isAdmin,
           isSuperAdmin: authCtx.isSuperAdmin,
@@ -788,7 +820,7 @@ export const customerSupabaseRepository = {
             ? wishlistRes.data.map((w: any) => w.product_id)
             : undefined,
         cart:
-          !cartRes.error && cartRes.data
+          !cartRes.error && cartRes.data && cartRes.data.length > 0
             ? cartRes.data.map(mapCartRow)
             : undefined,
         orders:
@@ -838,17 +870,57 @@ export const customerSupabaseRepository = {
   async updateCustomerProfile(patch: {
     fullName?: string;
     mobile?: string;
-    avatarUrl?: string;
+    gender?: CustomerGenderValue;
+    avatarUrl?: string | null;
   }): Promise<void> {
     const userId = await getAuthenticatedUserId();
     if (!supabase || !userId) return;
     const updatePayload: Record<string, unknown> = {
       updated_at: new Date().toISOString(),
     };
-    if (patch.fullName !== undefined) updatePayload.full_name = patch.fullName.trim();
-    if (patch.mobile !== undefined) updatePayload.mobile = patch.mobile.trim();
-    if (patch.avatarUrl !== undefined) updatePayload.avatar_url = patch.avatarUrl;
-    await supabase.from('customer_profiles').update(updatePayload).eq('id', userId);
+    const authMetaPatch: Record<string, unknown> = {};
+    if (patch.fullName !== undefined) {
+      const trimmed = patch.fullName.trim();
+      updatePayload.full_name = trimmed;
+      authMetaPatch.full_name = trimmed;
+    }
+    if (patch.mobile !== undefined) {
+      const trimmed = patch.mobile.trim();
+      updatePayload.mobile = trimmed;
+      authMetaPatch.mobile = trimmed;
+    }
+    if (patch.gender !== undefined) {
+      const normalizedGender = normalizeCustomerGender(patch.gender);
+      if (normalizedGender) {
+        updatePayload.gender = normalizedGender;
+        authMetaPatch.gender = normalizedGender;
+      }
+    }
+    if (patch.avatarUrl !== undefined) {
+      const normalizedAvatar =
+        patch.avatarUrl === null ? null : normalizeProfileAvatarUrl(patch.avatarUrl);
+      updatePayload.avatar_url = normalizedAvatar;
+      authMetaPatch.avatar_url = normalizedAvatar;
+    }
+    if (Object.keys(authMetaPatch).length > 0) {
+      await supabase.auth.updateUser({ data: authMetaPatch }).catch(() => {});
+    }
+    const updateRes = await supabase.from('customer_profiles').update(updatePayload).eq('id', userId);
+    if (updateRes.error) {
+      const msg = updateRes.error.message || '';
+      let retried = false;
+      if (updatePayload.gender !== undefined && /gender/i.test(msg)) {
+        delete updatePayload.gender;
+        retried = true;
+      }
+      if (updatePayload.avatar_url !== undefined && /avatar_url/i.test(msg)) {
+        delete updatePayload.avatar_url;
+        retried = true;
+      }
+      if (retried && Object.keys(updatePayload).length > 1) {
+        await supabase.from('customer_profiles').update(updatePayload).eq('id', userId);
+      }
+    }
   },
 
   async upsertCartItem(item: CartItem): Promise<void> {
