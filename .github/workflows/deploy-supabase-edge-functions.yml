@@ -48,7 +48,7 @@ jobs:
 
           for fn in "${FUNCTIONS[@]}"; do
             echo "Deploying $fn to $SUPABASE_PROJECT_REF..."
-            supabase functions deploy "$fn" --project-ref "$SUPABASE_PROJECT_REF"
+            supabase functions deploy "$fn" --project-ref "$SUPABASE_PROJECT_REF" --yes
           done
 
       - name: Verify deployed Edge Functions list
