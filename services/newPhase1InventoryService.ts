@@ -1,6 +1,6 @@
-import { supabase } from '@/lib/supabase';
 import { SupplierOrder, ManufacturerInventoryLot } from '@/types';
 import { buildReceiptIdempotencyKey } from './newProcurementChainRules';
+import { invokeSupabaseEdgeFunction } from './newSupabaseEdgeClient';
 
 export interface MaterialReceiptInput {
   purchaseOrderId: string;
@@ -55,12 +55,6 @@ export interface ReceivingQueueOrder extends SupplierOrder {
   }>;
 }
 
-async function getAccessToken(): Promise<string | null> {
-  if (!supabase) return null;
-  const { data } = await supabase.auth.getSession();
-  return data?.session?.access_token ?? null;
-}
-
 function mapServerOrderToClient(o: any): ReceivingQueueOrder {
   return {
     id: String(o.id),
@@ -110,33 +104,21 @@ function mapServerOrderToClient(o: any): ReceivingQueueOrder {
 
 export const newPhase1InventoryService = {
   async getPurchaseOrders(role: 'manufacturer' | 'supplier' = 'manufacturer'): Promise<ReceivingQueueOrder[]> {
-    const token = await getAccessToken();
-    if (!token) return [];
-    try {
-      const resp = await fetch(`/api/procurement/purchase-orders?role=${encodeURIComponent(role)}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const payload = await resp.json().catch(() => ({}));
-      if (!resp.ok || !payload.ok || !Array.isArray(payload.orders)) return [];
-      return payload.orders.map(mapServerOrderToClient);
-    } catch {
-      return [];
-    }
+    const res = await invokeSupabaseEdgeFunction<{ ok: boolean; orders?: any[] }>(
+      'new-procurement',
+      { action: 'list_purchase_orders', role }
+    );
+    if (!res.ok || !Array.isArray(res.data?.orders)) return [];
+    return res.data.orders.map(mapServerOrderToClient);
   },
 
   async getReceivingQueue(): Promise<ReceivingQueueOrder[]> {
-    const token = await getAccessToken();
-    if (!token) return [];
-    try {
-      const resp = await fetch('/api/procurement/receiving-queue', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const payload = await resp.json().catch(() => ({}));
-      if (!resp.ok || !payload.ok || !Array.isArray(payload.items)) return [];
-      return payload.items.map(mapServerOrderToClient);
-    } catch {
-      return [];
-    }
+    const res = await invokeSupabaseEdgeFunction<{ ok: boolean; items?: any[] }>(
+      'new-procurement',
+      { action: 'receiving_queue' }
+    );
+    if (!res.ok || !Array.isArray(res.data?.items)) return [];
+    return res.data.items.map(mapServerOrderToClient);
   },
 
   async updatePurchaseOrderStatus(
@@ -144,32 +126,25 @@ export const newPhase1InventoryService = {
     status: string,
     meta?: { vehicleRef?: string; notes?: string }
   ): Promise<{ ok: boolean; error?: string; purchaseOrder?: ReceivingQueueOrder }> {
-    const token = await getAccessToken();
-    if (!token) return { ok: false, error: 'Authenticated session required.' };
-    try {
-      const resp = await fetch(`/api/procurement/purchase-orders/${encodeURIComponent(poId)}/status`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          status,
-          vehicleRef: meta?.vehicleRef,
-          notes: meta?.notes,
-        }),
-      });
-      const payload = await resp.json().catch(() => ({}));
-      if (!resp.ok || !payload.ok) {
-        return { ok: false, error: payload.error || `Failed to update status (${resp.status}).` };
+    const res = await invokeSupabaseEdgeFunction<{ ok: boolean; purchaseOrder?: any }>(
+      'new-procurement',
+      {
+        action: 'update_po_status',
+        poId,
+        status,
+        vehicleRef: meta?.vehicleRef,
+        notes: meta?.notes,
       }
-      return {
-        ok: true,
-        purchaseOrder: payload.purchaseOrder ? mapServerOrderToClient(payload.purchaseOrder) : undefined,
-      };
-    } catch (err: any) {
-      return { ok: false, error: err?.message || 'Unable to update purchase order status.' };
+    );
+    if (!res.ok) {
+      return { ok: false, error: res.error || 'Failed to update status.' };
     }
+    return {
+      ok: true,
+      purchaseOrder: res.data?.purchaseOrder
+        ? mapServerOrderToClient(res.data.purchaseOrder)
+        : undefined,
+    };
   },
 
   async receiveMaterial(
@@ -183,88 +158,78 @@ export const newPhase1InventoryService = {
     lotCode?: string | null;
     purchaseOrder?: ReceivingQueueOrder;
   }> {
-    const token = await getAccessToken();
-    if (!token) return { ok: false, error: 'Authenticated Supabase session required.' };
-    try {
-      const idempotencyKey =
-        input.idempotencyKey ||
-        buildReceiptIdempotencyKey({
-          purchaseOrderId: input.purchaseOrderId,
-          alreadyReceivedQuantity: 0,
-          deliveredNowQuantity: input.receivedQuantity,
-          acceptedNowQuantity: input.acceptedQuantity,
-          rejectedNowQuantity: input.rejectedQuantity,
-          submissionNonce: input.supplierLotNumber || 'manual',
-        });
+    const idempotencyKey =
+      input.idempotencyKey ||
+      buildReceiptIdempotencyKey({
+        purchaseOrderId: input.purchaseOrderId,
+        alreadyReceivedQuantity: 0,
+        deliveredNowQuantity: input.receivedQuantity,
+        acceptedNowQuantity: input.acceptedQuantity,
+        rejectedNowQuantity: input.rejectedQuantity,
+        submissionNonce: input.supplierLotNumber || 'manual',
+      });
 
-      const resp = await fetch(
-        `/api/procurement/purchase-orders/${encodeURIComponent(input.purchaseOrderId)}/receive`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            receivedQuantity: input.receivedQuantity,
-            acceptedQuantity: input.acceptedQuantity,
-            rejectedQuantity: input.rejectedQuantity,
-            rejectionReason: input.rejectionReason || '',
-            inspectionNotes: input.inspectionNotes || '',
-            inspectorName: input.receivedBy || 'Quality Inspector',
-            storageLocation: input.storageLocation || 'Main Raw Material Store',
-            idempotencyKey,
-          }),
-        }
-      );
+    const res = await invokeSupabaseEdgeFunction<{
+      ok: boolean;
+      idempotentReplay?: boolean;
+      addedInventoryQty?: number;
+      remainingPendingQty?: number;
+      lotCode?: string | null;
+      purchaseOrder?: any;
+    }>('new-procurement', {
+      action: 'receive_material',
+      poId: input.purchaseOrderId,
+      receivedQuantity: input.receivedQuantity,
+      acceptedQuantity: input.acceptedQuantity,
+      rejectedQuantity: input.rejectedQuantity,
+      rejectionReason: input.rejectionReason || '',
+      inspectionNotes: input.inspectionNotes || '',
+      inspectorName: input.receivedBy || 'Quality Inspector',
+      storageLocation: input.storageLocation || 'Main Raw Material Store',
+      idempotencyKey,
+    });
 
-      const payload = await resp.json().catch(() => ({}));
-      if (!resp.ok || !payload.ok) {
-        return { ok: false, error: payload.error || `Failed to record material receipt (${resp.status}).` };
-      }
-
-      return {
-        ok: true,
-        idempotentReplay: Boolean(payload.idempotentReplay),
-        addedInventoryQty: Number(payload.addedInventoryQty ?? 0),
-        remainingPendingQty: Number(payload.remainingPendingQty ?? 0),
-        lotCode: payload.lotCode ?? null,
-        purchaseOrder: payload.purchaseOrder ? mapServerOrderToClient(payload.purchaseOrder) : undefined,
-      };
-    } catch (err: any) {
-      return { ok: false, error: err?.message || 'Failed to process material receipt.' };
+    if (!res.ok || !res.data) {
+      return { ok: false, error: res.error || 'Failed to record material receipt.' };
     }
+
+    return {
+      ok: true,
+      idempotentReplay: Boolean(res.data.idempotentReplay),
+      addedInventoryQty: Number(res.data.addedInventoryQty ?? 0),
+      remainingPendingQty: Number(res.data.remainingPendingQty ?? 0),
+      lotCode: res.data.lotCode ?? null,
+      purchaseOrder: res.data.purchaseOrder
+        ? mapServerOrderToClient(res.data.purchaseOrder)
+        : undefined,
+    };
   },
 
   async getManufacturerInventory(): Promise<{ lots: ManufacturerInventoryLot[]; ledger: any[] }> {
-    const token = await getAccessToken();
-    if (!token) return { lots: [], ledger: [] };
-    try {
-      const resp = await fetch('/api/procurement/inventory', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const payload = await resp.json().catch(() => ({}));
-      if (!resp.ok || !payload.ok) return { lots: [], ledger: [] };
-      const lots: ManufacturerInventoryLot[] = (payload.lots ?? []).map((r: any) => ({
-        id: String(r.id),
-        materialName: String(r.material_name ?? ''),
-        supplierName: String(r.supplier_name ?? 'Verified Supplier'),
-        lotId: String(r.lot_id ?? ''),
-        availableQty: Number(r.available_qty ?? 0),
-        reservedQty: Number(r.reserved_qty ?? 0),
-        unit: (r.unit || 'kg') as any,
-        purchaseDate: r.purchase_date ? String(r.purchase_date).slice(0, 10) : '',
-        dispatchDate: r.dispatch_date ? String(r.dispatch_date).slice(0, 10) : undefined,
-        receivedDate: r.received_date ? String(r.received_date).slice(0, 10) : '',
-        inspectionDate: r.inspection_date ? String(r.inspection_date).slice(0, 10) : '',
-        acceptanceDate: r.acceptance_date ? String(r.acceptance_date).slice(0, 10) : undefined,
-        expiryDate: r.expiry_date ? String(r.expiry_date).slice(0, 10) : undefined,
-        qualityStatus: r.quality_status ?? 'Accepted',
-        storageLocation: r.storage_location ?? 'Main Raw Material Store',
-      }));
-      return { lots, ledger: payload.ledger ?? [] };
-    } catch {
-      return { lots: [], ledger: [] };
-    }
+    const res = await invokeSupabaseEdgeFunction<{
+      ok: boolean;
+      lots?: any[];
+      ledger?: any[];
+    }>('new-procurement', { action: 'list_inventory' });
+
+    if (!res.ok || !res.data) return { lots: [], ledger: [] };
+    const lots: ManufacturerInventoryLot[] = (res.data.lots ?? []).map((r: any) => ({
+      id: String(r.id),
+      materialName: String(r.material_name ?? ''),
+      supplierName: String(r.supplier_name ?? 'Verified Supplier'),
+      lotId: String(r.lot_id ?? ''),
+      availableQty: Number(r.available_qty ?? 0),
+      reservedQty: Number(r.reserved_qty ?? 0),
+      unit: (r.unit || 'kg') as any,
+      purchaseDate: r.purchase_date ? String(r.purchase_date).slice(0, 10) : '',
+      dispatchDate: r.dispatch_date ? String(r.dispatch_date).slice(0, 10) : undefined,
+      receivedDate: r.received_date ? String(r.received_date).slice(0, 10) : '',
+      inspectionDate: r.inspection_date ? String(r.inspection_date).slice(0, 10) : '',
+      acceptanceDate: r.acceptance_date ? String(r.acceptance_date).slice(0, 10) : undefined,
+      expiryDate: r.expiry_date ? String(r.expiry_date).slice(0, 10) : undefined,
+      qualityStatus: r.quality_status ?? 'Accepted',
+      storageLocation: r.storage_location ?? 'Main Raw Material Store',
+    }));
+    return { lots, ledger: res.data.ledger ?? [] };
   },
 };

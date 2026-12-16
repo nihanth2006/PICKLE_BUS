@@ -4,7 +4,7 @@ export type AuthPortalRole = Role | 'auto';
 
 export interface RolePortalMeta {
   id: Role;
-  order: 1 | 2 | 3 | 4;
+  order: 1 | 2 | 3 | 4 | 5;
   title: string;
   shortLabel: string;
   badge: string;

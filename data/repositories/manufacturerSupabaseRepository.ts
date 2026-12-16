@@ -17,6 +17,7 @@ import {
   VerificationAdminMember,
 } from '@/types';
 import { parseProductTasteAttributeValues } from '@/services/tasteMatcher';
+import { invokeSupabaseEdgeFunction } from '@/services/newSupabaseEdgeClient';
 
 type ManufacturerAdminAction =
   | 'start_review'
@@ -920,49 +921,30 @@ export const manufacturerSupabaseRepository = {
       };
     }
 
-    const { data: sessionRes } = await supabase.auth.getSession();
-    const token = sessionRes.session?.access_token;
-    if (!token) {
-      return {
-        admins: [],
-        inviteServiceConfigured: false,
-        error: 'Authenticated Super Admin session required',
-      };
-    }
+    const edgeRes = await invokeSupabaseEdgeFunction<{
+      ok: boolean;
+      admins?: VerificationAdminMember[];
+      error?: string;
+    }>('new-admin-verification', { action: 'list' });
 
-    try {
-      const response = await fetch('/api/admin/verification-admins', {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (response.status === 503) {
-        return {
-          admins: [],
-          inviteServiceConfigured: false,
-          error: payload?.error ?? 'Server invitation service is not configured yet.',
-        };
-      }
-      if (!response.ok) {
-        return {
-          admins: [],
-          inviteServiceConfigured: true,
-          error: payload?.error ?? `Unable to load administrators (${response.status})`,
-        };
-      }
-      return {
-        admins: Array.isArray(payload?.admins) ? payload.admins : [],
-        inviteServiceConfigured: true,
-      };
-    } catch (err: any) {
+    if (edgeRes.status === 503) {
       return {
         admins: [],
         inviteServiceConfigured: false,
-        error: err?.message ?? 'Unable to reach administrator management API.',
+        error: edgeRes.error ?? 'Server invitation service is not configured yet.',
       };
     }
+    if (!edgeRes.ok) {
+      return {
+        admins: [],
+        inviteServiceConfigured: true,
+        error: edgeRes.error ?? 'Unable to load administrators.',
+      };
+    }
+    return {
+      admins: Array.isArray(edgeRes.data?.admins) ? edgeRes.data.admins : [],
+      inviteServiceConfigured: true,
+    };
   },
 
   async superAdminInviteVerificationAdmin(input: {
@@ -978,42 +960,29 @@ export const manufacturerSupabaseRepository = {
       return { admin: null, error: 'Supabase is not configured' };
     }
 
-    const { data: sessionRes } = await supabase.auth.getSession();
-    const token = sessionRes.session?.access_token;
-    if (!token) {
-      return { admin: null, error: 'Authenticated Super Admin session required' };
-    }
+    const edgeRes = await invokeSupabaseEdgeFunction<{
+      ok: boolean;
+      admin?: VerificationAdminMember | null;
+      mode?: string;
+      message?: string;
+      error?: string;
+    }>('new-admin-verification', {
+      action: 'invite',
+      fullName: input.fullName.trim(),
+      email: input.email.trim().toLowerCase(),
+    });
 
-    try {
-      const response = await fetch('/api/admin/verification-admins/invite', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          fullName: input.fullName.trim(),
-          email: input.email.trim().toLowerCase(),
-        }),
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        return {
-          admin: null,
-          error: payload?.error ?? `Invitation failed (${response.status})`,
-        };
-      }
-      return {
-        admin: payload?.admin ?? null,
-        mode: payload?.mode,
-        message: payload?.message,
-      };
-    } catch (err: any) {
+    if (!edgeRes.ok) {
       return {
         admin: null,
-        error: err?.message ?? 'Unable to reach administrator invitation API.',
+        error: edgeRes.error ?? 'Invitation failed.',
       };
     }
+    return {
+      admin: edgeRes.data?.admin ?? null,
+      mode: edgeRes.data?.mode,
+      message: edgeRes.data?.message,
+    };
   },
 
   async superAdminRevokeVerificationAdmin(userId: string): Promise<{
@@ -1024,34 +993,16 @@ export const manufacturerSupabaseRepository = {
       return { ok: false, error: 'Supabase is not configured' };
     }
 
-    const { data: sessionRes } = await supabase.auth.getSession();
-    const token = sessionRes.session?.access_token;
-    if (!token) {
-      return { ok: false, error: 'Authenticated Super Admin session required' };
-    }
-
-    try {
-      const response = await fetch('/api/admin/verification-admins/revoke', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ userId }),
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        return {
-          ok: false,
-          error: payload?.error ?? `Unable to revoke role (${response.status})`,
-        };
-      }
-      return { ok: true };
-    } catch (err: any) {
+    const edgeRes = await invokeSupabaseEdgeFunction<{ ok: boolean; error?: string }>(
+      'new-admin-verification',
+      { action: 'revoke', userId }
+    );
+    if (!edgeRes.ok) {
       return {
         ok: false,
-        error: err?.message ?? 'Unable to reach administrator revocation API.',
+        error: edgeRes.error ?? 'Unable to revoke role.',
       };
     }
+    return { ok: true };
   },
 };

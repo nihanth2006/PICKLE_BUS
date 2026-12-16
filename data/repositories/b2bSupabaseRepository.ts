@@ -47,44 +47,26 @@ import {
   selectDispatchableRankings,
 } from '@/services/procurementWorkflow';
 
-async function callProcurementApi<T = any>(
-  path: string,
-  options: { method?: 'GET' | 'POST'; body?: unknown } = {}
+import { invokeSupabaseEdgeFunction } from '@/services/newSupabaseEdgeClient';
+
+async function callProcurementEdge<T = any>(
+  action: string,
+  payload: Record<string, any> = {}
 ): Promise<{ ok: boolean; data?: T; error?: string; unavailable?: boolean }> {
-  if (!supabase || typeof fetch !== 'function' || typeof window === 'undefined') {
+  if (!supabase) {
     return { ok: false, unavailable: true };
   }
-  try {
-    const { data: sessionRes } = await supabase.auth.getSession();
-    const token = sessionRes.session?.access_token;
-    if (!token) {
-      return { ok: false, error: 'Authenticated session required' };
+  const res = await invokeSupabaseEdgeFunction<T>('new-procurement', {
+    action,
+    ...payload,
+  });
+  if (!res.ok) {
+    if (res.status === 404 || res.status === 503 || res.status === 0) {
+      return { ok: false, unavailable: true, error: res.error };
     }
-    const headers: Record<string, string> = {
-      Authorization: `Bearer ${token}`,
-    };
-    if (options.body !== undefined) {
-      headers['Content-Type'] = 'application/json';
-    }
-    const res = await fetch(path, {
-      method: options.method ?? 'GET',
-      headers,
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-    });
-    const payload = await res.json().catch(() => ({}));
-    if (res.status === 404 || res.status === 503) {
-      return { ok: false, unavailable: true, error: payload?.error };
-    }
-    if (!res.ok) {
-      return {
-        ok: false,
-        error: payload?.error ?? `Procurement API error (${res.status})`,
-      };
-    }
-    return { ok: true, data: payload as T };
-  } catch {
-    return { ok: false, unavailable: true };
+    return { ok: false, error: res.error ?? 'Procurement Edge Function error' };
   }
+  return { ok: true, data: res.data };
 }
 
 export interface B2BSyncPayload {
@@ -588,9 +570,8 @@ export const b2bSupabaseRepository = {
     try {
       const { data: userRes } = await supabase.auth.getUser();
       if (!userRes.user) return null;
-      const apiRes = await callProcurementApi<{ ok: boolean; notifications?: any[] }>(
-        '/api/procurement/supplier-inbox',
-        { method: 'GET' }
+      const apiRes = await callProcurementEdge<{ ok: boolean; notifications?: any[] }>(
+        'supplier_inbox'
       );
       if (apiRes.ok && Array.isArray(apiRes.data?.notifications)) {
         return apiRes.data!.notifications.map(mapNotification);
@@ -1471,11 +1452,8 @@ export const b2bSupabaseRepository = {
         };
       };
 
-      // Primary web path: authenticated server endpoint returns full FPO profiles + supplier_ingredients + active fpo_product_listings
-      const apiRes = await callProcurementApi<{ ok: boolean; fpos?: any[] }>(
-        '/api/procurement/registered-fpos',
-        { method: 'GET' }
-      );
+      // Primary path: authenticated Supabase Edge Function returns full FPO profiles + supplier_ingredients + active fpo_product_listings
+      const apiRes = await callProcurementEdge<{ ok: boolean; fpos?: any[] }>('registered_fpos');
       if (apiRes.ok && Array.isArray(apiRes.data?.fpos)) {
         return { fpos: apiRes.data!.fpos.map(mapRpcFpoRow) };
       }
@@ -1918,16 +1896,13 @@ export const b2bSupabaseRepository = {
         eligibility_summary: r.eligibilitySummary,
       }));
 
-      // Primary web path: authenticated server route validates listing FKs & delivers immediately
-      const apiRes = await callProcurementApi<{ ok: boolean; dispatchedCount?: number }>(
-        '/api/procurement/dispatch',
+      // Primary path: authenticated Supabase Edge Function validates listing FKs & delivers immediately
+      const apiRes = await callProcurementEdge<{ ok: boolean; dispatchedCount?: number }>(
+        'dispatch_request',
         {
-          method: 'POST',
-          body: {
-            requestId,
-            recipients: payload,
-            allowDirectInvite: Boolean(options?.allowDirectInvite),
-          },
+          requestId,
+          recipients: payload,
+          allowDirectInvite: Boolean(options?.allowDirectInvite),
         }
       );
       if (apiRes.ok) {
@@ -2000,9 +1975,8 @@ export const b2bSupabaseRepository = {
         };
       }
 
-      const apiRes = await callProcurementApi<{ ok: boolean; recipients?: any[] }>(
-        '/api/procurement/supplier-inbox',
-        { method: 'GET' }
+      const apiRes = await callProcurementEdge<{ ok: boolean; recipients?: any[] }>(
+        'supplier_inbox'
       );
       if (apiRes.ok && Array.isArray(apiRes.data?.recipients)) {
         return { requests: dedupeById(apiRes.data!.recipients.map(mapFpoRequestRecipient)) };
@@ -2030,10 +2004,7 @@ export const b2bSupabaseRepository = {
   async markIncomingRequestViewed(recipientId: string): Promise<void> {
     if (!supabase || !recipientId) return;
     try {
-      const apiRes = await callProcurementApi('/api/procurement/mark-viewed', {
-        method: 'POST',
-        body: { recipientId },
-      });
+      const apiRes = await callProcurementEdge('mark_viewed', { recipientId });
       if (apiRes.ok) return;
 
       const { error } = await supabase.rpc('mark_incoming_request_viewed', {
@@ -2082,10 +2053,7 @@ export const b2bSupabaseRepository = {
       const { data: userRes } = await supabase.auth.getUser();
       if (!userRes.user) return { quotes: [] };
 
-      const apiRes = await callProcurementApi<{ ok: boolean; quotes?: any[] }>(
-        '/api/procurement/supplier-inbox',
-        { method: 'GET' }
-      );
+      const apiRes = await callProcurementEdge<{ ok: boolean; quotes?: any[] }>('supplier_inbox');
       if (apiRes.ok && Array.isArray(apiRes.data?.quotes)) {
         return { quotes: dedupeById(apiRes.data!.quotes.map(mapFpoQuote)) };
       }
@@ -2111,10 +2079,10 @@ export const b2bSupabaseRepository = {
       const { data: userRes } = await supabase.auth.getUser();
       if (!userRes.user) return { notifications: [] };
 
-      const apiRes = await callProcurementApi<{
+      const apiRes = await callProcurementEdge<{
         ok: boolean;
         procurementNotifications?: any[];
-      }>('/api/procurement/supplier-inbox', { method: 'GET' });
+      }>('supplier_inbox');
       if (apiRes.ok && Array.isArray(apiRes.data?.procurementNotifications)) {
         return {
           notifications: dedupeById(
@@ -2163,13 +2131,10 @@ export const b2bSupabaseRepository = {
   }): Promise<{ quote?: FpoMarketplaceQuote; error?: string }> {
     if (!supabase) return { error: 'Supabase not configured' };
     try {
-      const apiRes = await callProcurementApi<{ ok: boolean; quote?: any }>(
-        '/api/procurement/respond',
-        {
-          method: 'POST',
-          body: params,
-        }
-      );
+      const apiRes = await callProcurementEdge<{ ok: boolean; quote?: any }>('respond_request', {
+        ...params,
+        decision: params.action,
+      });
       if (apiRes.ok && apiRes.data?.quote) {
         return { quote: mapFpoQuote(apiRes.data.quote) };
       }
@@ -2205,13 +2170,10 @@ export const b2bSupabaseRepository = {
   }): Promise<{ quote?: FpoMarketplaceQuote; error?: string }> {
     if (!supabase) return { error: 'Supabase not configured' };
     try {
-      const apiRes = await callProcurementApi<{ ok: boolean; quote?: any }>(
-        '/api/procurement/listing-respond',
-        {
-          method: 'POST',
-          body: params,
-        }
-      );
+      const apiRes = await callProcurementEdge<{ ok: boolean; quote?: any }>('listing_respond', {
+        ...params,
+        decision: params.action,
+      });
       if (apiRes.ok && apiRes.data?.quote) {
         return { quote: mapFpoQuote(apiRes.data.quote) };
       }

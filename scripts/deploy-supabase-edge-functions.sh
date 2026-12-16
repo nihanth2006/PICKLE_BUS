@@ -14,10 +14,22 @@ FUNCTIONS=(
   verify-b2b-payment
   cancel-b2b-payment-request
   mark-b2b-payment-failed
+  new-admin-verification
+  new-stock-availability
+  new-notebook-tools
+  new-customer-returns
+  new-customer-orders
+  new-deliveries
+  new-preservation
+  new-manufacturer-analytics
+  new-business-chat
+  new-supplier-hub
+  new-procurement
+  new-bi-analytics
 )
 
 echo "================================================================"
-echo "PicklePro — Deploying 9 Supabase Edge Functions (No Webhook)"
+echo "PicklePro — Deploying 20 Supabase Edge Functions (Supabase-Only)"
 echo "Target Project Ref: ${PROJECT_REF}"
 echo "================================================================"
 
@@ -39,7 +51,7 @@ fi
 for fn in "${FUNCTIONS[@]}"; do
   echo ""
   echo "--> Deploying ${fn} (with _shared dependencies)..."
-  "${SB_CMD[@]}" functions deploy "${fn}" --project-ref "${PROJECT_REF}"
+  "${SB_CMD[@]}" functions deploy "${fn}" --project-ref "${PROJECT_REF}" --yes
 done
 
 echo ""

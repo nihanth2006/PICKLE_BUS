@@ -180,7 +180,7 @@ export default function CustomerCheckoutScreen() {
             <Text style={styles.buyerName}>
               {customerUser
                 ? `${customerUser.fullName} · ${customerUser.mobile || customerUser.email}`
-                : 'Ananya Reddy · +91 98765 43210'}
+                : 'Sign in to link your customer profile'}
             </Text>
             {editingAddr ? (
               <View style={styles.editBox}>

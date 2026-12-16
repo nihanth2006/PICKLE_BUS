@@ -25,7 +25,7 @@ import {
   downloadNotebookExcelFile,
   roundAmount,
 } from '@/services/notebookExcelService';
-import { classifyNonJsonOcrResponse } from '@/services/notebookOcrParser';
+import { invokeSupabaseEdgeFunction } from '@/services/newSupabaseEdgeClient';
 import {
   entryRequiresManualReview,
   NotebookPdfPageResult,
@@ -355,64 +355,27 @@ export default function NotebookDigitizationScreen() {
         setMimeType(payloadMime);
       }
 
-      let bearerToken = '';
-      if (supabase) {
-        const { data } = await supabase.auth.getSession();
-        bearerToken = data?.session?.access_token ?? '';
-      }
-
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      };
-      if (bearerToken) {
-        headers.Authorization = `Bearer ${bearerToken}`;
-      }
-
-      const requestBody = JSON.stringify({
+      const edgeRes = await invokeSupabaseEdgeFunction<{
+        ok: boolean;
+        registerTitle?: string;
+        detectedColumns?: string[];
+        reportedTotalQty?: string;
+        reportedTotalSales?: string;
+        notes?: string;
+        entries?: NotebookExtractedEntry[];
+        error?: string;
+      }>('new-notebook-tools', {
+        action: 'notebook_ocr',
         base64Data: payloadBase64,
         mimeType: payloadMime,
         fileName,
       });
 
-      let response: Response | null = null;
-      let rawBody = '';
-      let data: any = null;
-
-      for (let attempt = 0; attempt < 2; attempt++) {
-        response = await fetch('/api/manufacturer/tools/notebook-ocr', {
-          method: 'POST',
-          headers,
-          cache: 'no-store',
-          body: requestBody,
-        });
-
-        rawBody = await response.text();
-        try {
-          data = rawBody ? JSON.parse(rawBody) : null;
-          break;
-        } catch {
-          const isWarmup =
-            rawBody.toLowerCase().includes('starting server') ||
-            rawBody.toLowerCase().includes('warmup');
-          if (isWarmup && attempt === 0) {
-            await new Promise((resolve) => setTimeout(resolve, 1500));
-            continue;
-          }
-          throw new Error(classifyNonJsonOcrResponse(rawBody, response.status));
-        }
+      if (!edgeRes.ok || !edgeRes.data) {
+        throw new Error(edgeRes.error || t('manufacturer.notebookOcr.ocrFailed'));
       }
 
-      if (!response) {
-        throw new Error(t('manufacturer.notebookOcr.ocrFailed'));
-      }
-
-      if (!response.ok || !data?.ok) {
-        throw new Error(
-          data?.error || t('manufacturer.notebookOcr.ocrFailed')
-        );
-      }
-
+      const data = edgeRes.data;
       const extractedRows: NotebookExtractedEntry[] = Array.isArray(data.entries)
         ? data.entries
         : [];

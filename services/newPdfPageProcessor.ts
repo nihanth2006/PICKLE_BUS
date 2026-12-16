@@ -92,9 +92,20 @@ export interface RenderedPageImage {
   renderedAsImage: boolean;
 }
 
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
+}
+
 /**
- * Converts a single extracted PDF page into a crisp PNG image via the backend
- * Ghostscript renderer so it passes directly into the existing image OCR pipeline.
+ * Encodes a single extracted PDF page directly into a base64 `application/pdf` payload
+ * so the `new-notebook-tools` Supabase Edge Function can process it natively via Gemini
+ * without any Node.js/Ghostscript server dependency.
  */
 export async function renderSinglePdfPageToImage(params: {
   singlePagePdfBytes: Uint8Array;
@@ -102,40 +113,12 @@ export async function renderSinglePdfPageToImage(params: {
   fileName: string;
   bearerToken?: string;
 }): Promise<RenderedPageImage> {
-  const { singlePagePdfBytes, pageNumber, fileName, bearerToken } = params;
-  const qs = new URLSearchParams({
-    pageNumber: '1',
-    fileName,
-  }).toString();
-
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/pdf',
-    Accept: 'application/json',
-  };
-  if (bearerToken) {
-    headers.Authorization = `Bearer ${bearerToken}`;
-  }
-
-  const bodyBlob = new Blob([singlePagePdfBytes.buffer as ArrayBuffer], {
-    type: 'application/pdf',
-  });
-
-  const resp = await fetch(`/api/manufacturer/tools/new-notebook-pdf/render-page?${qs}`, {
-    method: 'POST',
-    headers,
-    cache: 'no-store',
-    body: bodyBlob,
-  });
-
-  const payload = await resp.json().catch(() => null);
-  if (!resp.ok || !payload?.ok || !payload?.base64Data) {
-    throw new Error(payload?.error || `Failed to render PDF page ${pageNumber} (HTTP ${resp.status}).`);
-  }
-
+  const { singlePagePdfBytes, pageNumber } = params;
+  const base64 = uint8ArrayToBase64(singlePagePdfBytes);
   return {
     pageNumber,
-    mimeType: String(payload.mimeType || 'image/png'),
-    base64Data: String(payload.base64Data),
-    renderedAsImage: Boolean(payload.renderedAsImage),
+    mimeType: 'application/pdf',
+    base64Data: `data:application/pdf;base64,${base64}`,
+    renderedAsImage: false,
   };
 }

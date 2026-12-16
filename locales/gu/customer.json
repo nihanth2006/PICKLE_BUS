@@ -5,6 +5,8 @@
     "taste": "સ્વાદ",
     "profile": "પ્રોફાઇલ"
   },
+  "comboBadge": "કોમ્બો પેક",
+  "savePercent": "{{pct}}% બચત",
   "home": {
     "greeting": "નમસ્તે",
     "kicker": "અસલ • ઘરગથ્થુ • પ્રાદેશિક",
@@ -283,6 +285,8 @@
     "upi": "UPI (GPay, PhonePe, Paytm)",
     "card": "ડેબિટ / ક્રેડિટ કાર્ડ",
     "netbanking": "નેટ બેન્કિંગ",
+    "razorpay": "રેઝરપે સુરક્ષિત ચુકવણી",
+    "razorpaySub": "UPI, ડેબિટ/ક્રેડિટ કાર્ડ, નેટબેન્કિંગ, વોલેટ્સ",
     "cod": "કેશ ઓન ડિલિવરી",
     "payNow": "પુષ્ટિ કરો અને {{amount}} ચૂકવો",
     "placingOrder": "તમારો ઓર્ડર મૂકવામાં આવી રહ્યો છે...",
@@ -333,6 +337,7 @@
     "track": "ઓર્ડર ટ્રેક કરો",
     "shareTasteFeedback": "સ્વાદ પ્રતિસાદ આપો",
     "requestReturn": "રિટર્નની વિનંતી કરો",
+    "raiseTicket": "ટિકિટ નોંધાવો (રિટર્ન અને રિફંડ)",
     "reportIssue": "સમસ્યા નોંધાવો",
     "itemsOrdered": "ઓર્ડર કરેલી વસ્તુઓ",
     "paymentSummary": "ચુકવણી સારાંશ",

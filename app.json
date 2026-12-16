@@ -8,13 +8,18 @@
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "splash": {
+      "image": "./assets/new_ma_inti_pachallu_logo.png",
       "backgroundColor": "#FFF3DF",
       "resizeMode": "contain"
     },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.picklepro.intelligence",
+      "buildNumber": "1",
       "infoPlist": {
+        "NSCameraUsageDescription": "PicklePro uses the camera to capture handwritten sales registers, product batch photos, and verification documents.",
+        "NSPhotoLibraryUsageDescription": "PicklePro accesses your photo library to upload profile photos, chat attachments, return proof photos, and business verification documents.",
+        "NSPhotoLibraryAddUsageDescription": "PicklePro saves invoices and exported reports to your photo library when requested.",
         "LSApplicationQueriesSchemes": [
           "tez",
           "phonepe",
@@ -24,9 +29,29 @@
     },
     "android": {
       "package": "com.picklepro.intelligence",
+      "versionCode": 1,
+      "permissions": [
+        "INTERNET",
+        "CAMERA"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#245C3A"
-      }
+      },
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": false,
+          "data": [
+            {
+              "scheme": "picklepro"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
+      ]
     },
     "web": {
       "bundler": "metro",
@@ -36,9 +61,6 @@
       "expo-router",
       "expo-font"
     ],
-    "extra": {
-      "apiBaseUrl": ""
-    },
     "experiments": {
       "typedRoutes": false
     }

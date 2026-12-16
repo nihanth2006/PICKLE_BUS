@@ -5,6 +5,8 @@
     "taste": "Taste",
     "profile": "Profile"
   },
+  "comboBadge": "Combo Pack",
+  "savePercent": "Save {{pct}}%",
   "home": {
     "greeting": "Good afternoon",
     "kicker": "Authentic • Homemade • Regional",
@@ -239,6 +241,8 @@
     "card": "Debit / Credit Card",
     "cardSub": "HDFC Visa •••• 4821 (simulated)",
     "netbanking": "Net Banking",
+    "razorpay": "Razorpay Secure Payment",
+    "razorpaySub": "UPI, Debit/Credit Cards, NetBanking, Wallets",
     "cod": "Cash on Delivery",
     "codSub": "Pay on doorstep delivery",
     "payNow": "Confirm & pay {{amount}}",
@@ -293,6 +297,7 @@
     "track": "Track order",
     "shareTasteFeedback": "Share Taste Feedback",
     "requestReturn": "Return / refund",
+    "raiseTicket": "Raise Ticket (Return & Refund)",
     "reportIssue": "Report issue",
     "itemsOrdered": "Items ordered",
     "paymentSummary": "Payment summary",

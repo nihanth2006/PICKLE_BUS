@@ -4445,7 +4445,7 @@ export const useAppStore = create<AppState>()(
           packetCount: req.revisedPacketCount ?? req.packetCount,
           totalQuantityKg: ((req.revisedPacketCount ?? req.packetCount) * 100) / 1000,
           unitPricePerPacket: req.revisedPricePerPacket ?? Math.round(req.estimatedAmountInr / req.packetCount),
-          subtotal,
+          subtotalInr: subtotal,
           taxInr: Math.round(subtotal * 0.05),
           deliveryChargeInr: req.revisedDeliveryCharge ?? 100,
           grandTotalInr: subtotal + Math.round(subtotal * 0.05) + (req.revisedDeliveryCharge ?? 100),

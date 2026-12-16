@@ -28,7 +28,7 @@ export default function CustomerComplaintsScreen() {
   const initialOrderId =
     params.orderId && orders.some((o) => o.id === params.orderId)
       ? params.orderId
-      : orders[0]?.id ?? 'PP-C-271184';
+      : orders[0]?.id ?? '';
 
   const [selectedOrder, setSelectedOrder] = useState(initialOrderId);
   const [category, setCategory] = useState(CATEGORIES[0]);

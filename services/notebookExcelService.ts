@@ -91,6 +91,24 @@ export interface BuildNotebookWorkbookParams {
   failedPages?: number;
 }
 
+export function sanitizeSpreadsheetCell(value: string | number): string | number {
+  if (typeof value !== 'string') return value;
+  const trimmedLeading = value.replace(/^\s+/, '');
+  if (
+    trimmedLeading.length > 0 &&
+    /^[=+\-@\t\r]/.test(trimmedLeading)
+  ) {
+    return `'${value}`;
+  }
+  return value;
+}
+
+export function sanitizeSpreadsheetRows(
+  rows: Array<Array<string | number>>
+): Array<Array<string | number>> {
+  return rows.map((row) => row.map((cell) => sanitizeSpreadsheetCell(cell)));
+}
+
 export function buildNotebookWorkbookBuffer(params: BuildNotebookWorkbookParams): {
   buffer: Uint8Array;
   filename: string;
@@ -187,7 +205,7 @@ export function buildNotebookWorkbookBuffer(params: BuildNotebookWorkbookParams)
   ];
   ledgerRows.push(totalRow);
 
-  const ledgerSheet = XLSX.utils.aoa_to_sheet(ledgerRows);
+  const ledgerSheet = XLSX.utils.aoa_to_sheet(sanitizeSpreadsheetRows(ledgerRows));
   ledgerSheet['!cols'] = [
     { wch: 8 },
     { wch: 13 },
@@ -236,7 +254,7 @@ export function buildNotebookWorkbookBuffer(params: BuildNotebookWorkbookParams)
     ...summary.byCustomer.map((c) => [c.customerName, c.lineCount, c.totalQty, '', c.totalSales]),
   ];
 
-  const summarySheet = XLSX.utils.aoa_to_sheet(summaryRows);
+  const summarySheet = XLSX.utils.aoa_to_sheet(sanitizeSpreadsheetRows(summaryRows));
   summarySheet['!cols'] = [
     { wch: 32 },
     { wch: 18 },

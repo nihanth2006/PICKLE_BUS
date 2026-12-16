@@ -1,4 +1,3 @@
-import { Platform } from 'react-native';
 import { supabase } from '@/lib/supabase';
 import {
   computeManufacturerAnalytics,
@@ -6,6 +5,7 @@ import {
   type AnalyticsDatePreset,
   type ManufacturerAnalyticsDashboardData,
 } from './newManufacturerAnalyticsEngine';
+import { invokeSupabaseEdgeFunction } from './newSupabaseEdgeClient';
 
 export interface ManufacturerAnalyticsQuery {
   preset: AnalyticsDatePreset;
@@ -16,15 +16,8 @@ export interface ManufacturerAnalyticsQuery {
 export interface ManufacturerAnalyticsResponse {
   ok: boolean;
   dashboard?: ManufacturerAnalyticsDashboardData;
-  source?: 'api' | 'supabase-rpc' | 'supabase-direct';
+  source?: 'supabase-edge' | 'supabase-rpc' | 'supabase-direct';
   error?: string;
-}
-
-function resolveApiUrl(path: string): string {
-  const configured = (process.env.EXPO_PUBLIC_API_BASE_URL || '').trim().replace(/\/$/, '');
-  if (configured) return `${configured}${path}`;
-  if (Platform.OS === 'web') return path;
-  return path;
 }
 
 async function getAuthenticatedSession(): Promise<{ accessToken: string; userId: string } | null> {
@@ -41,8 +34,8 @@ async function getAuthenticatedSession(): Promise<{ accessToken: string; userId:
 
 /**
  * Fetches live Manufacturer Production, Procurement & Inventory Analytics
- * strictly scoped to the authenticated Manufacturer user.
- * Never returns fabricated mock data or silent fake zeros on failure.
+ * strictly scoped to the authenticated Manufacturer user via Supabase Edge Function,
+ * with RLS-enforced Supabase RPC & direct query fallbacks.
  */
 export async function fetchManufacturerAnalyticsDashboard(
   query: ManufacturerAnalyticsQuery
@@ -55,54 +48,55 @@ export async function fetchManufacturerAnalyticsDashboard(
     };
   }
 
-  const params = new URLSearchParams();
-  params.set('range', query.preset);
-  if (query.preset === 'custom') {
-    if (query.customFrom) params.set('from', query.customFrom.trim());
-    if (query.customTo) params.set('to', query.customTo.trim());
+  const dateRange = resolveDateRange(query.preset, query.customFrom, query.customTo, new Date());
+
+  // 1. Primary path: authenticated Supabase Edge Function (`new-manufacturer-analytics`)
+  const edgeRes = await invokeSupabaseEdgeFunction<{
+    ok: boolean;
+    snapshot?: Record<string, any>;
+    error?: string;
+  }>('new-manufacturer-analytics', {
+    range: query.preset,
+    from: query.preset === 'custom' ? query.customFrom?.trim() || undefined : undefined,
+    to: query.preset === 'custom' ? query.customTo?.trim() || undefined : undefined,
+  });
+
+  if (edgeRes.ok && edgeRes.data?.snapshot) {
+    const snap = edgeRes.data.snapshot;
+    const dashboard = computeManufacturerAnalytics(
+      {
+        requirements: Array.isArray(snap.requirements) ? snap.requirements : [],
+        purchaseOrders: Array.isArray(snap.purchaseOrders) ? snap.purchaseOrders : [],
+        materialReceipts: Array.isArray(snap.materialReceipts) ? snap.materialReceipts : [],
+        inventoryLots: Array.isArray(snap.inventoryLots) ? snap.inventoryLots : [],
+        rawLedger: Array.isArray(snap.rawLedger) ? snap.rawLedger : [],
+        productionBatches: Array.isArray(snap.productionBatches) ? snap.productionBatches : [],
+        preservationRecords: Array.isArray(snap.preservationRecords) ? snap.preservationRecords : [],
+        qualityChecks: Array.isArray(snap.qualityChecks) ? snap.qualityChecks : [],
+        finishedLots: Array.isArray(snap.finishedLots) ? snap.finishedLots : [],
+        customerProducts: Array.isArray(snap.customerProducts) ? snap.customerProducts : [],
+        recipes: Array.isArray(snap.recipes) ? snap.recipes : [],
+        now: new Date(),
+      },
+      dateRange
+    );
+    return { ok: true, dashboard, source: 'supabase-edge' };
   }
 
-  // 1. Primary path: authenticated server-side API route (resolves supplier names & applies unified engine)
-  try {
-    const response = await fetch(resolveApiUrl(`/api/manufacturer/analytics-dashboard?${params.toString()}`), {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${session.accessToken}`,
-        Accept: 'application/json',
-      },
-    });
-
-    const contentType = response.headers.get('content-type') || '';
-    if (contentType.includes('application/json')) {
-      const payload = await response.json();
-      if (response.ok && payload?.ok && payload?.dashboard) {
-        return {
-          ok: true,
-          dashboard: payload.dashboard as ManufacturerAnalyticsDashboardData,
-          source: 'api',
-        };
-      }
-      // If server returned an explicit 400/401/403/502 error, surface it honestly
-      if (response.status === 400 || response.status === 401 || response.status === 403) {
-        return {
-          ok: false,
-          error: payload?.error || 'Authorization error loading Manufacturer analytics.',
-        };
-      }
-    }
-  } catch {
-    // Fall through to authenticated RLS-enforced Supabase fallback (e.g. native device without Express proxy)
+  if (edgeRes.status === 400 || edgeRes.status === 401 || edgeRes.status === 403) {
+    return {
+      ok: false,
+      error: edgeRes.error || 'Authorization error loading Manufacturer analytics.',
+    };
   }
 
   // 2. Fallback path: authenticated RLS-enforced Supabase RPC / direct scoped queries
   if (!supabase) {
     return {
       ok: false,
-      error: 'Unable to connect to Supabase or the analytics service.',
+      error: 'Unable to connect to Supabase.',
     };
   }
-
-  const dateRange = resolveDateRange(query.preset, query.customFrom, query.customTo, new Date());
 
   // Try new_get_manufacturer_analytics_snapshot (SECURITY INVOKER — RLS enforced per auth.uid())
   try {

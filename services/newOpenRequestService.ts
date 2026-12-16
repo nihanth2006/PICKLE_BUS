@@ -3,6 +3,7 @@ import {
   isUuid,
   resolveManufacturerDisplayName,
 } from './newBusinessChatIdentity';
+import { invokeSupabaseEdgeFunction } from './newSupabaseEdgeClient';
 
 export interface ActiveManufacturerContext {
   userId?: string | null;
@@ -99,34 +100,30 @@ export async function resolveManufacturerDirectory(
       return result;
     }
 
-    if (typeof fetch === 'function') {
-      try {
-        const resp = await fetch('/api/business-chat/resolve-manufacturers', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ manufacturerIds: missingIds }),
-        });
+    try {
+      const edgeRes = await invokeSupabaseEdgeFunction<{
+        ok: boolean;
+        manufacturers?: Record<string, { companyName?: string; fullName?: string }>;
+      }>('new-business-chat', {
+        action: 'resolve_manufacturers',
+        manufacturerIds: missingIds,
+      });
 
-        if (resp.ok) {
-          const payload = await resp.json();
-          const map = payload?.manufacturers ?? {};
-          for (const id of missingIds) {
-            const entry = map[id];
-            const info: ResolvedManufacturerInfo = {
-              companyName: String(entry?.companyName ?? '').trim(),
-              fullName: String(entry?.fullName ?? '').trim(),
-            };
-            result[id] = info;
-            manufacturerDirectoryCache.set(id, { info, cachedAt: now });
-          }
-          return result;
+      if (edgeRes.ok && edgeRes.data?.manufacturers) {
+        const map = edgeRes.data.manufacturers;
+        for (const id of missingIds) {
+          const entry = map[id];
+          const info: ResolvedManufacturerInfo = {
+            companyName: String(entry?.companyName ?? '').trim(),
+            fullName: String(entry?.fullName ?? '').trim(),
+          };
+          result[id] = info;
+          manufacturerDirectoryCache.set(id, { info, cachedAt: now });
         }
-      } catch {
-        // Fallback to self-only direct Supabase profile lookup below
+        return result;
       }
+    } catch {
+      // Fallback to self-only direct Supabase profile lookup below
     }
 
     const stillMissing = missingIds.filter(
@@ -333,14 +330,18 @@ class NewOpenRequestService {
           .select('id')
           .maybeSingle();
 
-        if (error && isMissingTableError(error)) {
-          this.openRequestsTableMissingUntil = Date.now() + 5 * 60_000;
-        } else if (!error && data?.id) {
+        if (error) {
+          if (isMissingTableError(error)) {
+            this.openRequestsTableMissingUntil = Date.now() + 5 * 60_000;
+          } else {
+            return { ok: false, error: error.message || 'Unable to publish open request to Supabase.' };
+          }
+        } else if (data?.id) {
           record.id = String(data.id);
         }
       }
     } catch (err: any) {
-      console.warn('Supabase open requests sync warning:', err?.message);
+      return { ok: false, error: err?.message || 'Unable to publish open request.' };
     }
 
     this.saveLocalRequest(record);
@@ -375,31 +376,31 @@ class NewOpenRequestService {
   ): Promise<OpenRequestRecord[]> {
     let remote: OpenRequestRecord[] = [];
     let handledViaServer = false;
+    let queriedLiveDb = false;
 
-    if (typeof window !== 'undefined' && typeof fetch === 'function' && Date.now() >= this.openRequestsTableMissingUntil) {
+    if (Date.now() >= this.openRequestsTableMissingUntil) {
       try {
-        const sessionRes = supabase ? await supabase.auth.getSession() : null;
-        const token = sessionRes?.data?.session?.access_token;
-        const headers: Record<string, string> = {};
-        if (token) {
-          headers.Authorization = `Bearer ${token}`;
-        }
-        const resp = await fetch('/api/business-chat/open-requests', { headers });
-        if (resp.ok) {
-          const payload = await resp.json();
+        const edgeRes = await invokeSupabaseEdgeFunction<{
+          ok: boolean;
+          tableAvailable?: boolean;
+          responsesTableAvailable?: boolean;
+          requests?: any[];
+        }>('new-business-chat', { action: 'open_requests' });
+        if (edgeRes.ok && edgeRes.data) {
           handledViaServer = true;
-          if (!payload?.tableAvailable) {
+          queriedLiveDb = true;
+          if (!edgeRes.data.tableAvailable) {
             this.openRequestsTableMissingUntil = Date.now() + 5 * 60_000;
           }
-          if (!payload?.responsesTableAvailable) {
+          if (!edgeRes.data.responsesTableAvailable) {
             this.responsesTableMissingUntil = Date.now() + 5 * 60_000;
           }
-          if (payload?.tableAvailable && Array.isArray(payload?.requests)) {
-            remote = payload.requests.map((row: any) => this.mapRemoteRow(row));
+          if (edgeRes.data.tableAvailable && Array.isArray(edgeRes.data.requests)) {
+            remote = edgeRes.data.requests.map((row: any) => this.mapRemoteRow(row));
           }
         }
       } catch {
-        // Fallback to direct Supabase query when running without server endpoint
+        // Fallback to direct Supabase query
       }
     }
 
@@ -412,12 +413,16 @@ class NewOpenRequestService {
         if (error && isMissingTableError(error)) {
           this.openRequestsTableMissingUntil = Date.now() + 5 * 60_000;
         } else if (!error && data) {
+          queriedLiveDb = true;
           remote = data.map((row: any) => this.mapRemoteRow(row));
         }
       } catch {}
     }
 
-    const local = this.getLocalRequests();
+    // Only include local demo fallback rows when Supabase is unconfigured or table is not yet provisioned
+    const local = queriedLiveDb
+      ? []
+      : this.getLocalRequests().filter((r) => !String(r.id).startsWith('req-demo-') || !supabase);
     const map = new Map<string, OpenRequestRecord>();
     for (const r of [...remote, ...local]) {
       if (r.id && !map.has(r.id)) {
@@ -471,11 +476,17 @@ class NewOpenRequestService {
           .from('manufacturer_open_requests')
           .update({ status, updated_at: new Date().toISOString() })
           .eq('id', requestId);
-        if (error && isMissingTableError(error)) {
-          this.openRequestsTableMissingUntil = Date.now() + 5 * 60_000;
+        if (error) {
+          if (isMissingTableError(error)) {
+            this.openRequestsTableMissingUntil = Date.now() + 5 * 60_000;
+          } else {
+            return { ok: false, error: error.message || 'Unable to update request status.' };
+          }
         }
       }
-    } catch {}
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Unable to update request status.' };
+    }
     return { ok: true };
   }
 
@@ -490,9 +501,6 @@ class NewOpenRequestService {
       status: 'submitted',
       created_at: new Date().toISOString(),
     };
-
-    this.saveLocalResponse(resp);
-    await this.updateRequestStatus(requestId, 'responses_received');
 
     try {
       if (
@@ -511,14 +519,19 @@ class NewOpenRequestService {
             offered_price: resp.offered_price,
             status: resp.status,
           });
-        if (error && isMissingTableError(error)) {
-          this.responsesTableMissingUntil = Date.now() + 5 * 60_000;
+        if (error) {
+          if (isMissingTableError(error)) {
+            this.responsesTableMissingUntil = Date.now() + 5 * 60_000;
+          } else {
+            return { ok: false, error: error.message || 'Unable to submit supplier response.' };
+          }
         }
       }
     } catch (err: any) {
-      console.warn('Supabase response sync warning:', err?.message);
+      return { ok: false, error: err?.message || 'Unable to submit supplier response.' };
     }
 
+    this.saveLocalResponse(resp);
     return { ok: true };
   }
 

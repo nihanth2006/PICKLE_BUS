@@ -1,10 +1,10 @@
 import React from 'react';
-import { View, ViewStyle } from 'react-native';
-import { BrandPalette } from '@/constants/theme';
+import { StyleProp, View, ViewStyle } from 'react-native';
+import { BrandPalette } from '@/constants/newTheme';
 
 export interface BurgundyCanvasProps {
   children: React.ReactNode;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
 }
 
 export function BurgundyCanvas({ children, style }: BurgundyCanvasProps) {

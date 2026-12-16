@@ -1,6 +1,4 @@
-import { supabase } from '@/lib/supabase';
 import { NotebookExtractedEntry } from '@/types';
-import { classifyNonJsonOcrResponse } from './notebookOcrParser';
 import {
   combinePdfPageResults,
   CombinedPdfDataset,
@@ -12,6 +10,10 @@ import {
   InspectedNotebookPdf,
   renderSinglePdfPageToImage,
 } from './newPdfPageProcessor';
+import {
+  getActiveSupabaseAccessToken,
+  invokeSupabaseEdgeFunction,
+} from './newSupabaseEdgeClient';
 
 export interface PdfExtractionSessionInfo {
   sessionId: string;
@@ -19,51 +21,41 @@ export interface PdfExtractionSessionInfo {
   storedInSupabase: boolean;
 }
 
-async function getBearerToken(): Promise<string> {
-  if (!supabase) return '';
-  try {
-    const { data } = await supabase.auth.getSession();
-    return data?.session?.access_token ?? '';
-  } catch {
-    return '';
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+    binary += String.fromCharCode(...slice);
   }
+  return btoa(binary);
 }
 
 /**
- * Uploads the original binary PDF to private Supabase Storage and creates
- * a lightweight processing metadata session (never storing PDF binary in JSONB).
+ * Uploads the original binary PDF to private Supabase Storage via `new-notebook-tools`
+ * Edge Function and creates a lightweight processing metadata session.
  */
 export async function createNotebookPdfSession(
   pdf: InspectedNotebookPdf
 ): Promise<PdfExtractionSessionInfo> {
-  const token = await getBearerToken();
-  const qs = new URLSearchParams({
-    fileName: pdf.fileName,
-    totalPages: String(pdf.pageCount),
-  }).toString();
-
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/pdf',
-    Accept: 'application/json',
-  };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-
   try {
-    const bodyBlob = new Blob([pdf.bytes.buffer as ArrayBuffer], { type: 'application/pdf' });
-    const resp = await fetch(`/api/manufacturer/tools/new-notebook-pdf/sessions?${qs}`, {
-      method: 'POST',
-      headers,
-      cache: 'no-store',
-      body: bodyBlob,
+    const base64Pdf = uint8ArrayToBase64(pdf.bytes);
+    const res = await invokeSupabaseEdgeFunction<{
+      ok: boolean;
+      sessionId?: string;
+      storagePath?: string | null;
+      storedInSupabase?: boolean;
+    }>('new-notebook-tools', {
+      action: 'create_pdf_session',
+      fileName: pdf.fileName,
+      totalPages: pdf.pageCount,
+      base64Pdf,
     });
-    const payload = await resp.json().catch(() => null);
-    if (resp.ok && payload?.ok && payload?.sessionId) {
+    if (res.ok && res.data?.sessionId) {
       return {
-        sessionId: String(payload.sessionId),
-        storagePath: payload.storagePath ?? null,
-        storedInSupabase: Boolean(payload.storedInSupabase),
+        sessionId: String(res.data.sessionId),
+        storagePath: res.data.storagePath ?? null,
+        storedInSupabase: Boolean(res.data.storedInSupabase),
       };
     }
   } catch {
@@ -85,7 +77,7 @@ export async function syncNotebookPdfSessionProgress(params: {
   linkedDigitizationId?: string | null;
 }): Promise<void> {
   if (!params.sessionId || params.sessionId.startsWith('nbpdf-local-')) return;
-  const token = await getBearerToken();
+  const token = await getActiveSupabaseAccessToken();
   if (!token) return;
 
   try {
@@ -97,34 +89,25 @@ export async function syncNotebookPdfSessionProgress(params: {
       errorMessage: p.errorMessage || null,
     }));
 
-    await fetch(
-      `/api/manufacturer/tools/new-notebook-pdf/sessions/${encodeURIComponent(params.sessionId)}`,
-      {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          completedPages: params.combined.completedPages,
-          failedPages: params.combined.failedPages,
-          extractedRecordCount: params.combined.entries.length,
-          reviewRequiredCount: params.combined.reviewRequiredCount,
-          processingStatus: params.processingStatus,
-          pageResults: lightweightPages,
-          linkedDigitizationId: params.linkedDigitizationId ?? null,
-        }),
-      }
-    );
+    await invokeSupabaseEdgeFunction('new-notebook-tools', {
+      action: 'update_pdf_session',
+      sessionId: params.sessionId,
+      completedPages: params.combined.completedPages,
+      failedPages: params.combined.failedPages,
+      extractedRecordCount: params.combined.entries.length,
+      reviewRequiredCount: params.combined.reviewRequiredCount,
+      processingStatus: params.processingStatus,
+      pageResults: lightweightPages,
+      linkedDigitizationId: params.linkedDigitizationId ?? null,
+    });
   } catch {
     // Non-blocking telemetry sync
   }
 }
 
 /**
- * Sends ONE rendered page image directly through the EXISTING
- * /api/manufacturer/tools/notebook-ocr endpoint — reusing the exact existing
- * OCR engine, Gemini prompt, field schema, and normalization rules.
+ * Sends ONE extracted PDF page directly through the `new-notebook-tools` Supabase Edge Function
+ * (`notebook_ocr` action) powered by server-side Gemini.
  */
 async function callExistingNotebookOcrForPage(params: {
   base64Data: string;
@@ -140,61 +123,36 @@ async function callExistingNotebookOcrForPage(params: {
   notes: string;
   entries: NotebookExtractedEntry[];
 }> {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Accept: 'application/json',
-  };
-  if (params.bearerToken) {
-    headers.Authorization = `Bearer ${params.bearerToken}`;
-  }
-
   const pageFileName = `${params.fileName} (Page ${params.pageNumber})`;
-  const requestBody = JSON.stringify({
+  const res = await invokeSupabaseEdgeFunction<{
+    ok: boolean;
+    registerTitle?: string;
+    detectedColumns?: string[];
+    reportedTotalQty?: string;
+    reportedTotalSales?: string;
+    notes?: string;
+    entries?: NotebookExtractedEntry[];
+    error?: string;
+  }>('new-notebook-tools', {
+    action: 'notebook_ocr',
     base64Data: params.base64Data,
     mimeType: params.mimeType,
     fileName: pageFileName,
   });
 
-  let response: Response | null = null;
-  let rawBody = '';
-  let data: any = null;
-
-  for (let attempt = 0; attempt < 2; attempt++) {
-    response = await fetch('/api/manufacturer/tools/notebook-ocr', {
-      method: 'POST',
-      headers,
-      cache: 'no-store',
-      body: requestBody,
-    });
-    rawBody = await response.text();
-    try {
-      data = rawBody ? JSON.parse(rawBody) : null;
-      break;
-    } catch {
-      const isWarmup =
-        rawBody.toLowerCase().includes('starting server') ||
-        rawBody.toLowerCase().includes('warmup');
-      if (isWarmup && attempt === 0) {
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-        continue;
-      }
-      throw new Error(classifyNonJsonOcrResponse(rawBody, response.status));
-    }
-  }
-
-  if (!response || !response.ok || !data?.ok) {
+  if (!res.ok || !res.data) {
     throw new Error(
-      data?.error || `OCR extraction failed on Page ${params.pageNumber} (HTTP ${response?.status ?? 500}).`
+      res.error || `OCR extraction failed on Page ${params.pageNumber}.`
     );
   }
 
-  const rows: NotebookExtractedEntry[] = Array.isArray(data.entries) ? data.entries : [];
+  const rows: NotebookExtractedEntry[] = Array.isArray(res.data.entries) ? res.data.entries : [];
   return {
-    registerTitle: String(data.registerTitle ?? ''),
-    detectedColumns: Array.isArray(data.detectedColumns) ? data.detectedColumns : [],
-    reportedTotalQty: String(data.reportedTotalQty ?? ''),
-    reportedTotalSales: String(data.reportedTotalSales ?? ''),
-    notes: String(data.notes ?? ''),
+    registerTitle: String(res.data.registerTitle ?? ''),
+    detectedColumns: Array.isArray(res.data.detectedColumns) ? res.data.detectedColumns : [],
+    reportedTotalQty: String(res.data.reportedTotalQty ?? ''),
+    reportedTotalSales: String(res.data.reportedTotalSales ?? ''),
+    notes: String(res.data.notes ?? ''),
     entries: rows,
   };
 }
@@ -219,7 +177,7 @@ export async function processNotebookPdfPages(
   combined: CombinedPdfDataset;
 }> {
   const { pdf, onProgress } = options;
-  const bearerToken = await getBearerToken();
+  const bearerToken = (await getActiveSupabaseAccessToken()) ?? '';
 
   const pageMap = new Map<number, NotebookPdfPageResult>();
   for (let p = 1; p <= pdf.pageCount; p++) {

@@ -73,6 +73,13 @@ const WORKSPACE_META: Record<
     iconBg: '#FEE2E2',
     iconColor: '#991B1B',
   },
+  shop_owner: {
+    title: 'Shop Owner Workspace',
+    subtitle: 'Request pickle packets, review offers & manage retail bills',
+    icon: 'storefront-outline',
+    iconBg: '#DBEAFE',
+    iconColor: '#1E40AF',
+  },
   verification_admin: {
     title: 'Manufacturer Approval Dashboard',
     subtitle: 'Inspect KYC, FSSAI certificates & approve manufacturers',
@@ -803,7 +810,9 @@ export default function LoginScreen() {
               </Pressable>
 
               <Pressable
-                onPress={handleSubmit(onSubmit)}
+                onPress={() => {
+                  void handleSubmit(onSubmit)();
+                }}
                 disabled={submitting || navigating}
                 accessibilityRole="button"
                 accessibilityLabel={TRANSLATIONS[language].signInSecurely}

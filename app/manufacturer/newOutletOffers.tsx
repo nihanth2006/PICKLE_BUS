@@ -135,7 +135,7 @@ const styles = StyleSheet.create({
   },
   chipActive: { backgroundColor: Burgundy.gold, borderColor: Burgundy.goldLight },
   chipText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Burgundy.creamSoft },
-  chipTextActive: { fontFamily: Fonts.sansBold, color: Burgundy.darkText },
+  chipTextActive: { fontFamily: Fonts.sansBold, color: Burgundy.creamBtnText },
   input: {
     minHeight: 44,
     borderWidth: 1,

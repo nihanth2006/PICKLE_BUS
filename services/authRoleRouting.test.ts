@@ -7,14 +7,15 @@ import {
   resolvePostLoginRoute,
 } from './authRoleRouting';
 
-test('ROLE_FLOW_ITEMS defines Customer, Supplier, Manufacturer, and Super Admin in order with secure signup rules', () => {
+test('ROLE_FLOW_ITEMS defines Customer, Supplier, Manufacturer, Shop Owner, and Super Admin in order with secure signup rules', () => {
   assert.deepEqual(
     ROLE_FLOW_ITEMS.map((item) => [item.order, item.id, item.title, item.allowPublicSignup]),
     [
       [1, 'customer', 'Customer', true],
       [2, 'supplier', 'Supplier', true],
       [3, 'manufacturer', 'Manufacturer', true],
-      [4, 'verification_admin', 'Super Admin', false],
+      [4, 'shop_owner', 'Shop Owner', true],
+      [5, 'verification_admin', 'Super Admin', false],
     ]
   );
 });

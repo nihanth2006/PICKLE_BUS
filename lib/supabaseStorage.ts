@@ -97,6 +97,15 @@ export async function uploadCustomerMedia(params: {
     return { data: null, error: 'Sign in required to upload files' };
   }
 
+  const validationErr = validateManufacturerFile({
+    name: params.fileName,
+    mimeType: params.mimeType,
+    size: params.file.size,
+  });
+  if (validationErr) {
+    return { data: null, error: validationErr };
+  }
+
   const safeName = sanitizeFileName(params.fileName);
   const path = `${userId}/${params.folder}/${Date.now()}-${safeName}`;
 
@@ -113,7 +122,7 @@ export async function uploadCustomerMedia(params: {
 
   const { data: signedData, error: signErr } = await supabase.storage
     .from('customer-uploads')
-    .createSignedUrl(path, 60 * 60 * 24 * 365);
+    .createSignedUrl(path, 60 * 60 * 24 * 7);
 
   if (signErr || !signedData?.signedUrl) {
     return { data: null, error: signErr?.message ?? 'Unable to generate file URL' };
@@ -354,8 +363,9 @@ export async function uploadManufacturerDocument(params: {
     return { data: null, error: 'Authenticated session required to upload verification documents' };
   }
 
+  const safeDocType = sanitizeFileName(params.docType).replace(/\./g, '_');
   const safeName = sanitizeFileName(params.fileName);
-  const path = `${ownerId}/${params.docType}/${Date.now()}-${safeName}`;
+  const path = `${ownerId}/${safeDocType}/${Date.now()}-${safeName}`;
 
   const { error: uploadErr } = await supabase.storage
     .from('manufacturer-documents')

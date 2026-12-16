@@ -1,6 +1,6 @@
 /**
  * Pure, React-Native-free FIFO Batch Management & Oldest-Batch Allocation Rules.
- * Shared deterministically across backend API (server.ts), Manufacturer UI, and unit tests.
+ * Shared deterministically across Supabase Edge Functions (new-preservation, new-customer-orders), Manufacturer UI, and unit tests.
  */
 
 export type PreservationFifoStatus =

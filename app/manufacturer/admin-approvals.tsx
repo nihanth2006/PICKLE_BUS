@@ -279,13 +279,21 @@ export default function AdminManufacturerApprovalsScreen() {
                   {t('manufacturer.more.adminApprovalsSub')}
                 </Text>
               </View>
-              <Button
-                title={t('actions.refresh')}
-                variant="ghost"
-                compact
-                loading={loading}
-                onPress={() => loadList()}
-              />
+              <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                <Button
+                  title="BI Analytics"
+                  variant="ghost"
+                  compact
+                  onPress={() => router.push('/manufacturer/newBiDashboard' as any)}
+                />
+                <Button
+                  title={t('actions.refresh')}
+                  variant="ghost"
+                  compact
+                  loading={loading}
+                  onPress={() => loadList()}
+                />
+              </View>
             </View>
 
             <TextInput

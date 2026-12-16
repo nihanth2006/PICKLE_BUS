@@ -46,7 +46,7 @@ export default function ManufacturerLeftoverStockScreen() {
           </ScrollView>
 
           <Text style={styles.label}>Available Quantity (kg) *</Text>
-          <TextInput value={qtyKg} onChangeText={setQtyKg} keyboardProvider="numeric" style={styles.input} placeholderTextColor={Burgundy.creamMuted} />
+          <TextInput value={qtyKg} onChangeText={setQtyKg} keyboardType="numeric" style={styles.input} placeholderTextColor={Burgundy.creamMuted} />
 
           <Text style={styles.label}>Production Batch ID *</Text>
           <TextInput value={batchId} onChangeText={setBatchId} style={styles.input} placeholderTextColor={Burgundy.creamMuted} />
@@ -104,7 +104,7 @@ const styles = StyleSheet.create({
   },
   chipActive: { backgroundColor: Burgundy.gold, borderColor: Burgundy.goldLight },
   chipText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Burgundy.creamSoft },
-  chipTextActive: { fontFamily: Fonts.sansBold, color: Burgundy.darkText },
+  chipTextActive: { fontFamily: Fonts.sansBold, color: Burgundy.creamBtnText },
   input: {
     minHeight: 44,
     borderWidth: 1,

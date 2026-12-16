@@ -75,6 +75,7 @@ export default function ManufacturerLayout() {
       <Stack.Screen name="newCustomerOrderDetails" />
       <Stack.Screen name="onboarding-status" />
       <Stack.Screen name="admin-approvals" />
+      <Stack.Screen name="newBiDashboard" />
       <Stack.Screen name="taste-submissions" />
       <Stack.Screen name="taste-approvals" />
       <Stack.Screen name="complaints" />

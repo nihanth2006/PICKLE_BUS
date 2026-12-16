@@ -1,0 +1,22 @@
+name: PicklePro Automated Health Monitor
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Run every 6 hours UTC to verify Supabase Auth, REST, and all 20 Edge Functions
+    - cron: "0 */6 * * *"
+
+jobs:
+  supabase-health-check:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_PROJECT_REF: wdkfukbblmdvkljkbiad
+      EXPO_PUBLIC_SUPABASE_URL: https://wdkfukbblmdvkljkbiad.supabase.co
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run automated Supabase & Edge Function health checks
+        run: bash scripts/new-health-check.sh

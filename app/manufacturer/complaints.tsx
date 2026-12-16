@@ -57,7 +57,12 @@ export default function ManufacturerComplaintsScreen() {
               </View>
 
               <Pressable
-                onPress={() => router.push(`/manufacturer/batch/${cmp.linkedBatch}` as any)}
+                onPress={() =>
+                  router.push({
+                    pathname: '/manufacturer/preservation',
+                    params: { query: cmp.linkedBatch },
+                  } as any)
+                }
                 style={styles.batchLink}
               >
                 <Ionicons name="flask-outline" size={14} color={Burgundy.goldLight} />

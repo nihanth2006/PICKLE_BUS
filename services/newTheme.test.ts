@@ -42,15 +42,15 @@ test('Restored MA INTI PACHALLU 3-Zone Emerald, Blue, Purple, and Warm Cream tok
   assert.equal(BrandPalette.canvasBg, '#FFFDF7');
   assert.equal(BrandPalette.darkText, '#111827');
 
-  assert.equal(PRIMARY_FOREST, '#059669');
+  assert.equal(PRIMARY_FOREST, '#0E6626');
   assert.equal(PRIMARY_CREAM, '#FFFDF7');
   assert.equal(PRIMARY_MINT, '#D1FAE5');
   assert.equal(PRIMARY_LIGHT_MINT, '#ECFDF5');
 });
 
 test('ZoneGradients use Emerald top, Blue middle, Purple capsule bottom, and Warm Cream vertical backdrop', () => {
-  assert.equal(ZoneGradients.emeraldTop[0], '#059669');
-  assert.equal(ZoneGradients.emeraldTop[1], '#047857');
+  assert.equal(ZoneGradients.emeraldTop[0], '#0E6626');
+  assert.equal(ZoneGradients.emeraldTop[1], '#0E6626');
   assert.equal(ZoneGradients.blueMiddle[0], '#2563EB');
   assert.equal(ZoneGradients.purpleBottom[0], '#7C3AED');
   assert.equal(ZoneGradients.purpleBottom[1], '#6D28D9');

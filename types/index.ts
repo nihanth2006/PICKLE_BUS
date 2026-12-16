@@ -1649,6 +1649,7 @@ export interface OutletShopRequest {
 
 export type OutletOrderStatus =
   | 'Confirmed'
+  | 'Order Confirmed'
   | 'Processing'
   | 'Packing'
   | 'Ready for Dispatch'
@@ -1688,7 +1689,32 @@ export interface OutletOrder {
   timeline: OrderTimelineStep[];
 }
 
-export type WholesaleOrder = OutletOrder;
+export interface WholesaleOrder {
+  id: string;
+  requestId?: string;
+  offerId?: string;
+  shopId: string;
+  shopName: string;
+  manufacturerId?: string;
+  productId: string;
+  productName: string;
+  batchId: string;
+  packetSize: string;
+  packetCount: number;
+  totalQuantityKg: number;
+  agreedPricePerPacket: number;
+  totalValueInr: number;
+  expectedDeliveryDate: string;
+  status: OutletOrderStatus;
+  paymentTerms: string;
+  paymentStatus?: 'Unpaid' | 'Partially Paid' | 'Paid' | 'Refunded' | 'Payment Failed';
+  vehicleRef?: string;
+  deliveryPartner?: string;
+  trackingNumber?: string;
+  createdAt: string;
+  updatedAt: string;
+  timeline: OrderTimelineStep[];
+}
 
 
 

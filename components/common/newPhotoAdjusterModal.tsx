@@ -165,7 +165,9 @@ export function NewPhotoAdjusterModal({
       visible={visible}
       transparent
       animationType="fade"
-      onRequestClose={() => !saving && onCancel()}
+      onRequestClose={() => {
+        if (!saving) onCancel();
+      }}
     >
       <Pressable
         style={styles.backdrop}
@@ -193,11 +195,19 @@ export function NewPhotoAdjusterModal({
 
           {/* Interactive Crop Viewport */}
           <View
-            style={[styles.cropContainer, { width: previewSize, height: previewSize }]}
-            onMouseDown={handleMouseDown}
-            onMouseMove={handleMouseMove}
-            onMouseUp={handleMouseUp}
-            onMouseLeave={handleMouseUp}
+            style={[
+              styles.cropContainer,
+              { width: previewSize, height: previewSize },
+              Platform.OS === 'web' ? ({ cursor: 'grab' } as any) : null,
+            ]}
+            {...(Platform.OS === 'web'
+              ? ({
+                  onMouseDown: handleMouseDown,
+                  onMouseMove: handleMouseMove,
+                  onMouseUp: handleMouseUp,
+                  onMouseLeave: handleMouseUp,
+                } as any)
+              : {})}
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
@@ -350,7 +360,6 @@ const styles = StyleSheet.create({
     borderRadius: 130,
     overflow: 'hidden',
     backgroundColor: '#065F46',
-    cursor: 'grab',
     borderWidth: 1,
     borderColor: '#A7F3D0',
   },
@@ -361,7 +370,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   circularOverlayFrame: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     borderRadius: 130,
     borderWidth: 4,
     borderColor: '#059669',
@@ -369,7 +382,11 @@ const styles = StyleSheet.create({
     boxShadow: 'inset 0 0 14px rgba(16, 185, 129, 0.35)',
   },
   emeraldBorderRing: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     borderRadius: 126,
     borderWidth: 2,
     borderColor: '#FFFFFF',

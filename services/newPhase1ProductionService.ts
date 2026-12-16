@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import { ProductionBatch, PickleRecipe, ManufacturerInventoryLot } from '@/types';
 import { NewRecipeService } from './newRecipeService';
+import { invokeSupabaseEdgeFunction } from './newSupabaseEdgeClient';
 
 export interface CreateProductionBatchInput {
   productId: string;
@@ -122,32 +123,28 @@ export const newPhase1ProductionService = {
   async getInventoryLots(): Promise<ManufacturerInventoryLot[]> {
     if (!supabase) return [];
     try {
-      const { data: sessData } = await supabase.auth.getSession();
-      const token = sessData?.session?.access_token;
-      if (token) {
-        const resp = await fetch('/api/procurement/inventory', {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const payload = await resp.json().catch(() => ({}));
-        if (resp.ok && payload.ok && Array.isArray(payload.lots)) {
-          return payload.lots.map((r: any) => ({
-            id: String(r.id),
-            materialName: r.material_name,
-            supplierName: r.supplier_name,
-            lotId: r.lot_id,
-            availableQty: Number(r.available_qty ?? 0),
-            reservedQty: Number(r.reserved_qty ?? 0),
-            unit: r.unit ?? 'kg',
-            purchaseDate: r.purchase_date ? String(r.purchase_date).slice(0, 10) : '',
-            dispatchDate: r.dispatch_date ? String(r.dispatch_date).slice(0, 10) : undefined,
-            receivedDate: r.received_date ? String(r.received_date).slice(0, 10) : '',
-            inspectionDate: r.inspection_date ? String(r.inspection_date).slice(0, 10) : new Date().toISOString().slice(0, 10),
-            acceptanceDate: r.acceptance_date ? String(r.acceptance_date).slice(0, 10) : undefined,
-            expiryDate: r.expiry_date ? String(r.expiry_date).slice(0, 10) : undefined,
-            qualityStatus: r.quality_status ?? 'Accepted',
-            storageLocation: r.storage_location ?? 'Main Raw Material Store',
-          }));
-        }
+      const edgeRes = await invokeSupabaseEdgeFunction<{ ok: boolean; lots?: any[] }>(
+        'new-procurement',
+        { action: 'list_inventory' }
+      );
+      if (edgeRes.ok && Array.isArray(edgeRes.data?.lots)) {
+        return edgeRes.data.lots.map((r: any) => ({
+          id: String(r.id),
+          materialName: r.material_name,
+          supplierName: r.supplier_name,
+          lotId: r.lot_id,
+          availableQty: Number(r.available_qty ?? 0),
+          reservedQty: Number(r.reserved_qty ?? 0),
+          unit: r.unit ?? 'kg',
+          purchaseDate: r.purchase_date ? String(r.purchase_date).slice(0, 10) : '',
+          dispatchDate: r.dispatch_date ? String(r.dispatch_date).slice(0, 10) : undefined,
+          receivedDate: r.received_date ? String(r.received_date).slice(0, 10) : '',
+          inspectionDate: r.inspection_date ? String(r.inspection_date).slice(0, 10) : new Date().toISOString().slice(0, 10),
+          acceptanceDate: r.acceptance_date ? String(r.acceptance_date).slice(0, 10) : undefined,
+          expiryDate: r.expiry_date ? String(r.expiry_date).slice(0, 10) : undefined,
+          qualityStatus: r.quality_status ?? 'Accepted',
+          storageLocation: r.storage_location ?? 'Main Raw Material Store',
+        }));
       }
 
       const { data: userRes } = await supabase.auth.getUser();
@@ -206,13 +203,10 @@ export const newPhase1ProductionService = {
         unit: ing.unit || 'kg',
       }));
 
-      const resp = await fetch('/api/procurement/production/batches', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
+      const edgeRes = await invokeSupabaseEdgeFunction<{ ok: boolean; batch?: { id?: string } }>(
+        'new-procurement',
+        {
+          action: 'create_production_batch',
           productId: input.productId,
           productName: input.productName,
           recipeId: input.recipeId,
@@ -220,13 +214,12 @@ export const newPhase1ProductionService = {
           targetKg: input.targetKg,
           operator: input.operator,
           allocations,
-        }),
-      });
-      const payload = await resp.json().catch(() => ({}));
-      if (!resp.ok || !payload.ok) {
-        return { ok: false, error: payload.error || `Failed to create batch (${resp.status}).` };
+        }
+      );
+      if (!edgeRes.ok) {
+        return { ok: false, error: edgeRes.error || 'Failed to create batch.' };
       }
-      return { ok: true, batchId: payload.batch?.id };
+      return { ok: true, batchId: edgeRes.data?.batch?.id };
     } catch (err: any) {
       return { ok: false, error: err?.message || 'Failed to verify and create production batch.' };
     }
