@@ -1,144 +1,337 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { crypto as cryptoDeno } from "https://deno.land/std@0.168.0/crypto/mod.ts";
+import {
+  authenticateRequestUser,
+  handleCors,
+  jsonResponse,
+  resolveRazorpaySecrets,
+  rzpFetchPayment,
+  verifyRazorpaySignatureHmac,
+} from "../_shared/razorpay.ts";
+import {
+  appendCustomerPaymentEvent,
+  buildVerifiedTimeline,
+  enrichConfirmedCustomerOrder,
+  mapCustomerOrderResponse,
+} from "../_shared/customerOrders.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+Deno.serve(async (req: Request) => {
+  const cors = handleCors(req);
+  if (cors) return cors;
 
-serve(async (req) => {
-  if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") {
+    return jsonResponse({ ok: false, error: "Method not allowed. Use POST." }, 405);
   }
 
   try {
-    const authHeader = req.headers.get("Authorization");
-    if (!authHeader) {
-      return new Response(JSON.stringify({ error: "Missing authorization header" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+    const auth = await authenticateRequestUser(req);
+    if (!auth.ok) return auth.response;
+
+    const rzpCreds = resolveRazorpaySecrets();
+    if (!rzpCreds.ok) {
+      return jsonResponse({ ok: false, error: rzpCreds.error }, 503);
     }
 
-    const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-    const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-    const razorpayKeySecret = Deno.env.get("RAZORPAY_KEY_SECRET") ?? "";
-
-    const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey);
-    const token = authHeader.replace("Bearer ", "");
-    const { data: { user }, error: userErr } = await supabaseAdmin.auth.getUser(token);
-
-    if (userErr || !user) {
-      return new Response(JSON.stringify({ error: "Invalid or expired session" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
+    const { user, supabaseAdmin } = auth;
     const body = await req.json().catch(() => ({}));
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature, orderId } = body;
+    const orderId = typeof body?.orderId === "string" ? body.orderId.trim() : "";
+    const razorpayOrderId =
+      typeof body?.razorpay_order_id === "string" ? body.razorpay_order_id.trim() : "";
+    const razorpayPaymentId =
+      typeof body?.razorpay_payment_id === "string" ? body.razorpay_payment_id.trim() : "";
+    const razorpaySignature =
+      typeof body?.razorpay_signature === "string" ? body.razorpay_signature.trim() : "";
 
-    if (!razorpay_order_id || !razorpay_payment_id || !orderId) {
-      return new Response(JSON.stringify({ error: "Missing required payment verification parameters" }), {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    // Verify HMAC SHA256 signature
-    let signatureValid = true;
-    if (razorpayKeySecret) {
-      const generatedSignature = await hmacSha256Hex(
-        `${razorpay_order_id}|${razorpay_payment_id}`,
-        razorpayKeySecret
+    if (!orderId || !razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
+      return jsonResponse(
+        {
+          ok: false,
+          error:
+            "Missing required payment verification parameters (orderId, razorpay_order_id, razorpay_payment_id, razorpay_signature).",
+        },
+        400
       );
-      signatureValid = generatedSignature === razorpay_signature;
     }
 
-    if (!signatureValid) {
-      return new Response(JSON.stringify({ error: "Invalid payment signature verification failed" }), {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    // Fetch the order
+    // 1. Fetch order & enforce caller ownership
     const { data: orderRow, error: ordErr } = await supabaseAdmin
       .from("customer_orders")
       .select("*")
       .eq("id", orderId)
       .maybeSingle();
 
-    if (ordErr || !orderRow) {
-      return new Response(JSON.stringify({ error: "Order not found" }), {
-        status: 404,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
+    if (ordErr) {
+      return jsonResponse({ ok: false, error: ordErr.message }, 500);
+    }
+    if (!orderRow) {
+      return jsonResponse({ ok: false, error: `Order (${orderId}) not found.` }, 404);
+    }
+    if (String(orderRow.user_id) !== user.id) {
+      return jsonResponse({ ok: false, error: "Unauthorized access to order." }, 403);
+    }
+    if (orderRow.razorpay_order_id && String(orderRow.razorpay_order_id) !== razorpayOrderId) {
+      return jsonResponse(
+        { ok: false, error: "Razorpay order ID mismatch for this order." },
+        400
+      );
+    }
+
+    // 2. Idempotency check if already verified as PAID
+    const currentPayStatus = String(orderRow.payment_status ?? "").toUpperCase();
+    if (
+      (currentPayStatus === "PAID" || currentPayStatus === "SUCCESS") &&
+      String(orderRow.razorpay_payment_id ?? "") === razorpayPaymentId
+    ) {
+      return jsonResponse({
+        ok: true,
+        idempotent: true,
+        orderId,
+        paymentStatus: "PAID",
+        order: mapCustomerOrderResponse(orderRow),
       });
     }
 
-    if (orderRow.user_id !== user.id) {
-      return new Response(JSON.stringify({ error: "Unauthorized access to order" }), {
-        status: 403,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
+    // 3. Constant-time HMAC-SHA256 signature verification
+    const signatureValid = await verifyRazorpaySignatureHmac({
+      razorpayOrderId,
+      razorpayPaymentId,
+      razorpaySignature,
+      keySecret: rzpCreds.keySecret,
+    });
 
-    // Update order payment status
     const nowIso = new Date().toISOString();
-    const { error: updErr } = await supabaseAdmin
+    if (!signatureValid) {
+      const failEvents = appendCustomerPaymentEvent(orderRow.payment_events, {
+        status: "FAILED",
+        source: "verify-payment",
+        razorpayOrderId,
+        razorpayPaymentId,
+        reason: "Invalid Razorpay HMAC-SHA256 signature.",
+        at: nowIso,
+      });
+      try {
+        await supabaseAdmin
+          .from("customer_orders")
+          .update({
+            payment_failure_reason: "Invalid Razorpay signature.",
+            payment_events: failEvents,
+            payment_updated_at: nowIso,
+          })
+          .eq("id", orderId);
+      } catch {
+        // Non-fatal audit update
+      }
+
+      return jsonResponse(
+        {
+          ok: false,
+          error: "Invalid payment signature verification failed. Order was NOT marked paid.",
+        },
+        400
+      );
+    }
+
+    // 4. Fetch authoritative payment record directly from Razorpay Payments API
+    const payRes = await rzpFetchPayment(rzpCreds, razorpayPaymentId);
+    if (!payRes.ok) {
+      return jsonResponse(
+        {
+          ok: false,
+          error: `Razorpay payment API verification failed: ${payRes.error}`,
+        },
+        payRes.status
+      );
+    }
+
+    const rzpPayment = payRes.payment;
+    const expectedPaise = Math.round(Number(orderRow.total ?? 0) * 100);
+    const actualOrderId = String(rzpPayment.order_id ?? "").trim();
+    const actualCurrency = String(rzpPayment.currency ?? "").trim().toUpperCase();
+    const actualAmount = Number(rzpPayment.amount);
+    const actualStatus = String(rzpPayment.status ?? "").trim().toLowerCase();
+
+    if (actualOrderId !== razorpayOrderId) {
+      return jsonResponse(
+        { ok: false, error: "Razorpay payment does not belong to this Razorpay order ID." },
+        400
+      );
+    }
+    if (actualCurrency !== "INR") {
+      return jsonResponse(
+        { ok: false, error: `Invalid payment currency: expected INR, got ${actualCurrency}.` },
+        400
+      );
+    }
+    if (!Number.isFinite(actualAmount) || actualAmount !== expectedPaise) {
+      return jsonResponse(
+        {
+          ok: false,
+          error: `Payment amount mismatch: expected ${expectedPaise} paise, received ${actualAmount} paise.`,
+        },
+        400
+      );
+    }
+
+    // NEVER mark PAID unless Razorpay confirms status === 'captured'
+    if (actualStatus === "authorized") {
+      const authEvents = appendCustomerPaymentEvent(orderRow.payment_events, {
+        status: "AUTHORIZED",
+        source: "verify-payment",
+        razorpayOrderId,
+        razorpayPaymentId,
+        amountPaise: actualAmount,
+        reason: "Authorized by bank but not yet captured by Razorpay.",
+        at: nowIso,
+      });
+      const authUpdate = await supabaseAdmin
+        .from("customer_orders")
+        .update({
+          payment_status: "AUTHORIZED",
+          razorpay_order_id: razorpayOrderId,
+          razorpay_payment_id: razorpayPaymentId,
+          razorpay_signature_verified: true,
+          payment_failure_reason: "Payment is authorized by bank and awaiting capture.",
+          payment_events: authEvents,
+          payment_updated_at: nowIso,
+        })
+        .eq("id", orderId);
+
+      if (authUpdate.error) {
+        await supabaseAdmin
+          .from("customer_orders")
+          .update({
+            payment_status: "AUTHORIZED",
+            razorpay_order_id: razorpayOrderId,
+            razorpay_payment_id: razorpayPaymentId,
+          })
+          .eq("id", orderId);
+      }
+
+      return jsonResponse(
+        {
+          ok: false,
+          paymentStatus: "AUTHORIZED",
+          captured: false,
+          orderId,
+          error:
+            "Payment is authorized by your bank but not yet captured in Razorpay. Tap Check Payment Status shortly to confirm capture.",
+        },
+        409
+      );
+    }
+
+    if (actualStatus === "failed") {
+      const reason =
+        String(rzpPayment.error_description || rzpPayment.error_reason || "Payment failed in Razorpay.").trim();
+      const failEvents = appendCustomerPaymentEvent(orderRow.payment_events, {
+        status: "FAILED",
+        source: "verify-payment",
+        razorpayOrderId,
+        razorpayPaymentId,
+        amountPaise: actualAmount,
+        reason,
+        at: nowIso,
+      });
+      await supabaseAdmin
+        .from("customer_orders")
+        .update({
+          payment_status: "FAILED",
+          razorpay_payment_id: razorpayPaymentId,
+          payment_failure_reason: reason,
+          payment_events: failEvents,
+          payment_updated_at: nowIso,
+        })
+        .eq("id", orderId)
+        .neq("payment_status", "PAID");
+
+      return jsonResponse({ ok: false, paymentStatus: "FAILED", error: reason }, 400);
+    }
+
+    if (actualStatus !== "captured") {
+      return jsonResponse(
+        {
+          ok: false,
+          paymentStatus: actualStatus.toUpperCase() || "PENDING",
+          error: `Payment status is "${actualStatus || "unknown"}" and is not captured yet.`,
+        },
+        409
+      );
+    }
+
+    // 5. Captured & verified -> mark PAID & CONFIRMED
+    const verifiedTimeline = buildVerifiedTimeline(
+      orderRow.timeline,
+      "Payment verified via Razorpay"
+    );
+    const paidEvents = appendCustomerPaymentEvent(orderRow.payment_events, {
+      status: "PAID",
+      source: "verify-payment",
+      razorpayOrderId,
+      razorpayPaymentId,
+      amountPaise: actualAmount,
+      at: nowIso,
+    });
+
+    const basePaidFields = {
+      payment_status: "PAID",
+      status: "CONFIRMED",
+      payment_method: "Razorpay (Online)",
+      razorpay_order_id: razorpayOrderId,
+      razorpay_payment_id: razorpayPaymentId,
+      paid_at: nowIso,
+      timeline: verifiedTimeline,
+    };
+
+    let updRes = await supabaseAdmin
       .from("customer_orders")
       .update({
-        payment_status: "SUCCESS",
-        status: "CONFIRMED",
-        payment_method: "Razorpay (Online)",
-        razorpay_order_id,
-        razorpay_payment_id,
-        paid_at: nowIso,
-        timeline: [
-          ...(Array.isArray(orderRow.timeline) ? orderRow.timeline : []),
-          { label: "Payment verified via Razorpay", timestamp: "Just now", completed: true, current: true },
-        ],
+        ...basePaidFields,
+        razorpay_signature_verified: true,
+        payment_failure_reason: null,
+        payment_events: paidEvents,
+        payment_updated_at: nowIso,
       })
-      .eq("id", orderId);
+      .eq("id", orderId)
+      .select("*")
+      .single();
 
-    if (updErr) {
-      return new Response(JSON.stringify({ error: updErr.message }), {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+    if (updRes.error && /column|schema cache/i.test(updRes.error.message)) {
+      updRes = await supabaseAdmin
+        .from("customer_orders")
+        .update(basePaidFields)
+        .eq("id", orderId)
+        .select("*")
+        .single();
     }
 
-    // Clear user cart after successful payment verification
+    if (updRes.error || !updRes.data) {
+      return jsonResponse(
+        { ok: false, error: updRes.error?.message || "Failed to update verified order." },
+        500
+      );
+    }
+
+    // 6. Clear customer cart + enrich order (manufacturer routing, FEFO/FIFO allocation, invoice, notifications)
     await supabaseAdmin.from("customer_cart_items").delete().eq("user_id", user.id);
 
-    return new Response(
-      JSON.stringify({ ok: true, orderId, paymentStatus: "SUCCESS" }),
-      { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
-  } catch (err: any) {
-    return new Response(JSON.stringify({ error: err?.message || "Internal server error" }), {
-      status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    await enrichConfirmedCustomerOrder(supabaseAdmin, {
+      orderId,
+      customerUser: user,
+      address: String(orderRow.address || "Default Delivery Address"),
+      items: Array.isArray(orderRow.items) ? orderRow.items : [],
+      subtotal: Number(orderRow.subtotal ?? 0),
+      discount: Number(orderRow.discount ?? 0),
+      tax: Number(orderRow.tax ?? 0),
+      total: Number(orderRow.total ?? 0),
+      razorpayPaymentId,
+      nowIso,
     });
+
+    return jsonResponse({
+      ok: true,
+      orderId,
+      paymentStatus: "PAID",
+      order: mapCustomerOrderResponse(updRes.data),
+    });
+  } catch (err: any) {
+    return jsonResponse({ ok: false, error: err?.message || "Internal server error." }, 500);
   }
 });
-
-async function hmacSha256Hex(message: string, secret: string): Promise<string> {
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    "raw",
-    enc.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-  const signature = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    enc.encode(message)
-  );
-  return Array.from(new Uint8Array(signature))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}

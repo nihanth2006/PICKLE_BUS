@@ -10,12 +10,17 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import {
+  BrandPalette,
+  Burgundy,
+  Fonts,
+  Radii,
+  WebGlassStyle,
+} from '@/constants/theme';
 import {
   CustomerThemePalette,
   NewCustomerThemeCanvas,
 } from '@/components/common/newCustomerThemeCanvas';
-import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { NewUserProfileAvatar } from '@/components/common/newUserProfileAvatar';
 import { NewPhotoAdjusterModal } from '@/components/common/newPhotoAdjusterModal';
@@ -23,10 +28,11 @@ import {
   formatProfileRoleLabel,
   resolveUserAvatar,
 } from '@/services/newProfileAvatarRules';
-import { pickLocalFile, uploadCustomerAvatarPhoto } from '@/lib/supabaseStorage';
-import { supabase } from '@/lib/supabase';
+import { pickLocalFile } from '@/lib/supabaseStorage';
 import { useAppStore } from '@/store/useAppStore';
 import { useTranslation } from '@/lib/i18n';
+import { NewSignOutConfirmation } from '@/components/common/newSignOutConfirmation';
+import { performConfirmedSignOut } from '@/services/newAuthSessionHelper';
 
 export default function CustomerProfileScreen() {
   const router = useRouter();
@@ -36,13 +42,15 @@ export default function CustomerProfileScreen() {
   const selectedAddress = useAppStore((s) => s.selectedAddress);
   const customerUser = useAppStore((s) => s.customerUser);
   const updateCustomerAvatarUrl = useAppStore((s) => s.updateCustomerAvatarUrl);
-  const signOut = useAppStore((s) => s.signOut);
+  const clearLocalAuthSession = useAppStore((s) => s.clearLocalAuthSession);
   const showToast = useAppStore((s) => s.showToast);
   const { t } = useTranslation();
 
   const [photoModalOpen, setPhotoModalOpen] = useState(false);
   const [adjusterUri, setAdjusterUri] = useState<string | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
 
   const displayName = customerUser?.fullName.trim() || 'Customer';
   const accountRoleLabel = formatProfileRoleLabel(customerUser?.role ?? role);
@@ -80,13 +88,20 @@ export default function CustomerProfileScreen() {
     }
   };
 
-  const handleSignOut = async () => {
-    if (supabase) {
-      await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+  const handleConfirmSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await performConfirmedSignOut({
+        router,
+        clearLocalSession: clearLocalAuthSession,
+        showToast,
+        toastMessage: 'Signed out of your PicklePro account',
+      });
+    } finally {
+      setSigningOut(false);
+      setSignOutConfirmOpen(false);
     }
-    signOut();
-    showToast('Signed out of your customer account');
-    router.replace('/auth/login');
   };
 
   const menuItems: {
@@ -158,7 +173,10 @@ export default function CustomerProfileScreen() {
     <NewCustomerThemeCanvas variant="profile">
       <TopBar title={t('customer.profile.title', 'Profile')} showCart />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <View style={styles.header} testID="customer-profile-card">
+        <View
+          style={[styles.header, WebGlassStyle.elevated(24)]}
+          testID="customer-profile-card"
+        >
           <Pressable
             onPress={() => setPhotoModalOpen(true)}
             accessibilityRole="button"
@@ -175,7 +193,7 @@ export default function CustomerProfileScreen() {
               testID="customer-profile-main-avatar"
             />
             <View style={styles.cameraBadge}>
-              <Ionicons name="camera-outline" size={14} color="#047857" />
+              <Ionicons name="camera-outline" size={14} color={BrandPalette.emerald} />
             </View>
           </Pressable>
           <Text style={styles.name}>{displayName}</Text>
@@ -186,8 +204,7 @@ export default function CustomerProfileScreen() {
           </Text>
         </View>
 
-        <View style={[styles.menu, WebGlassStyle.card(24)]}>
-          <FrostedBackdrop intensity={26} variant="default" highlightOpacity={0.22} />
+        <View style={[styles.menu, WebGlassStyle.elevated(24)]}>
           {menuItems.map((item, idx) => (
             <Pressable
               key={item.title}
@@ -207,20 +224,21 @@ export default function CustomerProfileScreen() {
                   {item.sub}
                 </Text>
               </View>
-              <Ionicons name="chevron-forward" size={16} color={Burgundy.creamMuted} />
+              <Ionicons name="chevron-forward" size={16} color={BrandPalette.textMuted} />
             </Pressable>
           ))}
         </View>
 
-        {/* Attached Sign Out Card / Action */}
+        {/* Sign Out Action */}
         <Pressable
-          onPress={handleSignOut}
+          onPress={() => setSignOutConfirmOpen(true)}
           style={({ pressed }) => [styles.signOutBtn, pressed && styles.btnPressed]}
           accessibilityRole="button"
-          accessibilityLabel="Sign out"
+          accessibilityLabel="Sign Out"
           testID="customer-profile-sign-out-btn"
         >
-          <Text style={styles.signOutText}>{t('customer.settings.signOut', 'Sign out')}</Text>
+          <Ionicons name="log-out-outline" size={17} color={Burgundy.redText} />
+          <Text style={styles.signOutText}>{t('customer.settings.signOut', 'Sign Out')}</Text>
         </Pressable>
       </ScrollView>
 
@@ -297,7 +315,7 @@ export default function CustomerProfileScreen() {
                   uploadingPhoto && styles.btnDisabled,
                 ]}
               >
-                <Ionicons name="refresh-outline" size={16} color="#047857" />
+                <Ionicons name="refresh-outline" size={16} color={BrandPalette.emerald} />
                 <Text style={styles.secondaryModalBtnText}>Use default 3D avatar</Text>
               </Pressable>
             )}
@@ -321,6 +339,13 @@ export default function CustomerProfileScreen() {
         onCancel={() => setAdjusterUri(null)}
         onSave={handleSaveAdjustedPhoto}
       />
+
+      <NewSignOutConfirmation
+        visible={signOutConfirmOpen}
+        signingOut={signingOut}
+        onCancel={() => setSignOutConfirmOpen(false)}
+        onConfirm={handleConfirmSignOut}
+      />
     </NewCustomerThemeCanvas>
   );
 }
@@ -329,13 +354,15 @@ const styles = StyleSheet.create({
   scroll: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 118 },
   header: {
     alignItems: 'center',
-    paddingVertical: 20,
+    paddingVertical: 22,
     paddingHorizontal: 16,
     marginBottom: 14,
     borderRadius: 24,
-    backgroundColor: CustomerThemePalette.elevatedSurface,
+    backgroundColor: 'rgba(255, 255, 255, 0.90)',
     borderWidth: 1,
-    borderColor: CustomerThemePalette.warmBorder,
+    borderColor: 'rgba(255, 255, 255, 0.96)',
+    overflow: 'hidden',
+    position: 'relative',
   },
   avatarWrap: {
     position: 'relative',
@@ -348,27 +375,22 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: -2,
     bottom: -1,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     backgroundColor: '#FFFFFF',
     borderWidth: 1.5,
-    borderColor: '#A7F3D0',
+    borderColor: '#D1FAE5',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#059669',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.18,
-    shadowRadius: 4,
-    elevation: 3,
   },
-  name: { fontFamily: Fonts.serif, fontSize: 25, color: CustomerThemePalette.ink, textAlign: 'center' },
-  sub: { fontFamily: Fonts.sans, fontSize: 12.5, color: CustomerThemePalette.inkMuted, marginTop: 4, textAlign: 'center' },
+  name: { fontFamily: Fonts.serif, fontSize: 25, color: BrandPalette.darkText, textAlign: 'center' },
+  sub: { fontFamily: Fonts.sans, fontSize: 12.5, color: BrandPalette.textMuted, marginTop: 4, textAlign: 'center' },
   menu: {
-    backgroundColor: CustomerThemePalette.cardSurface,
+    backgroundColor: 'rgba(255, 255, 255, 0.90)',
     borderWidth: 1,
-    borderColor: CustomerThemePalette.warmBorder,
-    borderRadius: 22,
+    borderColor: 'rgba(229, 231, 235, 0.92)',
+    borderRadius: 24,
     overflow: 'hidden',
     position: 'relative',
   },
@@ -378,27 +400,27 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 14,
     paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(214, 184, 146, 0.35)',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: 'rgba(229, 231, 235, 0.9)',
   },
   menuRowLast: { borderBottomWidth: 0 },
-  pressed: { backgroundColor: '#FDF7EC' },
+  pressed: { backgroundColor: 'rgba(236, 253, 245, 0.7)' },
   menuIcon: {
     width: 38,
     height: 38,
     borderRadius: 12,
     backgroundColor: '#ECFDF5',
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: '#D1FAE5',
     alignItems: 'center',
     justifyContent: 'center',
   },
   menuCopy: { flex: 1, gap: 2 },
-  menuTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: CustomerThemePalette.ink },
-  menuSub: { fontFamily: Fonts.sans, fontSize: 11, color: CustomerThemePalette.inkMuted },
+  menuTitle: { fontFamily: Fonts.sansBold, fontSize: 13.5, color: BrandPalette.darkText },
+  menuSub: { fontFamily: Fonts.sans, fontSize: 11, color: BrandPalette.textMuted },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.48)',
+    backgroundColor: 'rgba(17, 24, 39, 0.56)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 20,
@@ -406,24 +428,25 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 360,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
     borderRadius: 24,
     padding: 22,
     alignItems: 'center',
     gap: 10,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#E5E7EB',
+    overflow: 'hidden',
   },
   modalTitle: {
     fontFamily: Fonts.serif,
     fontSize: 20,
-    color: CustomerThemePalette.ink,
+    color: BrandPalette.darkText,
     marginTop: 4,
   },
   modalSub: {
     fontFamily: Fonts.sans,
     fontSize: 12,
-    color: CustomerThemePalette.inkMuted,
+    color: BrandPalette.textMuted,
     textAlign: 'center',
     lineHeight: 18,
     marginBottom: 4,
@@ -432,7 +455,7 @@ const styles = StyleSheet.create({
     width: '100%',
     minHeight: 44,
     borderRadius: Radii.pill,
-    backgroundColor: '#059669',
+    backgroundColor: BrandPalette.emerald,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -460,7 +483,7 @@ const styles = StyleSheet.create({
   secondaryModalBtnText: {
     fontFamily: Fonts.sansBold,
     fontSize: 12.5,
-    color: '#047857',
+    color: BrandPalette.emeraldDark,
   },
   cancelModalBtn: {
     paddingVertical: 8,
@@ -469,18 +492,21 @@ const styles = StyleSheet.create({
   cancelModalBtnText: {
     fontFamily: Fonts.sansMedium,
     fontSize: 12.5,
-    color: CustomerThemePalette.inkMuted,
+    color: BrandPalette.textMuted,
   },
   btnPressed: { opacity: 0.85 },
   btnDisabled: { opacity: 0.6 },
   signOutBtn: {
     marginTop: 14,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
     paddingVertical: 13,
     borderRadius: Radii.pill,
     borderWidth: 1,
     borderColor: 'rgba(220, 38, 38, 0.35)',
-    backgroundColor: 'rgba(254, 242, 242, 0.94)',
+    backgroundColor: '#FEF2F2',
     ...WebGlassStyle.capsule(Radii.pill),
   },
   signOutText: {

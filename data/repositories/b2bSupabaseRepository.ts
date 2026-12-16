@@ -1497,7 +1497,7 @@ export const b2bSupabaseRepository = {
           .from('supplier_profiles')
           .select('id, org_name, supplier_type, contact_person, email, mobile, verification_status, aadhaar_verified'),
         supabase.from('supplier_ingredients').select('*'),
-        supabase.from('fpo_product_listings').select('*'),
+        Promise.resolve({ data: [] as any[], error: null }),
         supabase.from('quality_records').select('*'),
         supabase.from('shipments').select('*'),
         supabase.from('quotations').select('*'),
@@ -1965,67 +1965,8 @@ export const b2bSupabaseRepository = {
     }
   },
 
-  async publishFpoListingAndMatch(params: {
-    listing: Omit<
-      FpoProductListing,
-      'id' | 'fpoId' | 'fpoName' | 'reservedQuantity' | 'status' | 'createdAt' | 'updatedAt'
-    > & { id?: string; fallbackImage?: string };
-    matches: ManufacturerListingMatch[];
-  }): Promise<{ listing?: FpoProductListing; error?: string; migrationPending?: boolean }> {
-    if (!supabase) return { error: 'Supabase not configured' };
-    try {
-      const { data: userRes } = await supabase.auth.getUser();
-      if (!userRes.user) return { error: 'Authenticated supplier session required' };
-
-      const pListing = {
-        id: params.listing.id ?? null,
-        raw_material: params.listing.rawMaterial,
-        category: params.listing.category,
-        quality_grade: params.listing.qualityGrade,
-        unit: params.listing.unit,
-        available_quantity: Math.round(params.listing.availableQuantity),
-        min_order_quantity: Math.max(1, Math.round(params.listing.minOrderQuantity)),
-        price_per_unit: Math.round(params.listing.pricePerUnit),
-        harvest_available_date: params.listing.harvestAvailableDate,
-        expected_delivery_days: Math.max(1, Math.round(params.listing.expectedDeliveryDays)),
-        expected_delivery_label: params.listing.expectedDeliveryLabel,
-        pickup_delivery_locations: params.listing.pickupDeliveryLocations,
-        origin: params.listing.origin,
-        lot_id: params.listing.lotId,
-        description: params.listing.description,
-        product_images: params.listing.productImages,
-        quality_certificates: params.listing.qualityCertificates,
-        expires_at: params.listing.expiresAt,
-        linked_ingredient_id: params.listing.linkedIngredientId ?? null,
-        fallback_image: params.listing.fallbackImage ?? '',
-      };
-
-      const pMatches = params.matches.map((m) => ({
-        request_id: m.requestId,
-        manufacturer_id: m.manufacturerId,
-        match_score: m.matchScore,
-        eligibility_status: m.eligibilityStatus,
-        match_summary: m.matchSummary,
-      }));
-
-      const { data, error } = await supabase.rpc('publish_fpo_listing_and_match', {
-        p_listing: pListing,
-        p_matches: pMatches,
-      });
-
-      if (error || !data) {
-        const migrationPending =
-          error?.code === 'PGRST202' || error?.code === '42883' || error?.code === '42P01';
-        return {
-          error: error?.message ?? 'Unable to publish raw material listing',
-          migrationPending,
-        };
-      }
-
-      return { listing: mapFpoListing(data) };
-    } catch (e: any) {
-      return { error: e?.message ?? 'Failed to publish FPO raw material listing' };
-    }
+  async publishFpoListingAndMatch(): Promise<{ listing?: FpoProductListing; error?: string; migrationPending?: boolean }> {
+    return { error: 'Publish Raw Materials feature has been removed.' };
   },
 
   async fetchMyFpoListings(): Promise<{
@@ -2033,28 +1974,7 @@ export const b2bSupabaseRepository = {
     error?: string;
     migrationPending?: boolean;
   }> {
-    if (!supabase) return { listings: [], error: 'Supabase not configured' };
-    try {
-      const { data: userRes } = await supabase.auth.getUser();
-      if (!userRes.user) return { listings: [] };
-
-      const { data, error } = await supabase
-        .from('fpo_product_listings')
-        .select('*')
-        .eq('fpo_id', userRes.user.id)
-        .order('created_at', { ascending: false });
-
-      if (error) {
-        return {
-          listings: [],
-          error: error.message,
-          migrationPending: error.code === '42P01' || error.code === 'PGRST205',
-        };
-      }
-      return { listings: (data ?? []).map(mapFpoListing) };
-    } catch (e: any) {
-      return { listings: [], error: e?.message ?? 'Unable to load FPO listings' };
-    }
+    return { listings: [] };
   },
 
   async fetchActiveMarketplaceListings(): Promise<{
@@ -2062,54 +1982,7 @@ export const b2bSupabaseRepository = {
     error?: string;
     migrationPending?: boolean;
   }> {
-    if (!supabase) return { listings: [], error: 'Supabase not configured' };
-    try {
-      const { data: userRes } = await supabase.auth.getUser();
-      if (!userRes.user) {
-        return { listings: [], error: 'Authenticated session required to browse marketplace' };
-      }
-
-      const { data: rpcData, error: rpcErr } = await supabase.rpc('get_active_marketplace_listings');
-      if (!rpcErr && Array.isArray(rpcData)) {
-        return { listings: rpcData.map(mapFpoListing) };
-      }
-
-      const migrationPending =
-        rpcErr?.code === 'PGRST202' ||
-        rpcErr?.code === '42883' ||
-        rpcErr?.code === '42P01' ||
-        Boolean(rpcErr?.message?.includes('get_active_marketplace_listings'));
-
-      // Never hide real authorization / RLS errors behind a silent empty table select
-      if (rpcErr && !migrationPending) {
-        return {
-          listings: [],
-          error: rpcErr.message || 'Unable to verify marketplace access',
-          migrationPending: false,
-        };
-      }
-
-      const todayIso = new Date().toISOString().slice(0, 10);
-      const { data, error } = await supabase
-        .from('fpo_product_listings')
-        .select('*')
-        .in('status', ['ACTIVE', 'LOW_STOCK'])
-        .gt('available_quantity', 0)
-        .gte('expires_at', todayIso)
-        .order('created_at', { ascending: false });
-
-      if (error) {
-        return {
-          listings: [],
-          error: error.message || rpcErr?.message,
-          migrationPending: migrationPending || error.code === '42P01',
-        };
-      }
-
-      return { listings: (data ?? []).map(mapFpoListing), migrationPending };
-    } catch (e: any) {
-      return { listings: [], error: e?.message ?? 'Unable to load marketplace listings' };
-    }
+    return { listings: [] };
   },
 
   async fetchIncomingManufacturerRequests(): Promise<{
@@ -2553,15 +2426,6 @@ export const b2bSupabaseRepository = {
         {
           event: '*',
           schema: 'public',
-          table: 'fpo_product_listings',
-        },
-        (payload) => emitDebounced('fpo_product_listings', payload.eventType)
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
           table: 'fpo_quotes',
         },
         (payload) => emitDebounced('fpo_quotes', payload.eventType)
@@ -2622,6 +2486,9 @@ export const b2bSupabaseRepository = {
       approval_note: record.approvalNote ?? '',
       approval_history: record.approvalHistory ?? [],
       source_fingerprint: record.sourceFingerprint ?? '',
+      pdf_session_id: record.pdfSessionId ?? null,
+      source_page_count: record.sourcePageCount ?? null,
+      source_pdf_storage_path: record.sourcePdfStoragePath ?? null,
     });
     if (error && (error.code === '42703' || error.code === 'PGRST204')) {
       await supabase.from('notebook_digitizations').upsert(baseRow);

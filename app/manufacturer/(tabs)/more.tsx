@@ -1,14 +1,20 @@
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Burgundy, Fonts, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
-import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
-import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
+import { Fonts, Radii } from '@/constants/theme';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
-import { SectionTitle } from '@/components/common/SectionTitle';
+import { ManufacturerDesignTokens } from '@/components/manufacturer/newManufacturerThemeTokens';
 import { useAppStore } from '@/store/useAppStore';
+
+interface MoreMenuItem {
+  icon: keyof typeof Ionicons.glyphMap;
+  title: string;
+  sub: string;
+  route: string;
+  testID?: string;
+}
 
 export default function ManufacturerMoreScreen() {
   const router = useRouter();
@@ -18,7 +24,10 @@ export default function ManufacturerMoreScreen() {
 
   const isAdmin = Boolean(customerUser?.isAdmin || customerUser?.role === 'admin');
   const orgName = manufacturerProfile?.companyName || 'Sri Lakshmi Foods';
-  const orgOwner = manufacturerProfile?.contactPersonName || manufacturerProfile?.fullName || 'K. Narayana';
+  const orgOwner =
+    manufacturerProfile?.contactPersonName ||
+    manufacturerProfile?.fullName ||
+    'K. Narayana';
   const orgCity = manufacturerProfile?.city || 'Jeedimetla, Hyderabad';
   const avatarInitials =
     orgName
@@ -29,113 +38,169 @@ export default function ManufacturerMoreScreen() {
 
   const openComplaints = complaints.filter((c) => c.severity !== 'RESOLVED').length;
 
-  const modules = [
+  const recipeAndToolsItems: MoreMenuItem[] = [
     {
-      icon: 'storefront-outline' as const,
+      icon: 'journal-outline',
+      title: 'Notebook Digitization (OCR)',
+      sub: 'Scan handwritten production & sales registers to Excel/Supabase',
+      route: '/manufacturer/tools/notebook-digitization',
+      testID: 'more-notebook-digitization-btn',
+    },
+    {
+      icon: 'analytics-outline',
+      title: 'Demand Forecasting',
+      sub: 'AI-backed pickle production projections with safety-stock buffers',
+      route: '/manufacturer/demand-forecasting',
+      testID: 'more-demand-forecasting-btn',
+    },
+    {
+      icon: 'warning-outline',
+      title: 'Taste Complaints Intelligence',
+      sub: `${openComplaints} open customer sensory reports & batch investigations`,
+      route: '/manufacturer/complaints',
+      testID: 'more-taste-complaints-btn',
+    },
+    {
+      icon: 'pricetag-outline',
+      title: 'Taste Complaint Classification',
+      sub: 'Categorize batch sensory feedback & spice/oil variance',
+      route: '/manufacturer/taste-complaint-classification',
+    },
+    {
+      icon: 'calculator-outline',
+      title: 'Batch Cost Simulator',
+      sub: 'Raw ingredient, labour, packaging overheads & margin calculator',
+      route: '/manufacturer/tools/cost-simulator',
+      testID: 'more-cost-simulator-btn',
+    },
+    {
+      icon: 'book-outline',
+      title: 'Recipe Management (56 Pickles)',
+      sub: 'Browse approved master pickle recipes & ingredient specifications',
+      route: '/manufacturer/newRecipeManagement',
+      testID: 'more-recipe-management-btn',
+    },
+    {
+      icon: 'git-branch-outline',
+      title: 'Recipe Version History',
+      sub: 'Audit historical recipe revisions & create new QA versions',
+      route: '/manufacturer/newRecipeVersion',
+      testID: 'more-recipe-version-btn',
+    },
+    {
+      icon: 'shield-checkmark-outline',
+      title: 'Batch Recipe Verification',
+      sub: 'Complete mandatory pre-production recipe gate & verify batch',
+      route: '/manufacturer/newBatchRecipeVerification',
+      testID: 'more-batch-verification-btn',
+    },
+    {
+      icon: 'checkmark-done-circle-outline',
+      title: 'Verified Production Batches',
+      sub: 'Inspect saved recipe-verified batch snapshots & cost logs',
+      route: '/manufacturer/newVerifiedBatches',
+    },
+  ];
+
+  const operationsItems: MoreMenuItem[] = [
+    {
+      icon: 'storefront-outline',
       title: 'Pickle Outlet Sales & Retail Hub',
-      sub: 'Manage leftover stock, packet pricing, retail shops, incoming shop requests & orders',
+      sub: 'Manage leftover stock, packet pricing, retail shops & shop orders',
       route: '/manufacturer/newPickleOutletSales',
     },
     {
-      icon: 'document-text-outline' as const,
-      title: 'Manage Purchase Orders & Supplier POs',
-      sub: 'Review supplier fulfilled requests & track 8-stage lifecycle',
+      icon: 'document-text-outline',
+      title: 'Purchase Orders & Supplier POs',
+      sub: 'Review supplier fulfilled requests & track procurement lifecycle',
       route: '/manufacturer/newPurchaseOrders',
       testID: 'mfg-purchase-orders-btn',
     },
     {
-      icon: 'receipt-outline' as const,
+      icon: 'car-outline',
+      title: 'Live Delivery Tracking',
+      sub: 'Watch real-time 5-step supplier dispatch & delivery progress',
+      route: '/manufacturer/newDeliveries',
+      testID: 'mfg-live-deliveries-btn',
+    },
+    {
+      icon: 'receipt-outline',
       title: 'Customer Orders & Dispatch',
-      sub: 'Confirm orders, sort by pickle or customer, dispatch & download invoices',
+      sub: 'Confirm orders, sort by pickle or customer, dispatch & invoices',
       route: '/manufacturer/newCustomerOrders',
       testID: 'mfg-customer-orders-btn',
     },
     {
-      icon: 'storefront-outline' as const,
-      title: 'Supplier Hub Marketplace',
-      sub: 'Browse supplier raw ingredients across godowns, filter by City & State, and request stock',
-      route: '/manufacturer/newSupplierHub',
-    },
-    {
-      icon: 'clipboard-outline' as const,
-      title: 'My Ingredient Requests',
-      sub: 'Track submitted Supplier Hub enquiries, stock reservations & private vendor chats',
-      route: '/manufacturer/newMyIngredientRequests',
-    },
-    {
-      icon: 'cart-outline' as const,
-      title: 'Open requests & supplier responses',
-      sub: 'Publish raw material procurement requirements & review supplier responses',
+      icon: 'cart-outline',
+      title: 'Open Requests & Supplier Responses',
+      sub: 'Publish raw material requirements & review supplier quotes',
       route: '/manufacturer/newOpenRequests',
     },
     {
-      icon: 'trending-up-outline' as const,
-      title: 'Monthly sales & production planner',
-      sub: 'Discover best-selling pickles and month-wise manufacturing recommendations',
+      icon: 'clipboard-outline',
+      title: 'My Ingredient Requests',
+      sub: 'Track submitted Supplier Hub enquiries & reservations',
+      route: '/manufacturer/newMyIngredientRequests',
+    },
+    {
+      icon: 'trending-up-outline',
+      title: 'Monthly Sales & Production Planner',
+      sub: 'Discover best-selling pickles & plan monthly production',
       route: '/manufacturer/newMonthlySalesPlanner',
     },
     {
-      icon: 'warning-outline' as const,
-      title: 'Taste complaints intelligence',
-      sub: `${openComplaints} open customer sensory reports & investigations`,
-      route: '/manufacturer/complaints',
-    },
-    {
-      icon: 'calculator-outline' as const,
-      title: 'Batch cost simulator',
-      sub: 'Raw ingredient, labour, packaging overheads & margin calculator',
-      route: '/manufacturer/tools/cost-simulator',
+      icon: 'swap-horizontal-outline',
+      title: 'Out of Stock Management',
+      sub: 'Control shop visibility & out-of-stock notifications',
+      route: '/manufacturer/newOutStockManagement',
     },
   ];
 
-  const accountItems = [
+  const reportsAndAccountItems: MoreMenuItem[] = [
+    {
+      icon: 'bar-chart-outline',
+      title: 'Outlet Sales & Performance Reports',
+      sub: 'View retail packet revenue, settlement history & stock reports',
+      route: '/manufacturer/newOutletAnalytics',
+    },
     ...(isAdmin
       ? [
           {
             icon: 'shield-checkmark-outline' as const,
-            title: 'Admin manufacturer approvals',
+            title: 'Admin Manufacturer Approvals',
             sub: 'Review pending registrations, FSSAI & KYC documents',
             route: '/manufacturer/admin-approvals',
           },
           {
             icon: 'restaurant-outline' as const,
-            title: 'Taste attribute approvals',
+            title: 'Taste Attribute Approvals',
             sub: 'Review manufacturer-submitted product characteristics',
             route: '/manufacturer/taste-approvals',
           },
         ]
       : []),
     {
-      icon: 'checkmark-circle-outline' as const,
-      title: 'Onboarding & verification status',
+      icon: 'checkmark-circle-outline',
+      title: 'Onboarding & Verification Status',
       sub: `Status: ${manufacturerProfile?.status ?? 'Approved'} · Documents & audit timeline`,
       route: '/manufacturer/onboarding-status',
     },
     {
-      icon: 'business-outline' as const,
-      title: 'Manufacturer profile',
+      icon: 'business-outline',
+      title: 'Manufacturer Profile',
       sub: `${orgName} · FSSAI & GSTIN`,
       route: '/manufacturer/profile',
     },
     {
-      icon: 'settings-outline' as const,
-      title: 'Plant settings & audit logs',
+      icon: 'settings-outline',
+      title: 'Plant Settings & Audit Logs',
       sub: 'Team permissions, tolerances & audit trail',
       route: '/manufacturer/settings',
     },
   ];
 
-  const renderGroup = (
-    items: {
-      icon: keyof typeof Ionicons.glyphMap;
-      title: string;
-      sub: string;
-      route: string;
-      testID?: string;
-    }[]
-  ) => (
+  const renderGroup = (items: MoreMenuItem[]) => (
     <View style={styles.menu}>
-      <FrostedBackdrop />
       {items.map((item, idx) => (
         <Pressable
           key={item.title}
@@ -148,27 +213,34 @@ export default function ManufacturerMoreScreen() {
           ]}
         >
           <View style={styles.iconBox}>
-            <Ionicons name={item.icon} size={18} color={Burgundy.goldLight} />
+            <Ionicons
+              name={item.icon}
+              size={18}
+              color={ManufacturerDesignTokens.forestGreen}
+            />
           </View>
           <View style={styles.copy}>
             <Text style={styles.rowTitle}>{item.title}</Text>
             <Text style={styles.rowSub}>{item.sub}</Text>
           </View>
-          <Ionicons name="chevron-forward" size={16} color={Burgundy.creamMuted} />
+          <Ionicons
+            name="chevron-forward"
+            size={16}
+            color={ManufacturerDesignTokens.forestGreen}
+          />
         </Pressable>
       ))}
     </View>
   );
 
   return (
-    <BurgundyCanvas style={styles.root}>
-      <TopBar title="Manufacturer Modules & Account" avatarText={avatarInitials} />
+    <View style={styles.root} testID="manufacturer-more-screen">
+      <TopBar title="Recipes, Tools & Account" avatarText={avatarInitials} />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <Pressable
           onPress={() => router.push('/manufacturer/profile')}
           style={({ pressed }) => [styles.orgCard, pressed && styles.pressed]}
         >
-          <FrostedBackdrop variant="elevated" intensity={28} />
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>{avatarInitials}</Text>
           </View>
@@ -184,78 +256,116 @@ export default function ManufacturerMoreScreen() {
           />
         </Pressable>
 
-        <SectionTitle title="Manufacturer modules & recipes" />
-        {renderGroup(modules)}
+        <Text style={styles.sectionTitle}>Recipes, Forecasting & Quality Tools</Text>
+        {renderGroup(recipeAndToolsItems)}
 
-        <SectionTitle title="Governance & account" />
-        {renderGroup(accountItems)}
+        <Text style={styles.sectionTitle}>Procurement, Orders & Outlets</Text>
+        {renderGroup(operationsItems)}
+
+        <Text style={styles.sectionTitle}>Reports, Governance & Profile</Text>
+        {renderGroup(reportsAndAccountItems)}
       </ScrollView>
-    </BurgundyCanvas>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1 },
-  scroll: { paddingHorizontal: 18, paddingBottom: 116 },
+  root: {
+    flex: 1,
+    backgroundColor: ManufacturerDesignTokens.warmCreamBg,
+  },
+  scroll: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 14,
+    paddingTop: 14,
+    paddingBottom: 118,
+    gap: 10,
+  },
   orgCard: {
-    position: 'relative',
-    overflow: 'hidden',
-    marginTop: 14,
-    backgroundColor: Burgundy.glassElevated,
-    borderWidth: 1,
-    borderColor: Burgundy.glassBorderStrong,
-    borderRadius: Radii.lg,
+    backgroundColor: ManufacturerDesignTokens.forestGreen,
+    borderWidth: 1.5,
+    borderColor: ManufacturerDesignTokens.gold,
+    borderRadius: 20,
     padding: 14,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    ...Shadows.card,
-    ...WebGlassStyle.elevated(Radii.lg),
+    ...Platform.select({
+      web: { boxShadow: '0 4px 14px rgba(6, 77, 32, 0.16)' } as any,
+      default: { elevation: 3 },
+    }),
   },
-  pressed: { opacity: 0.9 },
+  pressed: { opacity: 0.92 },
   avatar: {
-    width: 48,
-    height: 48,
+    width: 46,
+    height: 46,
     borderRadius: 14,
-    backgroundColor: Burgundy.chilliRed,
+    backgroundColor: ManufacturerDesignTokens.forestDarkAccent,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: Burgundy.glassBorderStrong,
+    borderWidth: 1.5,
+    borderColor: ManufacturerDesignTokens.gold,
   },
-  avatarText: { fontFamily: Fonts.serif, fontSize: 18, color: Burgundy.cream },
+  avatarText: {
+    fontFamily: Fonts.serif,
+    fontSize: 18,
+    color: ManufacturerDesignTokens.goldBright,
+  },
   orgCopy: { flex: 1, gap: 2 },
-  orgName: { fontFamily: Fonts.serif, fontSize: 19, color: Burgundy.cream },
-  orgMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
+  orgName: { fontFamily: Fonts.serif, fontSize: 18.5, color: '#FFFFFF' },
+  orgMeta: { fontFamily: Fonts.sans, fontSize: 11.5, color: 'rgba(255,255,255,0.88)' },
+  sectionTitle: {
+    fontFamily: Fonts.serif,
+    fontSize: 17,
+    color: ManufacturerDesignTokens.deepGreen,
+    marginTop: 8,
+    marginBottom: 2,
+    paddingHorizontal: 2,
+  },
   menu: {
-    position: 'relative',
-    backgroundColor: Burgundy.glass,
-    borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
+    backgroundColor: ManufacturerDesignTokens.cardWhiteSurface,
+    borderWidth: 1.4,
+    borderColor: ManufacturerDesignTokens.gold,
     borderRadius: Radii.lg,
     overflow: 'hidden',
-    ...WebGlassStyle.card(Radii.lg),
+    ...Platform.select({
+      web: { boxShadow: '0 3px 10px rgba(6, 77, 32, 0.06)' } as any,
+      default: { elevation: 2 },
+    }),
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     paddingHorizontal: 14,
-    paddingVertical: 13,
+    paddingVertical: 12.5,
     borderBottomWidth: 1,
-    borderBottomColor: Burgundy.glassBorder,
+    borderBottomColor: '#EFE6CF',
   },
   rowLast: { borderBottomWidth: 0 },
-  pressedRow: { backgroundColor: Burgundy.creamSubtle },
+  pressedRow: { backgroundColor: ManufacturerDesignTokens.warmCreamBg },
   iconBox: {
     width: 36,
     height: 36,
     borderRadius: 10,
-    backgroundColor: Burgundy.goldSoft,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: ManufacturerDesignTokens.goldBorderSubtle,
     alignItems: 'center',
     justifyContent: 'center',
   },
   copy: { flex: 1, gap: 2 },
-  rowTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
-  rowSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamMuted },
+  rowTitle: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 13,
+    color: ManufacturerDesignTokens.deepGreen,
+  },
+  rowSub: {
+    fontFamily: Fonts.sans,
+    fontSize: 11,
+    color: ManufacturerDesignTokens.mutedText,
+    lineHeight: 15,
+  },
 });

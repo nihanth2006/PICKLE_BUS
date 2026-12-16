@@ -15,7 +15,7 @@ import { StatusBadge } from '@/components/common/StatusBadge';
 import { TopBar } from '@/components/common/TopBar';
 import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
-import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BrandPalette, Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
 import { manufacturerSupabaseRepository } from '@/data/repositories/manufacturerSupabaseRepository';
 import { useAppStore } from '@/store/useAppStore';
 import {
@@ -425,9 +425,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...WebGlassStyle.input(12),
   },
-  chipSelected: { borderColor: Burgundy.gold, backgroundColor: Burgundy.chilliRed },
+  chipSelected: { borderColor: BrandPalette.blueDark, backgroundColor: BrandPalette.blue },
   chipText: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
-  chipTextSelected: { fontFamily: Fonts.sansBold, color: Burgundy.cream },
+  chipTextSelected: { fontFamily: Fonts.sansBold, color: BrandPalette.white },
   sectionTitle: {
     marginTop: 25,
     marginBottom: 10,

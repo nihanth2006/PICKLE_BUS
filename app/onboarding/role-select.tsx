@@ -33,6 +33,8 @@ function roleIconAccent(roleId: RolePortalMeta['id']) {
       return { bg: BrandPalette.warmCream, color: BrandPalette.amberText };
     case 'verification_admin':
       return { bg: BrandPalette.purpleSoft, color: BrandPalette.purpleDark };
+    default:
+      return { bg: BrandPalette.emeraldSoft, color: BrandPalette.emeraldDeep };
   }
 }
 
@@ -213,7 +215,9 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   emeraldTopZone: {
-    backgroundColor: BrandPalette.emerald,
+    backgroundColor: '#0E6626',
+    borderBottomWidth: 1.5,
+    borderBottomColor: '#D4AF37',
     paddingHorizontal: 20,
     paddingBottom: 20,
     borderBottomLeftRadius: 28,
@@ -232,8 +236,8 @@ const styles = StyleSheet.create({
     height: 38,
     borderRadius: 19,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.36)',
-    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+    borderColor: '#D4AF37',
+    backgroundColor: '#0A4B1C',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -245,7 +249,7 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sansBold,
     fontSize: 10,
     letterSpacing: 1.2,
-    color: BrandPalette.warmCream,
+    color: '#D4AF37',
   },
   title: {
     fontFamily: Fonts.serif,

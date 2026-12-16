@@ -1,24 +1,50 @@
-import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import {
+  BrandPalette,
+  Fonts,
+  Radii,
+  WebGlassStyle,
+} from '@/constants/theme';
 import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { NewUserProfileAvatar } from '@/components/common/newUserProfileAvatar';
 import { StatusBadge } from '@/components/common/StatusBadge';
-import { Button } from '@/components/common/Button';
+import { NewSignOutConfirmation } from '@/components/common/newSignOutConfirmation';
+import { performConfirmedSignOut } from '@/services/newAuthSessionHelper';
 import { useAppStore } from '@/store/useAppStore';
 import { useTranslation } from '@/lib/i18n';
 
 export default function ManufacturerProfileScreen() {
   const router = useRouter();
   const { t } = useTranslation();
-  const signOut = useAppStore((s) => s.signOut);
+  const clearLocalAuthSession = useAppStore((s) => s.clearLocalAuthSession);
+  const showToast = useAppStore((s) => s.showToast);
   const customerUser = useAppStore((s) => s.customerUser);
   const manufacturerProfile = useAppStore((s) => s.manufacturerProfile);
   const manufacturerProducts = useAppStore((s) => s.manufacturerProducts);
+
+  const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+
+  const handleConfirmSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await performConfirmedSignOut({
+        router,
+        clearLocalSession: clearLocalAuthSession,
+        showToast,
+        toastMessage: 'Signed out of your PicklePro account',
+      });
+    } finally {
+      setSigningOut(false);
+      setSignOutConfirmOpen(false);
+    }
+  };
 
   const companyName = manufacturerProfile?.companyName || 'Sri Lakshmi Foods';
   const contactOwner =
@@ -49,11 +75,11 @@ export default function ManufacturerProfileScreen() {
     <BurgundyCanvas>
       <TopBar title={t('manufacturer.profile.title')} showBack avatarText={avatarText} />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <View style={styles.header}>
+        <View style={[styles.header, WebGlassStyle.elevated(24)]}>
           <NewUserProfileAvatar
             avatarUrl={customerUser?.avatarUrl}
             gender={customerUser?.gender}
-            size={76}
+            size={84}
             showGlow
             borderWidth={3}
             style={{ marginBottom: 10 }}
@@ -63,7 +89,7 @@ export default function ManufacturerProfileScreen() {
           <Text style={styles.sub}>
             {contactOwner} ({designation}) · {cityState}
           </Text>
-          <View style={{ marginTop: 8 }}>
+          <View style={{ marginTop: 10 }}>
             <StatusBadge label={statusLabel} tone={statusTone} />
           </View>
         </View>
@@ -117,23 +143,32 @@ export default function ManufacturerProfileScreen() {
               ]
           ).map((cert) => (
             <View key={cert} style={styles.certRow}>
-              <Ionicons name="checkmark-circle" size={18} color={Burgundy.mintText} />
+              <Ionicons name="checkmark-circle" size={18} color={BrandPalette.emerald} />
               <Text style={styles.certText}>{cert}</Text>
             </View>
           ))}
         </View>
 
-        <Button
-          title={t('manufacturer.profile.signOut')}
-          variant="secondary"
-          fullWidth
-          onPress={() => {
-            signOut();
-            router.replace('/auth/login');
-          }}
-          style={{ marginTop: 14 }}
-        />
+        <Pressable
+          onPress={() => setSignOutConfirmOpen(true)}
+          style={({ pressed }) => [styles.signOutBtn, pressed && styles.signOutPressed]}
+          accessibilityRole="button"
+          accessibilityLabel="Sign Out"
+          testID="manufacturer-profile-sign-out-btn"
+        >
+          <Ionicons name="log-out-outline" size={17} color="#DC2626" />
+          <Text style={styles.signOutText}>
+            {t('manufacturer.profile.signOut', 'Sign Out')}
+          </Text>
+        </Pressable>
       </ScrollView>
+
+      <NewSignOutConfirmation
+        visible={signOutConfirmOpen}
+        signingOut={signingOut}
+        onCancel={() => setSignOutConfirmOpen(false)}
+        onConfirm={handleConfirmSignOut}
+      />
     </BurgundyCanvas>
   );
 }
@@ -146,44 +181,76 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingBottom: 32,
   },
-  header: { alignItems: 'center', paddingVertical: 18 },
+  header: {
+    alignItems: 'center',
+    paddingVertical: 22,
+    paddingHorizontal: 16,
+    marginTop: 14,
+    borderRadius: 24,
+    backgroundColor: 'rgba(255, 253, 247, 0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(229, 231, 235, 0.92)',
+    overflow: 'hidden',
+    position: 'relative',
+  },
   avatar: {
     width: 64,
     height: 64,
     borderRadius: 20,
-    backgroundColor: Burgundy.chilliRed,
+    backgroundColor: BrandPalette.emerald,
     borderWidth: 1.5,
-    borderColor: Burgundy.gold,
+    borderColor: '#A7F3D0',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 10,
   },
-  avatarText: { fontFamily: Fonts.serif, fontSize: 24, color: Burgundy.cream },
-  name: { fontFamily: Fonts.serif, fontSize: 24, color: Burgundy.cream },
-  sub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted, marginTop: 3 },
+  avatarText: { fontFamily: Fonts.serif, fontSize: 24, color: '#FFFFFF' },
+  name: { fontFamily: Fonts.serif, fontSize: 24, color: BrandPalette.darkText, textAlign: 'center' },
+  sub: { fontFamily: Fonts.sans, fontSize: 12, color: BrandPalette.textMuted, marginTop: 3, textAlign: 'center' },
   card: {
     position: 'relative',
     overflow: 'hidden',
     marginTop: 12,
-    backgroundColor: Burgundy.glass,
+    backgroundColor: 'rgba(255, 253, 247, 0.92)',
     borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
-    borderRadius: Radii.lg,
+    borderColor: 'rgba(229, 231, 235, 0.92)',
+    borderRadius: 22,
     padding: 15,
     gap: 8,
-    ...WebGlassStyle.card(Radii.lg),
+    ...WebGlassStyle.elevated(22),
   },
-  cardTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream, marginBottom: 2 },
+  cardTitle: { fontFamily: Fonts.sansBold, fontSize: 13.5, color: BrandPalette.darkText, marginBottom: 2 },
   row: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     paddingVertical: 6,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Burgundy.glassBorder,
+    borderBottomColor: '#E5E7EB',
   },
   rowLast: { borderBottomWidth: 0, paddingBottom: 0 },
-  lbl: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted },
-  val: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: Burgundy.cream, textAlign: 'right', flex: 1, marginLeft: 12 },
+  lbl: { fontFamily: Fonts.sans, fontSize: 12, color: BrandPalette.textMuted },
+  val: { fontFamily: Fonts.sansSemiBold, fontSize: 12, color: BrandPalette.darkText, textAlign: 'right', flex: 1, marginLeft: 12 },
   certRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 3 },
-  certText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: Burgundy.creamSoft },
+  certText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: BrandPalette.darkText },
+  signOutBtn: {
+    marginTop: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 13,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: 'rgba(220, 38, 38, 0.35)',
+    backgroundColor: '#FEF2F2',
+    ...WebGlassStyle.capsule(Radii.pill),
+  },
+  signOutPressed: {
+    opacity: 0.85,
+  },
+  signOutText: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 13.5,
+    color: '#DC2626',
+  },
 });

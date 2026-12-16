@@ -1,7 +1,13 @@
 import React from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { BrandPalette, Fonts, Radii, WebGlassStyle, ZoneGradients } from '@/constants/theme';
+import {
+  BrandPalette,
+  Fonts,
+  GLASS_GRADIENTS,
+  Radii,
+  UltraGlass,
+} from '@/constants/theme';
 
 interface TabItem {
   key: string;
@@ -17,7 +23,7 @@ interface TabBarProps {
 
 export function TabBar({ tabs, activeKey, onSelect }: TabBarProps) {
   return (
-    <View style={[styles.wrapper, WebGlassStyle.input()]}>
+    <View style={[styles.wrapper, UltraGlass.input(Radii.pill)]}>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -32,18 +38,14 @@ export function TabBar({ tabs, activeKey, onSelect }: TabBarProps) {
               style={({ pressed }) => [
                 styles.tab,
                 active && styles.tabActive,
-                active &&
-                  Platform.OS === 'web' &&
-                  ({
-                    boxShadow: '0 3px 10px rgba(37, 99, 235, 0.24)',
-                  } as any),
+                active && UltraGlass.buttonPrimary(Radii.pill),
                 pressed && styles.pressed,
               ]}
             >
               {active && (
                 <LinearGradient
                   pointerEvents="none"
-                  colors={ZoneGradients.blueMiddle}
+                  colors={GLASS_GRADIENTS.primaryButton}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 1 }}
                   style={StyleSheet.absoluteFill}
@@ -65,9 +67,9 @@ const styles = StyleSheet.create({
   wrapper: {
     borderRadius: Radii.pill,
     borderWidth: 1,
-    borderColor: BrandPalette.blueBorder,
-    backgroundColor: BrandPalette.blueSoft,
-    padding: 4,
+    borderColor: '#E5E7EB',
+    backgroundColor: 'rgba(255, 255, 255, 0.90)',
+    padding: 5,
     marginBottom: 14,
     overflow: 'hidden',
     position: 'relative',
@@ -88,8 +90,8 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
   },
   tabActive: {
-    backgroundColor: BrandPalette.blue,
-    borderColor: BrandPalette.blueDark,
+    backgroundColor: BrandPalette.emerald,
+    borderColor: BrandPalette.emeraldDark,
   },
   pressed: {
     opacity: 0.88,
@@ -97,10 +99,10 @@ const styles = StyleSheet.create({
   label: {
     fontFamily: Fonts.sansMedium,
     fontSize: 12,
-    color: BrandPalette.textSecondary,
+    color: BrandPalette.darkText,
   },
   labelActive: {
     fontFamily: Fonts.sansBold,
-    color: BrandPalette.white,
+    color: '#FFFFFF',
   },
 });

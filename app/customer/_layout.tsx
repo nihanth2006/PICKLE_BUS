@@ -1,15 +1,17 @@
 import { Stack } from 'expo-router';
-import { Colors } from '@/constants/theme';
+import { useProtectedRoleGuard } from '@/services/newAuthSecurityGuard';
 
 export default function CustomerLayout() {
+  useProtectedRoleGuard('customer');
+
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#F6E9D5' } }}>
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' } }}>
       <Stack.Screen
         name="newSplashAnimation"
         options={{
           animation: 'fade',
           gestureEnabled: false,
-          contentStyle: { backgroundColor: '#FFF2D9' },
+          contentStyle: { backgroundColor: 'transparent' },
         }}
       />
       <Stack.Screen name="(tabs)" />

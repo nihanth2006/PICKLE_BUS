@@ -1,6 +1,13 @@
 import React from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { BrandPalette, Fonts, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
+import {
+  BrandPalette,
+  Fonts,
+  GLASS_PALETTE,
+  Radii,
+  Shadows,
+  WebGlassStyle,
+} from '@/constants/theme';
 import { Button } from './Button';
 
 interface ConfirmDialogProps {
@@ -28,7 +35,7 @@ export function ConfirmDialog({
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
       <Pressable style={styles.backdrop} onPress={onCancel}>
         <Pressable
-          style={[styles.card, WebGlassStyle.elevated()]}
+          style={[styles.card, WebGlassStyle.elevated(24)]}
           onPress={(e) => e.stopPropagation()}
         >
           <Text style={styles.title}>{title}</Text>
@@ -55,7 +62,7 @@ export function ConfirmDialog({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.52)',
+    backgroundColor: 'rgba(17, 24, 39, 0.56)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
@@ -63,14 +70,14 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 360,
-    backgroundColor: BrandPalette.white,
-    borderRadius: Radii.xl,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: BrandPalette.borderLight,
+    backgroundColor: GLASS_PALETTE.elevatedGlassBg,
+    borderRadius: Radii.xxl,
+    padding: 22,
+    borderWidth: 1.5,
+    borderColor: GLASS_PALETTE.reflectiveWhiteBorder,
     overflow: 'hidden',
     position: 'relative',
-    ...Shadows.card,
+    ...Shadows.elevated,
   },
   title: {
     fontFamily: Fonts.serif,

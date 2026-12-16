@@ -36,6 +36,7 @@ import {
   cancelCustomerOrderApi,
   fetchCustomerOrderById,
 } from '@/services/newCustomerOrderService';
+import { invokeRazorpayEdgeFunction } from '@/services/newPaymentApiClient';
 
 export default function CustomerOrderDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -50,6 +51,7 @@ export default function CustomerOrderDetailScreen() {
   const [error, setError] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [checkingPaymentStatus, setCheckingPaymentStatus] = useState(false);
   const [invoiceOpen, setInvoiceOpen] = useState(false);
 
   const loadOrder = useCallback(async () => {
@@ -109,6 +111,36 @@ export default function CustomerOrderDetailScreen() {
     }
   };
 
+  const handleCheckRazorpayStatus = async () => {
+    if (!order || checkingPaymentStatus) return;
+    setCheckingPaymentStatus(true);
+    try {
+      const res = await invokeRazorpayEdgeFunction<{
+        ok: boolean;
+        paymentStatus?: string;
+        message?: string;
+        error?: string;
+      }>('check-payment-status', {
+        scope: 'customer',
+        orderId: order.id,
+      });
+      await loadOrder();
+      if (res.ok && res.data?.paymentStatus === 'PAID') {
+        showToast(`Payment confirmed via Razorpay for Order #${order.orderNumber}!`);
+      } else {
+        showToast(
+          res.data?.message ||
+            res.error ||
+            `Current Razorpay status: ${res.data?.paymentStatus || order.paymentStatus}`
+        );
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Unable to check payment status with Razorpay.');
+    } finally {
+      setCheckingPaymentStatus(false);
+    }
+  };
+
   if (loading) {
     return (
       <NewCustomerThemeCanvas variant="orders" style={styles.root}>
@@ -140,6 +172,9 @@ export default function CustomerOrderDetailScreen() {
   const isCancelled = ['CANCELLED', 'REJECTED', 'RETURNED'].includes(order.status);
   const canCancel = order.status === 'NEW_ORDER' || order.status === 'CONFIRMED';
   const badgeTone = isDelivered ? 'green' : isCancelled ? 'red' : 'amber';
+  const canCheckRazorpayStatus =
+    order.paymentMethod.toLowerCase().includes('razorpay') &&
+    ['PENDING', 'AUTHORIZED', 'FAILED'].includes(order.paymentStatus.toUpperCase());
 
   return (
     <NewCustomerThemeCanvas variant="orders" style={styles.root}>
@@ -296,6 +331,19 @@ export default function CustomerOrderDetailScreen() {
         </View>
 
         <View style={styles.actions}>
+          {canCheckRazorpayStatus && (
+            <Button
+              title={
+                checkingPaymentStatus
+                  ? 'Checking Razorpay Status...'
+                  : 'Check Payment Status'
+              }
+              variant="secondary"
+              fullWidth
+              loading={checkingPaymentStatus}
+              onPress={handleCheckRazorpayStatus}
+            />
+          )}
           {isDelivered && (
             <Button
               title={t('customer.orders.shareTasteFeedback', 'Share Taste Feedback')}
@@ -309,17 +357,19 @@ export default function CustomerOrderDetailScreen() {
               }
             />
           )}
-          <Button
-            title={t('customer.orders.returnsOrComplaints', 'Returns or complaints')}
-            variant="secondary"
-            fullWidth
-            onPress={() =>
-              router.push({
-                pathname: '/customer/returns',
-                params: { orderId: order.id },
-              })
-            }
-          />
+          {isDelivered && (
+            <Button
+              title={t('customer.orders.raiseTicket', 'Raise Ticket (Return & Refund)')}
+              variant="secondary"
+              fullWidth
+              onPress={() =>
+                router.push({
+                  pathname: '/customer/returns',
+                  params: { orderId: order.id, orderNumber: order.orderNumber },
+                })
+              }
+            />
+          )}
           {canCancel && (
             <Button
               title={cancelling ? 'Cancelling...' : t('customer.orders.cancelOrder', 'Cancel order')}

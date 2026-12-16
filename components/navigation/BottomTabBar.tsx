@@ -1,10 +1,10 @@
 import React from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BrandPalette, Fonts, WebGlassStyle, ZoneGradients } from '@/constants/theme';
+import { Fonts } from '@/constants/theme';
+import { CustomerRoyalPalette } from '@/constants/newCustomerRoyalTheme';
 
 interface TabIconConfig {
   icon: keyof typeof Ionicons.glyphMap;
@@ -64,8 +64,8 @@ export function BottomTabBar({
         <View style={styles.iconWrap}>
           <Ionicons
             name={isFocused ? cfg.activeIcon : cfg.icon}
-            size={20}
-            color={isFocused ? BrandPalette.purple : 'rgba(255, 255, 255, 0.86)'}
+            size={19}
+            color={isFocused ? CustomerRoyalPalette.royalForest : CustomerRoyalPalette.warmCream}
           />
           {typeof cfg.badgeCount === 'number' && cfg.badgeCount > 0 && (
             <View style={styles.badge}>
@@ -91,15 +91,10 @@ export function BottomTabBar({
       ]}
       pointerEvents="box-none"
     >
-      <View style={[styles.barShell, WebGlassStyle.capsule(24)]}>
-        <LinearGradient
-          pointerEvents="none"
-          colors={ZoneGradients.purpleBottom}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={StyleSheet.absoluteFill}
-        />
-        {state.routes.map((route, idx) => renderTabButton(route, idx))}
+      <View style={styles.barFrame} pointerEvents="box-none">
+        <View style={styles.barShell}>
+          {state.routes.map((route, idx) => renderTabButton(route, idx))}
+        </View>
       </View>
     </View>
   );
@@ -113,48 +108,63 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     zIndex: 100,
   },
+  barFrame: {
+    width: '100%',
+    maxWidth: 432,
+    position: 'relative',
+  },
   barShell: {
     flexDirection: 'row',
     width: '100%',
-    maxWidth: 432,
-    borderRadius: 28,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.25)',
-    backgroundColor: BrandPalette.purple,
+    borderRadius: 34,
+    borderWidth: 2,
+    borderColor: CustomerRoyalPalette.goldBorder,
+    backgroundColor: CustomerRoyalPalette.royalForest,
     paddingVertical: 6,
-    paddingHorizontal: 6,
+    paddingHorizontal: 8,
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 4,
+    gap: 6,
     overflow: 'hidden',
     position: 'relative',
-    shadowColor: '#5B21B6',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.32,
-    shadowRadius: 18,
-    elevation: 10,
+    ...Platform.select({
+      web: {
+        boxShadow:
+          '0 10px 28px rgba(0, 40, 20, 0.38), 0 0 12px rgba(212, 166, 42, 0.28), inset 0 1px 1px rgba(255, 217, 90, 0.45)',
+      } as any,
+      default: {
+        shadowColor: '#002814',
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.38,
+        shadowRadius: 16,
+        elevation: 10,
+      },
+    }),
   },
   tabBtn: {
     flex: 1,
-    minHeight: 48,
-    borderRadius: 22,
+    minHeight: 46,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
     paddingHorizontal: 4,
-    paddingVertical: 5,
+    paddingVertical: 4,
+    overflow: 'hidden',
     zIndex: 2,
   },
   tabBtnActive: {
-    backgroundColor: BrandPalette.white,
+    backgroundColor: CustomerRoyalPalette.warmCream,
+    borderWidth: 1,
+    borderColor: CustomerRoyalPalette.brightGold,
     ...Platform.select({
       web: {
-        boxShadow: '0 2px 10px rgba(91, 33, 182, 0.22)',
+        boxShadow: '0 2px 8px rgba(0, 0, 0, 0.18)',
       } as any,
       default: {
-        shadowColor: '#5B21B6',
+        shadowColor: '#000000',
         shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.2,
+        shadowOpacity: 0.18,
         shadowRadius: 6,
         elevation: 4,
       },
@@ -175,9 +185,9 @@ const styles = StyleSheet.create({
     minWidth: 16,
     height: 16,
     borderRadius: 8,
-    backgroundColor: BrandPalette.emerald,
+    backgroundColor: CustomerRoyalPalette.brightGold,
     borderWidth: 1.5,
-    borderColor: BrandPalette.white,
+    borderColor: CustomerRoyalPalette.royalForest,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 3,
@@ -185,16 +195,16 @@ const styles = StyleSheet.create({
   badgeText: {
     fontFamily: Fonts.sansBold,
     fontSize: 8,
-    color: BrandPalette.white,
+    color: CustomerRoyalPalette.darkText,
   },
   label: {
     fontFamily: Fonts.sansMedium,
-    fontSize: 10,
-    color: 'rgba(255, 255, 255, 0.88)',
+    fontSize: 10.5,
+    color: CustomerRoyalPalette.warmCream,
     marginTop: 2,
   },
   labelActive: {
-    color: BrandPalette.purple,
+    color: CustomerRoyalPalette.royalForest,
     fontFamily: Fonts.sansBold,
   },
 });

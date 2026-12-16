@@ -3,7 +3,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Burgundy, BurgundyCanvas, Fonts, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, Shadows, WebGlassStyle, ZoneGradients } from '@/constants/theme';
+import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
 import { TopBar } from '@/components/common/TopBar';
 import { SectionTitle } from '@/components/common/SectionTitle';
 import { StatusBadge } from '@/components/common/StatusBadge';
@@ -32,7 +33,7 @@ export default function ShopOwnerDashboardScreen() {
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         {/* Header Hero */}
         <LinearGradient
-          colors={['rgba(16, 185, 129, 0.90)', 'rgba(5, 150, 105, 0.88)']}
+          colors={ZoneGradients.emeraldTop}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={styles.heroZone}
@@ -123,6 +124,9 @@ export default function ShopOwnerDashboardScreen() {
 const styles = StyleSheet.create({
   scroll: { paddingHorizontal: 16, paddingBottom: 100, gap: 14 },
   heroZone: {
+    backgroundColor: '#0E6626',
+    borderWidth: 1.5,
+    borderColor: '#D4AF37',
     marginTop: 12,
     borderRadius: Radii.xl,
     padding: 16,
@@ -130,21 +134,21 @@ const styles = StyleSheet.create({
     ...Shadows.card,
   },
   heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  heroKicker: { fontFamily: Fonts.sansBold, fontSize: 9.5, letterSpacing: 1, color: Burgundy.creamSoft },
-  heroTitle: { fontFamily: Fonts.serif, fontSize: 22, color: Burgundy.cream },
+  heroKicker: { fontFamily: Fonts.sansBold, fontSize: 9.5, letterSpacing: 1, color: '#D4AF37' },
+  heroTitle: { fontFamily: Fonts.serif, fontSize: 22, color: '#FFFFFF' },
   heroSub: { fontFamily: Fonts.sans, fontSize: 12, color: 'rgba(255,255,255,0.9)' },
   metricsRow: { flexDirection: 'row', gap: 10 },
   metricCard: {
     flex: 1,
-    backgroundColor: 'rgba(255,255,255,0.15)',
+    backgroundColor: '#0A4B1C',
     borderRadius: Radii.lg,
     padding: 12,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.25)',
+    borderColor: '#D4AF37',
   },
-  metricVal: { fontFamily: Fonts.serif, fontSize: 20, color: Burgundy.cream },
-  metricLbl: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
+  metricVal: { fontFamily: Fonts.serif, fontSize: 20, color: '#FFFFFF' },
+  metricLbl: { fontFamily: Fonts.sans, fontSize: 11, color: 'rgba(255,255,255,0.9)' },
   grid: { gap: 10 },
   card: {
     backgroundColor: Burgundy.glass,

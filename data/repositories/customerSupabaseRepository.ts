@@ -17,6 +17,7 @@ import {
 } from '@/types';
 
 import { normalizeProfileAvatarUrl } from '@/services/newProfileAvatarRules';
+import { isHardAuthSessionError } from '@/services/newAuthSessionHelper';
 
 export type CustomerGenderValue = 'Male' | 'Female';
 
@@ -44,6 +45,7 @@ export interface CustomerAuthUser {
 
 export interface CustomerSyncPayload {
   user: CustomerAuthUser | null;
+  sessionState?: 'authenticated' | 'unauthenticated' | 'transient_error';
   authorizedRoles?: Role[];
   supplierProfile?: SupplierProfile | null;
   categories?: CategoryRecord[];
@@ -710,17 +712,48 @@ export const customerSupabaseRepository = {
   },
 
   async hydrateCustomerState(): Promise<CustomerSyncPayload> {
-    if (!supabase) return { user: null };
+    if (!supabase) return { user: null, sessionState: 'unauthenticated' };
     try {
-      const [products, categories] = await Promise.all([
+      const [products, categories, sessionRes] = await Promise.all([
         this.fetchPublicProducts(),
         this.fetchCategories(),
+        supabase.auth.getSession(),
       ]);
-      const { data: userRes } = await supabase.auth.getUser();
+
+      const activeSession = sessionRes.data?.session ?? null;
+      if (!activeSession) {
+        return {
+          user: null,
+          sessionState: 'unauthenticated',
+          products: products ?? undefined,
+          categories: categories ?? undefined,
+        };
+      }
+
+      const { data: userRes, error: userErr } = await supabase.auth.getUser();
+      if (userErr) {
+        if (isHardAuthSessionError(userErr)) {
+          await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+          return {
+            user: null,
+            sessionState: 'unauthenticated',
+            products: products ?? undefined,
+            categories: categories ?? undefined,
+          };
+        }
+        return {
+          user: null,
+          sessionState: 'transient_error',
+          products: products ?? undefined,
+          categories: categories ?? undefined,
+        };
+      }
+
       const authUser = userRes.user;
       if (!authUser) {
         return {
           user: null,
+          sessionState: 'unauthenticated',
           products: products ?? undefined,
           categories: categories ?? undefined,
         };
@@ -793,6 +826,7 @@ export const customerSupabaseRepository = {
       const profile = authCtx.profile;
 
       return {
+        sessionState: 'authenticated',
         user: {
           id: authUser.id,
           email: profile?.email ?? authUser.email ?? '',
@@ -837,7 +871,7 @@ export const customerSupabaseRepository = {
             : undefined,
       };
     } catch {
-      return { user: null };
+      return { user: null, sessionState: 'transient_error' };
     }
   },
 

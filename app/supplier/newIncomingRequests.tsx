@@ -577,9 +577,9 @@ const styles = StyleSheet.create({
     borderColor: Burgundy.glassBorder,
     backgroundColor: Burgundy.glass,
   },
-  tabPillActive: { backgroundColor: Burgundy.chilliRed, borderColor: Burgundy.gold },
+  tabPillActive: { backgroundColor: BrandPalette.blue, borderColor: BrandPalette.blueDark },
   tabText: { fontFamily: Fonts.sansSemiBold, fontSize: 11, color: Burgundy.creamSoft },
-  tabTextActive: { color: Burgundy.cream },
+  tabTextActive: { color: BrandPalette.white },
   centerBox: { padding: 32, alignItems: 'center' },
   loadingText: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamMuted },
   emptyCard: {

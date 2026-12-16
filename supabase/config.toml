@@ -1,0 +1,31 @@
+# Supabase Edge Functions Configuration for PicklePro (MA INTI PACHALLU)
+# Webhookless Razorpay architecture: all payment functions verify caller Supabase JWTs.
+
+project_id = "wdkfukbblmdvkljkbiad"
+
+[functions.create-payment-order]
+verify_jwt = true
+
+[functions.verify-payment]
+verify_jwt = true
+
+[functions.check-payment-status]
+verify_jwt = true
+
+[functions.get-b2b-payment-data]
+verify_jwt = true
+
+[functions.create-b2b-payment-request]
+verify_jwt = true
+
+[functions.get-b2b-checkout-config]
+verify_jwt = true
+
+[functions.verify-b2b-payment]
+verify_jwt = true
+
+[functions.cancel-b2b-payment-request]
+verify_jwt = true
+
+[functions.mark-b2b-payment-failed]
+verify_jwt = true

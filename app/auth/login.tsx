@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -8,20 +9,23 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BrandPalette, Burgundy, Colors, Fonts, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
-import { BrandMark } from '@/components/common/BrandMark';
-import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
-import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
-import { Button } from '@/components/common/Button';
+import { LinearGradient } from 'expo-linear-gradient';
+import {
+  BrandPalette,
+  Fonts,
+  Radii,
+  Shadows,
+} from '@/constants/theme';
 import { StatusBadge } from '@/components/common/StatusBadge';
-import { WaterDropletGlassPanel } from '@/components/auth/WaterDropletGlassPanel';
 import { useAppStore } from '@/store/useAppStore';
 import { LoginFormValues, loginSchema } from '@/services';
 import {
@@ -31,11 +35,12 @@ import {
   resolveDashboardRouteForRole,
   resolvePostLoginRoute,
 } from '@/services/authRoleRouting';
-import type { DropletPhase } from '@/services/waterDropletAnimation';
 import { TRANSLATIONS } from '@/constants/i18n';
 import { supabase } from '@/lib/supabase';
 import { customerSupabaseRepository } from '@/data/repositories/customerSupabaseRepository';
+import { IMAGES } from '@/data/mock/images';
 import { ManufacturerApplicationStatus, Role } from '@/types';
+import { resolveAuthenticatedHomeRoute } from '@/services/newAuthSessionHelper';
 
 const WORKSPACE_META: Record<
   Role,
@@ -51,29 +56,29 @@ const WORKSPACE_META: Record<
     title: 'Customer Pantry',
     subtitle: 'Discover authentic pickles, track orders & taste profile',
     icon: 'cart-outline',
-    iconBg: Burgundy.goldSoft,
-    iconColor: Burgundy.goldLight,
+    iconBg: '#FFF3C4',
+    iconColor: '#134E18',
   },
   supplier: {
     title: 'FPO / Supplier Workspace',
     subtitle: 'Manage farm lots, quotations, dispatches & settlements',
     icon: 'cube-outline',
-    iconBg: Burgundy.mintBg,
-    iconColor: Burgundy.mintText,
+    iconBg: '#DCFCE7',
+    iconColor: '#14531A',
   },
   manufacturer: {
     title: 'Manufacturer Workspace',
     subtitle: 'Batch production, quality control & procurement intelligence',
     icon: 'flask-outline',
-    iconBg: Burgundy.redBg,
-    iconColor: Burgundy.redText,
+    iconBg: '#FEE2E2',
+    iconColor: '#991B1B',
   },
   verification_admin: {
     title: 'Manufacturer Approval Dashboard',
     subtitle: 'Inspect KYC, FSSAI certificates & approve manufacturers',
     icon: 'shield-checkmark-outline',
-    iconBg: Burgundy.goldSoft,
-    iconColor: Burgundy.goldLight,
+    iconBg: '#FFF3C4',
+    iconColor: '#92400E',
   },
 };
 
@@ -81,6 +86,7 @@ export default function LoginScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ role?: string | string[] }>();
   const insets = useSafeAreaInsets();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const language = useAppStore((s) => s.language);
   const signIn = useAppStore((s) => s.signIn);
   const setCustomerUser = useAppStore((s) => s.setCustomerUser);
@@ -88,12 +94,18 @@ export default function LoginScreen() {
   const setSupplierProfile = useAppStore((s) => s.setSupplierProfile);
   const hydrateCustomerFromSupabase = useAppStore((s) => s.hydrateCustomerFromSupabase);
   const showToast = useAppStore((s) => s.showToast);
+  const authSessionStatus = useAppStore((s) => s.authSessionStatus);
+  const isAuthenticated = useAppStore((s) => s.isAuthenticated);
+  const customerUser = useAppStore((s) => s.customerUser);
+  const currentRole = useAppStore((s) => s.role);
+  const authorizedRoles = useAppStore((s) => s.authorizedRoles);
+  const manufacturerProfile = useAppStore((s) => s.manufacturerProfile);
+  const passwordRecoveryActive = useAppStore((s) => s.passwordRecoveryActive);
 
   const [selectedPortal, setSelectedPortal] = useState<AuthPortalRole>(() =>
     parsePortalRoleParam(params.role)
   );
-  const [panelPhase, setPanelPhase] = useState<DropletPhase>('assembling');
-  const pendingPostDissolveRef = useRef<(() => void) | null>(null);
+  const [navigating, setNavigating] = useState(false);
 
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -124,25 +136,48 @@ export default function LoginScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      if (!pendingPostDissolveRef.current) {
-        setPanelPhase('assembling');
-      }
+      setNavigating(false);
     }, [])
   );
 
-  const triggerDissolveThen = useCallback((action: () => void) => {
-    pendingPostDissolveRef.current = action;
-    setPanelPhase('dissolving');
-  }, []);
+  // If a valid authenticated session is already active, route straight to the user's dashboard
+  useEffect(() => {
+    if (
+      authSessionStatus !== 'authenticated' ||
+      submitting ||
+      inviteSetupOpen ||
+      passwordRecoveryActive ||
+      availableWorkspaces !== null
+    ) {
+      return;
+    }
+    const targetRoute = resolveAuthenticatedHomeRoute({
+      isAuthenticated,
+      hasUser: Boolean(customerUser),
+      role: currentRole,
+      authorizedRoles,
+      manufacturerApprovalStatus: manufacturerProfile?.status ?? null,
+    });
+    if (targetRoute) {
+      router.replace(targetRoute);
+    }
+  }, [
+    authSessionStatus,
+    isAuthenticated,
+    customerUser,
+    currentRole,
+    authorizedRoles,
+    manufacturerProfile?.status,
+    submitting,
+    inviteSetupOpen,
+    passwordRecoveryActive,
+    availableWorkspaces,
+    router,
+  ]);
 
-  const handleAssembleComplete = useCallback(() => {
-    setPanelPhase((prev) => (prev === 'assembling' ? 'assembled' : prev));
-  }, []);
-
-  const handleDissolveComplete = useCallback(() => {
-    const fn = pendingPostDissolveRef.current;
-    pendingPostDissolveRef.current = null;
-    fn?.();
+  const triggerTransitionThen = useCallback((action: () => void) => {
+    setNavigating(true);
+    action();
   }, []);
 
   const {
@@ -274,14 +309,14 @@ export default function LoginScreen() {
       showToast('Password saved. Opening your MA INTI PACHALLU workspace.');
 
       if (resolvedRoles.length > 1) {
-        triggerDissolveThen(() => {
+        triggerTransitionThen(() => {
           setMfgStatus(resolvedMfgStatus);
           setAvailableWorkspaces(resolvedRoles);
         });
         return;
       }
 
-      triggerDissolveThen(() => {
+      triggerTransitionThen(() => {
         navigateToRoleWorkspace(resolvedRoles[0] ?? 'customer', resolvedMfgStatus);
       });
     } finally {
@@ -290,7 +325,7 @@ export default function LoginScreen() {
   };
 
   const onSubmit = async (values: LoginFormValues) => {
-    if (panelPhase === 'dissolving') return;
+    if (navigating) return;
     setAuthError(null);
 
     if (customerSupabaseRepository.isConfigured()) {
@@ -336,14 +371,14 @@ export default function LoginScreen() {
         showToast(`Welcome back, ${res.user.fullName}`);
 
         if (resolution.kind === 'multi_workspace') {
-          triggerDissolveThen(() => {
+          triggerTransitionThen(() => {
             setMfgStatus(resolvedMfgStatus);
             setAvailableWorkspaces(resolution.roles);
           });
           return;
         }
 
-        triggerDissolveThen(() => {
+        triggerTransitionThen(() => {
           navigateToRoleWorkspace(resolution.role, resolvedMfgStatus);
         });
       } finally {
@@ -382,7 +417,7 @@ export default function LoginScreen() {
     });
     setAuthorizedRoles(['customer']);
     showToast('Signed in (offline mode)');
-    triggerDissolveThen(() => {
+    triggerTransitionThen(() => {
       navigateToRoleWorkspace('customer', null);
     });
   };
@@ -416,37 +451,97 @@ export default function LoginScreen() {
     }
   };
 
+  const frameWidth = Math.min(windowWidth, 460);
+  const frameHeight = windowHeight;
+  const sideSafeInset = Math.max(26, Math.round(frameWidth * 0.076));
+  const topSafeInset = Math.max(insets.top + 10, Math.round(frameHeight * 0.078));
+  const bottomSafeInset = Math.max(insets.bottom + 14, Math.round(frameHeight * 0.088));
+  const innerSafeHeight = Math.max(460, frameHeight - topSafeInset - bottomSafeInset);
+  const isCompactScreen = innerSafeHeight < 650 || frameWidth < 375;
+
+  const brandBlock = (
+    <View style={styles.brandLockup}>
+      <View style={[styles.brandJarBadge, isCompactScreen && styles.brandJarBadgeCompact]}>
+        <Image
+          source={{ uri: IMAGES.brandJar }}
+          style={styles.brandJarImg}
+          contentFit="cover"
+        />
+      </View>
+      <View style={styles.brandTextCol}>
+        <Text style={styles.brandTelugu} numberOfLines={1}>
+          మా ఇంటి పచ్చళ్ళు
+        </Text>
+        <Text
+          style={[styles.brandEnglish, isCompactScreen && styles.brandEnglishCompact]}
+          numberOfLines={1}
+        >
+          MA INTI PACHALLU
+        </Text>
+        <View style={styles.brandSubRow}>
+          <View style={styles.brandGoldRule} />
+          <Text style={styles.brandPicklePro}>PicklePro</Text>
+          <View style={styles.brandGoldRule} />
+        </View>
+      </View>
+    </View>
+  );
+
   if (availableWorkspaces && availableWorkspaces.length > 1) {
     return (
-      <BurgundyCanvas style={styles.flex}>
-        <ScrollView
-          style={styles.root}
-          contentContainerStyle={[
-            styles.scroll,
-            { paddingTop: Math.max(insets.top, 20) + 12, paddingBottom: Math.max(insets.bottom, 24) },
+      <View style={styles.royalFrameRoot}>
+        <Image
+          source={{ uri: '/assets/aistudio/Ornate_Gold_and_Green_Shield_Frame_1__1300bce9.png' }}
+          style={StyleSheet.absoluteFill}
+          contentFit="fill"
+          pointerEvents="none"
+        />
+        <View
+          style={[
+            styles.greenInnerSafeFrame,
+            {
+              paddingTop: topSafeInset,
+              paddingBottom: bottomSafeInset,
+              paddingHorizontal: sideSafeInset,
+            },
           ]}
         >
-          {/* TOP ZONE — EMERALD GREEN (#10B981) */}
-          <View
-            style={[
-              styles.emeraldHeaderZone,
-              { paddingTop: Math.max(insets.top, 20) + 12 },
-            ]}
+          <ScrollView
+            style={styles.root}
+            contentContainerStyle={styles.scrollInner}
+            showsVerticalScrollIndicator={false}
           >
-            <View style={styles.brandWrap}>
-              <BrandMark light />
+            <View style={styles.brandCenterWrap}>{brandBlock}</View>
+
+            <View style={styles.kickerRow}>
+              <Ionicons name="leaf" size={14} color="#86EFAC" style={styles.kickerLeafLeft} />
+              <View style={styles.kickerPill}>
+                <Text style={styles.kickerPillText}>AUTHORIZED WORKSPACES</Text>
+              </View>
+              <Ionicons name="leaf" size={14} color="#86EFAC" />
             </View>
 
-            <View style={styles.titleBlock}>
-              <Text style={styles.kicker}>AUTHORIZED WORKSPACES</Text>
-              <Text style={styles.title}>Select where to continue</Text>
-              <Text style={styles.subtitle}>
-                Your account has access to multiple MA INTI PACHALLU workspaces. Choose one to open.
-              </Text>
-            </View>
-          </View>
+            <Text style={styles.title}>Select where to continue</Text>
+            <Text style={styles.subtitle}>
+              Your account has access to multiple MA INTI PACHALLU workspaces. Choose one to open.
+            </Text>
 
-          <View style={styles.middleZone}>
+            <View style={styles.flourishRow}>
+              <LinearGradient
+                colors={['rgba(255, 255, 255, 0)', '#E5B94C']}
+                start={{ x: 0, y: 0.5 }}
+                end={{ x: 1, y: 0.5 }}
+                style={styles.flourishLine}
+              />
+              <View style={styles.flourishDiamond} />
+              <LinearGradient
+                colors={['#E5B94C', 'rgba(255, 255, 255, 0)']}
+                start={{ x: 0, y: 0.5 }}
+                end={{ x: 1, y: 0.5 }}
+                style={styles.flourishLine}
+              />
+            </View>
+
             <View style={styles.workspaceList}>
               {availableWorkspaces.map((wsRole) => {
                 const meta = WORKSPACE_META[wsRole];
@@ -463,7 +558,6 @@ export default function LoginScreen() {
                     onPress={() => navigateToRoleWorkspace(wsRole, mfgStatus)}
                     style={({ pressed }) => [styles.workspaceCard, pressed && styles.pressed]}
                   >
-                    <FrostedBackdrop intensity={26} />
                     <View style={[styles.workspaceIconBox, { backgroundColor: meta.iconBg }]}>
                       <Ionicons name={meta.icon} size={22} color={meta.iconColor} />
                     </View>
@@ -479,7 +573,7 @@ export default function LoginScreen() {
                       </View>
                       <Text style={styles.workspaceSub}>{meta.subtitle}</Text>
                     </View>
-                    <Ionicons name="chevron-forward" size={18} color={BrandPalette.textMuted} />
+                    <Ionicons name="chevron-forward" size={18} color="#134E18" />
                   </Pressable>
                 );
               })}
@@ -488,97 +582,136 @@ export default function LoginScreen() {
             <Pressable
               onPress={() => {
                 setAvailableWorkspaces(null);
-                setPanelPhase('assembling');
+                setNavigating(false);
                 useAppStore.getState().signOut();
               }}
               style={styles.switchAccountBtn}
             >
               <Text style={styles.switchAccountText}>Sign in with a different account</Text>
             </Pressable>
-          </View>
-        </ScrollView>
-      </BurgundyCanvas>
+          </ScrollView>
+        </View>
+      </View>
     );
   }
 
   return (
-    <BurgundyCanvas style={styles.flex}>
+    <View style={styles.royalFrameRoot}>
+      <Image
+        source={{ uri: '/assets/aistudio/Ornate_Gold_and_Green_Shield_Frame_1__1300bce9.png' }}
+        style={StyleSheet.absoluteFill}
+        contentFit="fill"
+        pointerEvents="none"
+      />
+
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <ScrollView
-          style={styles.root}
-          contentContainerStyle={[
-            styles.scroll,
-            { paddingBottom: Math.max(insets.bottom, 28) },
+        {/* Complete Sign In container strictly inside the deep-green inner area */}
+        <View
+          style={[
+            styles.greenInnerSafeFrame,
+            {
+              paddingTop: topSafeInset,
+              paddingBottom: bottomSafeInset,
+              paddingHorizontal: sideSafeInset,
+            },
           ]}
-          keyboardShouldPersistTaps="handled"
         >
-          {/* TOP ZONE — EMERALD GREEN (#10B981) */}
-          <View
-            style={[
-              styles.emeraldHeaderZone,
-              { paddingTop: Math.max(insets.top, 16) + 10 },
-            ]}
+          <ScrollView
+            style={styles.root}
+            contentContainerStyle={styles.scrollInner}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            bounces={false}
           >
-            <View style={styles.topRow}>
-              <Pressable
-                onPress={() => router.push('/onboarding/language')}
-                style={styles.langPill}
-                accessibilityLabel="Change app language"
+            {/* 1. HEADER SECTION (Language Top-Right + Centered Logo + Heading + Description) */}
+            <View style={styles.headerSection}>
+              <View style={styles.topRow}>
+                <Pressable
+                  onPress={() => router.push('/onboarding/language')}
+                  style={({ pressed }) => [styles.langPill, pressed && styles.pressed]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Change app language"
+                  testID="login-language-btn"
+                >
+                  <Ionicons name="language-outline" size={13} color="#FFF7DF" />
+                  <Text style={styles.langPillText}>Language</Text>
+                </Pressable>
+              </View>
+
+              <View style={[styles.brandCenterWrap, isCompactScreen && styles.brandCenterWrapCompact]}>
+                {brandBlock}
+              </View>
+
+              <View style={styles.kickerRow}>
+                <Ionicons name="leaf" size={14} color="#86EFAC" style={styles.kickerLeafLeft} />
+                <View style={styles.kickerPill}>
+                  <Text style={styles.kickerPillText}>
+                    {selectedPortal === 'auto'
+                      ? 'UNIFIED SIGN IN'
+                      : `${getRolePortalMeta(selectedPortal).shortLabel.toUpperCase()} PORTAL`}
+                  </Text>
+                </View>
+                <Ionicons name="leaf" size={14} color="#86EFAC" />
+              </View>
+
+              <Text
+                style={[styles.title, isCompactScreen && styles.titleCompact]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
               >
-                <Ionicons name="language-outline" size={14} color={BrandPalette.white} />
-                <Text style={styles.langPillText}>Language</Text>
-              </Pressable>
-            </View>
-
-            <View style={styles.brandWrap}>
-              <BrandMark light />
-            </View>
-
-            <View style={styles.titleBlock}>
-              <Text style={styles.kicker}>
-                {selectedPortal === 'auto'
-                  ? 'UNIFIED SIGN IN'
-                  : `${getRolePortalMeta(selectedPortal).shortLabel.toUpperCase()} PORTAL`}
-              </Text>
-              <Text style={styles.title}>
                 {selectedPortal === 'auto'
                   ? 'Welcome back.'
                   : getRolePortalMeta(selectedPortal).loginContextTitle}
               </Text>
-              <Text style={styles.subtitle}>
+
+              <Text style={[styles.subtitle, isCompactScreen && styles.subtitleCompact]}>
                 {selectedPortal === 'auto'
                   ? 'Sign in with your email and password. We automatically open your authorized workspace.'
                   : getRolePortalMeta(selectedPortal).loginContextSubtitle}
               </Text>
-            </View>
-          </View>
 
-          {/* MIDDLE ZONE — BLUE ACCENT & WATER-DROPLET GLASS SIGN-IN PANEL */}
-          <View style={styles.middleZone}>
+              <View style={styles.flourishRow}>
+                <LinearGradient
+                  colors={['rgba(255, 255, 255, 0)', '#E5B94C']}
+                  start={{ x: 0, y: 0.5 }}
+                  end={{ x: 1, y: 0.5 }}
+                  style={styles.flourishLine}
+                />
+                <View style={styles.flourishDiamond} />
+                <LinearGradient
+                  colors={['#E5B94C', 'rgba(255, 255, 255, 0)']}
+                  start={{ x: 0, y: 0.5 }}
+                  end={{ x: 1, y: 0.5 }}
+                  style={styles.flourishLine}
+                />
+              </View>
+            </View>
+
+            {/* Auth status feedback inside green safe frame */}
             {authSuccess && (
               <View style={styles.successBanner}>
-                <Ionicons name="checkmark-circle" size={18} color={BrandPalette.emeraldDeep} />
+                <Ionicons name="checkmark-circle" size={17} color="#134E18" />
                 <Text style={styles.successBannerText}>{authSuccess}</Text>
               </View>
             )}
 
             {authError && (
               <View style={styles.errorBanner}>
-                <Ionicons name="alert-circle" size={18} color={BrandPalette.dangerDark} />
+                <Ionicons name="alert-circle" size={17} color="#991B1B" />
                 <Text style={styles.errorBannerText}>{authError}</Text>
               </View>
             )}
 
-            <WaterDropletGlassPanel
-              phase={panelPhase}
-              onAssembleComplete={handleAssembleComplete}
-              onDissolveComplete={handleDissolveComplete}
-            >
-              <View style={styles.fieldGroup}>
-                <Text style={styles.label}>Email address</Text>
+            {/* 2. SOLID WARM IVORY/CREAM LOGIN CARD WITH GOLD OUTLINE & GREEN INPUT BORDERS */}
+            <View style={[styles.creamLoginCard, isCompactScreen && styles.creamLoginCardCompact]}>
+              <View style={[styles.fieldGroup, isCompactScreen && styles.fieldGroupCompact]}>
+                <View style={styles.labelRow}>
+                  <Ionicons name="mail-outline" size={14} color="#14531A" />
+                  <Text style={styles.label}>Email address</Text>
+                </View>
                 <Controller
                   control={control}
                   name="identifier"
@@ -591,11 +724,15 @@ export default function LoginScreen() {
                       }}
                       onBlur={onBlur}
                       placeholder="name@company.in"
-                      placeholderTextColor={BrandPalette.textMuted}
+                      placeholderTextColor="#6B7280"
                       autoCapitalize="none"
                       keyboardType="email-address"
                       autoComplete="email"
-                      style={[styles.input, errors.identifier && styles.inputError]}
+                      style={[
+                        styles.input,
+                        isCompactScreen && styles.inputCompact,
+                        errors.identifier && styles.inputError,
+                      ]}
                     />
                   )}
                 />
@@ -604,9 +741,18 @@ export default function LoginScreen() {
                 )}
               </View>
 
-              <View style={styles.fieldGroup}>
-                <Text style={styles.label}>Password</Text>
-                <View style={[styles.passwordBox, errors.password && styles.inputError]}>
+              <View style={[styles.fieldGroup, isCompactScreen && styles.fieldGroupCompact]}>
+                <View style={styles.labelRow}>
+                  <Ionicons name="lock-closed" size={14} color="#14531A" />
+                  <Text style={styles.label}>Password</Text>
+                </View>
+                <View
+                  style={[
+                    styles.passwordBox,
+                    isCompactScreen && styles.inputCompact,
+                    errors.password && styles.inputError,
+                  ]}
+                >
                   <Controller
                     control={control}
                     name="password"
@@ -619,7 +765,7 @@ export default function LoginScreen() {
                         }}
                         onBlur={onBlur}
                         placeholder="Enter your password"
-                        placeholderTextColor={BrandPalette.textMuted}
+                        placeholderTextColor="#6B7280"
                         secureTextEntry={!showPassword}
                         autoComplete="password"
                         style={styles.passwordInput}
@@ -629,13 +775,14 @@ export default function LoginScreen() {
                   <Pressable
                     onPress={() => setShowPassword((v) => !v)}
                     hitSlop={8}
+                    accessibilityRole="button"
                     accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
                   >
                     <View style={styles.showBtnRow}>
                       <Ionicons
                         name={showPassword ? 'eye-off-outline' : 'eye-outline'}
                         size={16}
-                        color={BrandPalette.blue}
+                        color="#14531A"
                       />
                       <Text style={styles.showBtn}>{showPassword ? 'Hide' : 'Show'}</Text>
                     </View>
@@ -646,429 +793,694 @@ export default function LoginScreen() {
                 )}
               </View>
 
-              <Pressable onPress={handleOpenForgotPassword} style={styles.forgotBtn}>
+              <Pressable
+                onPress={handleOpenForgotPassword}
+                style={[styles.forgotBtn, isCompactScreen && styles.forgotBtnCompact]}
+                accessibilityRole="button"
+                accessibilityLabel="Forgot password"
+              >
                 <Text style={styles.forgotText}>Forgot password?</Text>
               </Pressable>
 
-              <Button
-                title={TRANSLATIONS[language].signInSecurely}
-                fullWidth
-                loading={submitting || panelPhase === 'dissolving'}
-                onPress={handleSubmit(onSubmit)}
-              />
-            </WaterDropletGlassPanel>
-          </View>
-
-          {/* BOTTOM ZONE — PURPLE (#7C3AED) FOOTER & ACCOUNT CREATION */}
-          <View style={styles.purpleBottomZone}>
-            <View style={styles.bottomRow}>
-              <Text style={styles.bottomText}>New to MA INTI PACHALLU? </Text>
               <Pressable
-                onPress={() => {
-                  const regRole =
-                    selectedPortal === 'customer' ||
-                    selectedPortal === 'supplier' ||
-                    selectedPortal === 'manufacturer'
-                      ? selectedPortal
-                      : undefined;
-                  triggerDissolveThen(() =>
-                    router.push(
-                      regRole
-                        ? { pathname: '/auth/register', params: { role: regRole } }
-                        : '/auth/register'
-                    )
-                  );
-                }}
+                onPress={handleSubmit(onSubmit)}
+                disabled={submitting || navigating}
+                accessibilityRole="button"
+                accessibilityLabel={TRANSLATIONS[language].signInSecurely}
+                testID="login-submit-btn"
+                style={({ pressed }) => [
+                  styles.signInBtn,
+                  isCompactScreen && styles.signInBtnCompact,
+                  (submitting || navigating) && styles.signInBtnDisabled,
+                  pressed && styles.pressed,
+                ]}
               >
-                <Text style={styles.bottomLink}>Create New Account</Text>
+                {submitting || navigating ? (
+                  <ActivityIndicator size="small" color="#FFF7DF" />
+                ) : (
+                  <Ionicons name="shield-checkmark-outline" size={17} color="#FFF7DF" />
+                )}
+                <Text style={styles.signInBtnText}>
+                  {TRANSLATIONS[language].signInSecurely}
+                </Text>
               </Pressable>
             </View>
 
-            <View style={styles.securityNote}>
-              <Ionicons name="shield-checkmark-outline" size={14} color={BrandPalette.warmCream} />
-              <Text style={styles.securityNoteText}>
-                Unified authentication for Customers, Suppliers, Manufacturers & Super Admins
-              </Text>
-            </View>
-          </View>
-        </ScrollView>
-
-        <Modal
-          visible={forgotOpen}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setForgotOpen(false)}
-        >
-          <Pressable style={styles.modalBackdrop} onPress={() => setForgotOpen(false)}>
-            <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
-              <FrostedBackdrop variant="elevated" intensity={38} />
-              <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Reset password</Text>
-                <Pressable onPress={() => setForgotOpen(false)} hitSlop={8}>
-                  <Ionicons name="close" size={20} color={Burgundy.creamSoft} />
-                </Pressable>
-              </View>
-              <Text style={styles.modalSub}>
-                Enter your registered email address and we will send a password reset link.
-              </Text>
-
-              <TextInput
-                value={resetEmail}
-                onChangeText={setResetEmail}
-                placeholder="name@company.in"
-                placeholderTextColor={Burgundy.creamMuted}
-                autoCapitalize="none"
-                keyboardType="email-address"
-                style={styles.input}
-              />
-
-              {resetFeedback && (
-                <View
-                  style={[
-                    styles.resetFeedbackBox,
-                    resetFeedback.ok ? styles.resetFeedbackOk : styles.resetFeedbackErr,
+            {/* 3. COMPACT GOLD-OUTLINED CREATE ACCOUNT SECTION (strictly inside green) */}
+            <View style={[styles.createAccountBox, isCompactScreen && styles.createAccountBoxCompact]}>
+              <View style={styles.createAccountTopRow}>
+                <View style={styles.createAccountLeft}>
+                  <Ionicons name="person-add-outline" size={17} color="#FFF3C4" />
+                  <Text style={[styles.bottomText, isCompactScreen && styles.bottomTextCompact]}>
+                    New to MA INTI PACHALLU?
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => {
+                    const regRole =
+                      selectedPortal === 'customer' ||
+                      selectedPortal === 'supplier' ||
+                      selectedPortal === 'manufacturer'
+                        ? selectedPortal
+                        : undefined;
+                    triggerTransitionThen(() =>
+                      router.push(
+                        regRole
+                          ? { pathname: '/auth/register', params: { role: regRole } }
+                          : '/auth/register'
+                      )
+                    );
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Create New Account"
+                  testID="login-create-account-btn"
+                  style={({ pressed }) => [
+                    styles.createAccountPill,
+                    isCompactScreen && styles.createAccountPillCompact,
+                    pressed && styles.pressed,
                   ]}
                 >
                   <Text
                     style={[
-                      styles.resetFeedbackText,
-                      { color: resetFeedback.ok ? Burgundy.mintText : Burgundy.redText },
+                      styles.createAccountPillText,
+                      isCompactScreen && styles.createAccountPillTextCompact,
                     ]}
                   >
-                    {resetFeedback.text}
+                    Create New Account
                   </Text>
-                </View>
-              )}
-
-              <View style={styles.modalActions}>
-                <Button
-                  title="Send reset link"
-                  fullWidth
-                  loading={resetBusy}
-                  onPress={handleSendPasswordReset}
-                />
-              </View>
-            </Pressable>
-          </Pressable>
-        </Modal>
-
-        <Modal
-          visible={inviteSetupOpen}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setInviteSetupOpen(false)}
-        >
-          <View style={styles.modalBackdrop}>
-            <View style={styles.modalCard}>
-              <FrostedBackdrop variant="elevated" intensity={38} />
-              <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Set account password</Text>
-                <Pressable onPress={() => setInviteSetupOpen(false)} hitSlop={8}>
-                  <Ionicons name="close" size={20} color={Burgundy.creamSoft} />
                 </Pressable>
               </View>
-              <Text style={styles.modalSub}>
-                Create a password for your MA INTI PACHALLU account. You will automatically be routed to your assigned workspace.
-              </Text>
 
-              <View style={styles.fieldGroup}>
-                <Text style={styles.label}>New password (min. 8 characters)</Text>
-                <TextInput
-                  value={invitePassword}
-                  onChangeText={setInvitePassword}
-                  placeholder="Enter password"
-                  placeholderTextColor={Burgundy.creamMuted}
-                  secureTextEntry
-                  style={styles.input}
-                />
-              </View>
-
-              <View style={[styles.fieldGroup, { marginTop: 10 }]}>
-                <Text style={styles.label}>Confirm password</Text>
-                <TextInput
-                  value={inviteConfirmPassword}
-                  onChangeText={setInviteConfirmPassword}
-                  placeholder="Re-enter password"
-                  placeholderTextColor={Burgundy.creamMuted}
-                  secureTextEntry
-                  style={styles.input}
-                />
-              </View>
-
-              {inviteError && (
-                <View style={[styles.resetFeedbackBox, styles.resetFeedbackErr]}>
-                  <Text style={[styles.resetFeedbackText, { color: Burgundy.redText }]}>
-                    {inviteError}
-                  </Text>
-                </View>
-              )}
-
-              <View style={styles.modalActions}>
-                <Button
-                  title="Save Password & Continue"
-                  fullWidth
-                  loading={inviteBusy}
-                  onPress={handleCompleteInvitePassword}
-                />
+              <View style={styles.securityNote}>
+                <Ionicons name="shield-checkmark" size={14} color="#EAB308" />
+                <Text
+                  style={[
+                    styles.securityNoteText,
+                    isCompactScreen && styles.securityNoteTextCompact,
+                  ]}
+                >
+                  Unified authentication for Customers, Suppliers, Manufacturers & Super Admins
+                </Text>
               </View>
             </View>
-          </View>
-        </Modal>
+          </ScrollView>
+        </View>
       </KeyboardAvoidingView>
-    </BurgundyCanvas>
+
+      {/* Forgot Password Modal (Solid Warm Cream & Gold) */}
+      <Modal
+        visible={forgotOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setForgotOpen(false)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setForgotOpen(false)}>
+          <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Reset password</Text>
+              <Pressable onPress={() => setForgotOpen(false)} hitSlop={8}>
+                <Ionicons name="close" size={20} color="#134E18" />
+              </Pressable>
+            </View>
+            <Text style={styles.modalSub}>
+              Enter your registered email address and we will send a password reset link.
+            </Text>
+
+            <TextInput
+              value={resetEmail}
+              onChangeText={setResetEmail}
+              placeholder="name@company.in"
+              placeholderTextColor="#6B7280"
+              autoCapitalize="none"
+              keyboardType="email-address"
+              style={styles.input}
+            />
+
+            {resetFeedback && (
+              <View
+                style={[
+                  styles.resetFeedbackBox,
+                  resetFeedback.ok ? styles.resetFeedbackOk : styles.resetFeedbackErr,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.resetFeedbackText,
+                    { color: resetFeedback.ok ? '#134E18' : '#991B1B' },
+                  ]}
+                >
+                  {resetFeedback.text}
+                </Text>
+              </View>
+            )}
+
+            <View style={styles.modalActions}>
+              <Pressable
+                onPress={handleSendPasswordReset}
+                disabled={resetBusy}
+                style={({ pressed }) => [
+                  styles.signInBtn,
+                  resetBusy && styles.signInBtnDisabled,
+                  pressed && styles.pressed,
+                ]}
+              >
+                {resetBusy && <ActivityIndicator size="small" color="#FFF7DF" />}
+                <Text style={styles.signInBtnText}>Send reset link</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Invite / Recovery Password Setup Modal (Solid Warm Cream & Gold) */}
+      <Modal
+        visible={inviteSetupOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setInviteSetupOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Set account password</Text>
+              <Pressable onPress={() => setInviteSetupOpen(false)} hitSlop={8}>
+                <Ionicons name="close" size={20} color="#134E18" />
+              </Pressable>
+            </View>
+            <Text style={styles.modalSub}>
+              Create a password for your MA INTI PACHALLU account. You will automatically be routed to your assigned workspace.
+            </Text>
+
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>New password (min. 8 characters)</Text>
+              <TextInput
+                value={invitePassword}
+                onChangeText={setInvitePassword}
+                placeholder="Enter password"
+                placeholderTextColor="#6B7280"
+                secureTextEntry
+                style={styles.input}
+              />
+            </View>
+
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>Confirm password</Text>
+              <TextInput
+                value={inviteConfirmPassword}
+                onChangeText={setInviteConfirmPassword}
+                placeholder="Re-enter password"
+                placeholderTextColor="#6B7280"
+                secureTextEntry
+                style={styles.input}
+              />
+            </View>
+
+            {inviteError && (
+              <View style={[styles.resetFeedbackBox, styles.resetFeedbackErr]}>
+                <Text style={[styles.resetFeedbackText, { color: '#991B1B' }]}>
+                  {inviteError}
+                </Text>
+              </View>
+            )}
+
+            <View style={styles.modalActions}>
+              <Pressable
+                onPress={handleCompleteInvitePassword}
+                disabled={inviteBusy}
+                style={({ pressed }) => [
+                  styles.signInBtn,
+                  inviteBusy && styles.signInBtnDisabled,
+                  pressed && styles.pressed,
+                ]}
+              >
+                {inviteBusy && <ActivityIndicator size="small" color="#FFF7DF" />}
+                <Text style={styles.signInBtnText}>Save Password & Continue</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  royalFrameRoot: {
+    flex: 1,
+    backgroundColor: '#0E4D14',
+    overflow: 'hidden',
+  },
+  greenInnerSafeFrame: {
+    flex: 1,
+    width: '100%',
+    alignItems: 'center',
+  },
   root: {
     flex: 1,
+    width: '100%',
     backgroundColor: 'transparent',
   },
-  scroll: {
+  scrollInner: {
     width: '100%',
-    maxWidth: 460,
-    alignSelf: 'center',
+    flexGrow: 1,
+    justifyContent: 'space-evenly',
+    alignItems: 'center',
+    gap: 8,
   },
-  emeraldHeaderZone: {
-    backgroundColor: BrandPalette.emerald,
-    paddingHorizontal: 22,
-    paddingBottom: 26,
-    borderBottomLeftRadius: 28,
-    borderBottomRightRadius: 28,
-    ...Shadows.card,
-  },
-  middleZone: {
-    paddingHorizontal: 18,
-    paddingTop: 18,
-    paddingBottom: 14,
-  },
-  purpleBottomZone: {
-    marginHorizontal: 18,
-    marginTop: 8,
-    backgroundColor: BrandPalette.purple,
-    borderRadius: 22,
-    paddingHorizontal: 18,
-    paddingVertical: 18,
-    ...Shadows.card,
+  headerSection: {
+    width: '100%',
+    alignItems: 'center',
   },
   topRow: {
+    width: '100%',
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'flex-end',
+    paddingRight: 2,
+    marginBottom: 2,
   },
   langPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
     borderRadius: Radii.pill,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.36)',
-    overflow: 'hidden',
-    position: 'relative',
+    backgroundColor: '#0D4B14',
+    borderWidth: 1.3,
+    borderColor: '#E5B94C',
   },
   langPillText: {
     fontFamily: Fonts.sansBold,
     fontSize: 11,
-    color: BrandPalette.white,
+    color: '#FFF7DF',
   },
-  brandWrap: {
+  brandCenterWrap: {
     alignItems: 'center',
-    marginTop: 10,
-    marginBottom: 16,
+    marginTop: 2,
+    marginBottom: 8,
   },
-  titleBlock: {
-    marginBottom: 2,
+  brandCenterWrapCompact: {
+    marginTop: 0,
+    marginBottom: 5,
   },
-  kicker: {
+  brandLockup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  brandJarBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 11,
+    overflow: 'hidden',
+    borderWidth: 1.4,
+    borderColor: '#E5B94C',
+    backgroundColor: '#FFF7DF',
+    ...Shadows.card,
+  },
+  brandJarBadgeCompact: {
+    width: 34,
+    height: 34,
+    borderRadius: 9,
+  },
+  brandJarImg: {
+    width: '100%',
+    height: '100%',
+  },
+  brandTextCol: {
+    alignItems: 'center',
+  },
+  brandTelugu: {
     fontFamily: Fonts.sansBold,
     fontSize: 10,
-    letterSpacing: 1.2,
-    color: BrandPalette.warmCream,
+    color: '#FFF3C4',
+    lineHeight: 12.5,
+    textAlign: 'center',
+  },
+  brandEnglish: {
+    fontFamily: Fonts.serif,
+    fontSize: 14.5,
+    color: BrandPalette.white,
+    letterSpacing: 0.7,
+    lineHeight: 17,
+    textAlign: 'center',
+  },
+  brandEnglishCompact: {
+    fontSize: 13.5,
+    lineHeight: 15.5,
+  },
+  brandSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    marginTop: 1,
+  },
+  brandGoldRule: {
+    width: 20,
+    height: 1,
+    backgroundColor: '#E5B94C',
+  },
+  brandPicklePro: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 10,
+    color: '#FFF3C4',
+    letterSpacing: 0.4,
+  },
+  kickerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginBottom: 4,
+  },
+  kickerLeafLeft: {
+    transform: [{ scaleX: -1 }],
+  },
+  kickerPill: {
+    backgroundColor: '#FFF3C4',
+    borderWidth: 1,
+    borderColor: '#E5B94C',
+    paddingHorizontal: 14,
+    paddingVertical: 3.5,
+    borderRadius: 999,
+  },
+  kickerPillText: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 10,
+    letterSpacing: 1.0,
+    color: '#134E18',
   },
   title: {
     fontFamily: Fonts.serif,
-    fontSize: 30,
-    lineHeight: 34,
-    color: BrandPalette.white,
-    marginTop: 5,
-    marginBottom: 6,
+    fontSize: 27,
+    lineHeight: 31,
+    color: '#FFFDF5',
+    textAlign: 'center',
+    marginBottom: 4,
+  },
+  titleCompact: {
+    fontSize: 23,
+    lineHeight: 27,
+    marginBottom: 2,
   },
   subtitle: {
     fontFamily: Fonts.sans,
-    fontSize: 13,
-    lineHeight: 19,
-    color: 'rgba(255, 255, 255, 0.92)',
+    fontSize: 12,
+    lineHeight: 16.5,
+    color: '#F0FDF4',
+    textAlign: 'center',
+    paddingHorizontal: 10,
+    maxWidth: 315,
+  },
+  subtitleCompact: {
+    fontSize: 11,
+    lineHeight: 15,
+  },
+  flourishRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 6,
+    marginBottom: 4,
+  },
+  flourishLine: {
+    width: 58,
+    height: 1.3,
+  },
+  flourishDiamond: {
+    width: 6,
+    height: 6,
+    backgroundColor: '#E5B94C',
+    transform: [{ rotate: '45deg' }],
   },
   successBanner: {
+    width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    padding: 12,
-    borderRadius: Radii.md,
-    backgroundColor: BrandPalette.emeraldSoft,
-    borderWidth: 1,
-    borderColor: '#A7F3D0',
-    marginBottom: 14,
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: '#DCFCE7',
+    borderWidth: 1.2,
+    borderColor: '#15803D',
+    marginBottom: 8,
   },
   successBannerText: {
     flex: 1,
     fontFamily: Fonts.sansMedium,
-    fontSize: 12,
-    color: BrandPalette.emeraldDeep,
+    fontSize: 11.5,
+    color: '#134E18',
   },
   errorBanner: {
+    width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    padding: 12,
-    borderRadius: Radii.md,
-    backgroundColor: BrandPalette.dangerSoft,
-    borderWidth: 1,
-    borderColor: '#FECACA',
-    marginBottom: 14,
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: '#FEE2E2',
+    borderWidth: 1.2,
+    borderColor: '#DC2626',
+    marginBottom: 8,
   },
   errorBannerText: {
     flex: 1,
     fontFamily: Fonts.sansMedium,
-    fontSize: 12,
-    color: BrandPalette.dangerDark,
+    fontSize: 11.5,
+    color: '#991B1B',
   },
-  card: {
-    backgroundColor: BrandPalette.white,
-    borderWidth: 1,
-    borderColor: BrandPalette.borderBlue,
-    borderRadius: Radii.xl,
-    padding: 18,
-    overflow: 'hidden',
-    position: 'relative',
+  creamLoginCard: {
+    width: '100%',
+    backgroundColor: '#FFF9EB',
+    borderWidth: 1.6,
+    borderColor: '#E5B94C',
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 15,
     ...Shadows.card,
   },
+  creamLoginCardCompact: {
+    borderRadius: 17,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+  },
   fieldGroup: {
-    marginBottom: 14,
+    marginBottom: 11,
+  },
+  fieldGroupCompact: {
+    marginBottom: 8,
+  },
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 5,
   },
   label: {
     fontFamily: Fonts.sansBold,
     fontSize: 12,
-    color: BrandPalette.darkText,
-    marginBottom: 6,
+    color: '#134E18',
   },
   input: {
-    height: 48,
-    borderWidth: 1,
-    borderColor: BrandPalette.border,
-    borderRadius: Radii.md,
-    backgroundColor: BrandPalette.surfaceMuted,
-    paddingHorizontal: 13,
+    height: 44,
+    borderWidth: 1.3,
+    borderColor: '#2E6F34',
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 14,
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: BrandPalette.darkText,
+    color: '#111827',
+  },
+  inputCompact: {
+    height: 40,
+    fontSize: 12.5,
   },
   passwordBox: {
-    height: 48,
-    borderWidth: 1,
-    borderColor: BrandPalette.border,
-    borderRadius: Radii.md,
-    backgroundColor: BrandPalette.surfaceMuted,
-    paddingHorizontal: 13,
+    height: 44,
+    borderWidth: 1.3,
+    borderColor: '#2E6F34',
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 14,
     flexDirection: 'row',
     alignItems: 'center',
   },
   passwordInput: {
     flex: 1,
+    minWidth: 0,
     fontFamily: Fonts.sans,
     fontSize: 13,
-    color: BrandPalette.darkText,
+    color: '#111827',
   },
   showBtnRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingLeft: 10,
+    paddingLeft: 8,
+    flexShrink: 0,
   },
   showBtn: {
     fontFamily: Fonts.sansBold,
-    fontSize: 12,
-    color: BrandPalette.blue,
+    fontSize: 11.5,
+    color: '#14531A',
   },
   inputError: {
-    borderColor: BrandPalette.danger,
+    borderColor: '#DC2626',
   },
   errorText: {
     fontFamily: Fonts.sans,
     fontSize: 11,
-    color: BrandPalette.dangerDark,
-    marginTop: 4,
+    color: '#B91C1C',
+    marginTop: 3,
+    paddingHorizontal: 6,
   },
   forgotBtn: {
     alignSelf: 'flex-end',
-    marginBottom: 18,
-    paddingVertical: 4,
+    marginBottom: 12,
+    paddingVertical: 2,
+  },
+  forgotBtnCompact: {
+    marginBottom: 8,
   },
   forgotText: {
     fontFamily: Fonts.sansBold,
     fontSize: 12,
-    color: BrandPalette.blue,
-  },
-  bottomRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-  },
-  bottomText: {
-    fontFamily: Fonts.sans,
-    fontSize: 13,
-    color: 'rgba(255, 255, 255, 0.92)',
-  },
-  bottomLink: {
-    fontFamily: Fonts.sansBold,
-    fontSize: 13,
-    color: BrandPalette.warmCream,
+    color: '#14531A',
     textDecorationLine: 'underline',
   },
-  securityNote: {
-    marginTop: 12,
+  signInBtn: {
+    width: '100%',
+    minHeight: 45,
+    borderRadius: 999,
+    backgroundColor: '#0E5317',
+    borderWidth: 1.5,
+    borderColor: '#E5B94C',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 18,
+  },
+  signInBtnCompact: {
+    minHeight: 40,
+  },
+  signInBtnDisabled: {
+    opacity: 0.72,
+  },
+  signInBtnText: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 13.5,
+    color: '#FFFDF5',
+    letterSpacing: 0.2,
+  },
+  createAccountBox: {
+    width: '100%',
+    backgroundColor: '#0E5216',
+    borderWidth: 1.4,
+    borderColor: '#E5B94C',
+    borderRadius: 18,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
+    marginTop: 4,
+  },
+  createAccountBoxCompact: {
+    borderRadius: 15,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     gap: 6,
-    paddingHorizontal: 8,
+  },
+  createAccountTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  createAccountLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  bottomText: {
+    flex: 1,
+    fontFamily: Fonts.sansBold,
+    fontSize: 11.5,
+    color: '#FFFFFF',
+  },
+  bottomTextCompact: {
+    fontSize: 10.6,
+  },
+  createAccountPill: {
+    backgroundColor: '#FFF3C4',
+    borderWidth: 1.2,
+    borderColor: '#E5B94C',
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+  },
+  createAccountPillCompact: {
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  createAccountPillText: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 11.2,
+    color: '#134E18',
+  },
+  createAccountPillTextCompact: {
+    fontSize: 10.4,
+  },
+  securityNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 2,
   },
   securityNoteText: {
     fontFamily: Fonts.sans,
-    fontSize: 11,
-    color: 'rgba(255, 255, 255, 0.88)',
-    textAlign: 'center',
+    fontSize: 10.6,
+    lineHeight: 14,
+    color: '#F0FDF4',
     flex: 1,
   },
+  securityNoteTextCompact: {
+    fontSize: 10,
+    lineHeight: 13.5,
+  },
   workspaceList: {
+    width: '100%',
     gap: 10,
+    marginTop: 8,
   },
   workspaceCard: {
-    backgroundColor: BrandPalette.white,
-    borderWidth: 1,
-    borderColor: BrandPalette.borderBlue,
-    borderRadius: Radii.lg,
-    padding: 14,
+    backgroundColor: '#FFF9EB',
+    borderWidth: 1.5,
+    borderColor: '#E5B94C',
+    borderRadius: 18,
+    padding: 13,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    overflow: 'hidden',
-    position: 'relative',
     ...Shadows.card,
   },
   pressed: {
-    opacity: 0.85,
+    opacity: 0.86,
   },
   workspaceIconBox: {
-    width: 44,
-    height: 44,
+    width: 42,
+    height: 42,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#E5B94C',
   },
   workspaceCopy: {
     flex: 1,
@@ -1082,42 +1494,45 @@ const styles = StyleSheet.create({
   },
   workspaceTitle: {
     fontFamily: Fonts.sansBold,
-    fontSize: 14,
-    color: BrandPalette.darkText,
+    fontSize: 13.5,
+    color: '#134E18',
   },
   workspaceSub: {
     fontFamily: Fonts.sans,
-    fontSize: 12,
-    color: BrandPalette.textSecondary,
+    fontSize: 11.5,
+    color: '#374151',
   },
   switchAccountBtn: {
-    marginTop: 18,
+    marginTop: 14,
     alignItems: 'center',
     paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 999,
+    backgroundColor: '#FFF3C4',
+    borderWidth: 1.2,
+    borderColor: '#E5B94C',
   },
   switchAccountText: {
     fontFamily: Fonts.sansBold,
     fontSize: 12,
-    color: BrandPalette.purple,
+    color: '#134E18',
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.54)',
+    backgroundColor: 'rgba(6, 28, 9, 0.72)',
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 22,
   },
   modalCard: {
     width: '100%',
-    maxWidth: 420,
-    backgroundColor: BrandPalette.white,
-    borderRadius: Radii.xl,
+    maxWidth: 400,
+    backgroundColor: '#FFF9EB',
+    borderRadius: 22,
     padding: 20,
-    borderWidth: 1,
-    borderColor: BrandPalette.border,
-    overflow: 'hidden',
-    position: 'relative',
-    ...Shadows.elevated,
+    borderWidth: 1.6,
+    borderColor: '#E5B94C',
+    ...Shadows.card,
   },
   modalHeader: {
     flexDirection: 'row',
@@ -1128,13 +1543,13 @@ const styles = StyleSheet.create({
   modalTitle: {
     fontFamily: Fonts.serif,
     fontSize: 22,
-    color: BrandPalette.darkText,
+    color: '#134E18',
   },
   modalSub: {
     fontFamily: Fonts.sans,
     fontSize: 12,
-    lineHeight: 18,
-    color: BrandPalette.textSecondary,
+    lineHeight: 17.5,
+    color: '#374151',
     marginBottom: 14,
   },
   resetFeedbackBox: {
@@ -1144,12 +1559,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   resetFeedbackOk: {
-    backgroundColor: BrandPalette.emeraldSoft,
-    borderColor: '#A7F3D0',
+    backgroundColor: '#DCFCE7',
+    borderColor: '#15803D',
   },
   resetFeedbackErr: {
-    backgroundColor: BrandPalette.dangerSoft,
-    borderColor: '#FECACA',
+    backgroundColor: '#FEE2E2',
+    borderColor: '#DC2626',
   },
   resetFeedbackText: {
     fontFamily: Fonts.sansMedium,

@@ -1398,6 +1398,10 @@ export interface NotebookExtractedEntry {
   remarks: string;
   confidence: 'High' | 'Medium' | 'Low';
   extraFields?: NotebookExtraField[];
+  sourcePageNumber?: number;
+  sourceFileName?: string;
+  extractionStatus?: 'Verified' | 'Needs Review' | 'Duplicate Flagged';
+  duplicateOfPage?: number;
 }
 
 export type NotebookApprovalStatus = 'Pending Approval' | 'Approved' | 'Rejected';
@@ -1429,6 +1433,9 @@ export interface NotebookDigitizationRecord {
   approvalNote?: string;
   approvalHistory?: NotebookApprovalEvent[];
   sourceFingerprint?: string;
+  pdfSessionId?: string;
+  sourcePageCount?: number;
+  sourcePdfStoragePath?: string;
 }
 
 export type SlowStockClassification =
@@ -1680,6 +1687,8 @@ export interface OutletOrder {
   updatedAt: string;
   timeline: OrderTimelineStep[];
 }
+
+export type WholesaleOrder = OutletOrder;
 
 
 

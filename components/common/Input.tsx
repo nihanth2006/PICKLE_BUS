@@ -8,7 +8,12 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import { BrandPalette, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import {
+  BrandPalette,
+  Fonts,
+  Radii,
+  WebGlassStyle,
+} from '@/constants/theme';
 
 interface InputProps extends TextInputProps {
   label?: string;
@@ -41,7 +46,7 @@ export function Input({
           multiline && styles.multilineBox,
           focused && styles.fieldFocused,
           !!error && styles.fieldError,
-          WebGlassStyle.input(),
+          WebGlassStyle.input(12),
         ]}
       >
         <TextInput
@@ -85,9 +90,9 @@ const styles = StyleSheet.create({
   fieldBox: {
     minHeight: 46,
     borderWidth: 1,
-    borderColor: BrandPalette.borderMedium,
+    borderColor: '#D1D5DB',
     borderRadius: Radii.md,
-    backgroundColor: BrandPalette.white,
+    backgroundColor: '#FFFFFF',
     paddingHorizontal: 13,
     flexDirection: 'row',
     alignItems: 'center',
@@ -100,8 +105,8 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   fieldFocused: {
-    borderColor: BrandPalette.blue,
-    backgroundColor: BrandPalette.white,
+    borderColor: BrandPalette.emerald,
+    backgroundColor: '#FFFFFF',
   },
   fieldError: {
     borderColor: BrandPalette.danger,

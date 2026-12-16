@@ -73,12 +73,12 @@ const styles = StyleSheet.create({
     borderRadius: 11,
     overflow: 'hidden',
     borderWidth: 1.5,
-    borderColor: BrandPalette.emerald,
-    backgroundColor: BrandPalette.warmCream,
+    borderColor: BrandPalette.mint,
+    backgroundColor: BrandPalette.cream,
   },
   jarFrameLight: {
-    borderColor: 'rgba(255, 255, 255, 0.85)',
-    backgroundColor: BrandPalette.white,
+    borderColor: BrandPalette.mint,
+    backgroundColor: BrandPalette.cream,
   },
   jarFrameSm: {
     width: 30,
@@ -95,11 +95,11 @@ const styles = StyleSheet.create({
   teluguTitle: {
     fontFamily: Fonts.sansBold,
     fontSize: 10,
-    color: BrandPalette.emeraldDeep,
+    color: BrandPalette.forest,
     letterSpacing: 0.2,
   },
   teluguTitleLight: {
-    color: '#FFF2D9',
+    color: BrandPalette.mint,
   },
   teluguTitleSm: {
     fontSize: 9,
@@ -108,11 +108,11 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.serif,
     fontSize: 14,
     letterSpacing: 0.9,
-    color: BrandPalette.darkText,
+    color: BrandPalette.forest,
     lineHeight: 16,
   },
   englishTitleLight: {
-    color: BrandPalette.white,
+    color: BrandPalette.cream,
   },
   englishTitleSm: {
     fontSize: 12,
@@ -128,18 +128,18 @@ const styles = StyleSheet.create({
   flourishLine: {
     flex: 1,
     height: 1,
-    backgroundColor: BrandPalette.emeraldBorder,
+    backgroundColor: BrandPalette.mint,
   },
   flourishLineLight: {
-    backgroundColor: 'rgba(255, 255, 255, 0.55)',
+    backgroundColor: 'rgba(168, 230, 207, 0.60)',
   },
   flourishDiamond: {
     width: 4,
     height: 4,
-    backgroundColor: BrandPalette.emerald,
+    backgroundColor: BrandPalette.forest,
     transform: [{ rotate: '45deg' }],
   },
   flourishDiamondLight: {
-    backgroundColor: BrandPalette.warmCream,
+    backgroundColor: BrandPalette.mint,
   },
 });

@@ -161,6 +161,7 @@ import {
 
 interface AppState {
   _hasHydrated: boolean;
+  authSessionStatus: 'idle' | 'hydrating' | 'authenticated' | 'unauthenticated';
   role: Role;
   authorizedRoles: Role[];
   language: LanguageCode;
@@ -250,11 +251,14 @@ interface AppState {
 
   // Actions
   setHasHydrated: (hydrated: boolean) => void;
+  setAuthSessionStatus: (status: 'idle' | 'hydrating' | 'authenticated' | 'unauthenticated') => void;
   setRole: (role: Role) => void;
   setLanguage: (lang: LanguageCode) => void;
   completeOnboarding: () => void;
   signIn: (role: Role) => void;
   signOut: () => void;
+  clearLocalAuthSession: () => void;
+  setReturns: (returns: ReturnRequest[]) => void;
   setCustomerUser: (user: CustomerAuthUser | null) => void;
   updateCustomerAvatarUrl: (avatarUrl: string | null) => Promise<void>;
   setAuthorizedRoles: (roles: Role[]) => void;
@@ -537,6 +541,14 @@ interface AppState {
   createWholesaleOrderFromOffer: (offerId: string, agreedPrice: number, paymentTerms: string) => WholesaleOrder;
   updateWholesaleOrderStatus: (orderId: string, status: WholesaleOrder['status']) => void;
 
+  saveShopProfile: (profile: ShopOwnerProfile) => void;
+  addOutletShop: (shop: ManufacturerOutletShop) => void;
+  createOutletOffer: (offer: OutletStockOffer) => void;
+  createOutletRequest: (req: OutletShopRequest) => void;
+  respondOutletRequest: (id: string, status: OutletShopRequest['status'], revised?: Partial<OutletShopRequest>) => void;
+  convertOutletRequestToOrder: (requestId: string) => OutletOrder | null;
+  updateOutletOrderStatus: (orderId: string, status: OutletOrderStatus) => void;
+
   // Shared actions
   setActiveConversation: (id: string) => void;
   sendChatMessage: (conversationId: string, text: string, attachment?: Partial<ChatMessage>) => void;
@@ -549,6 +561,7 @@ export const useAppStore = create<AppState>()(
   persist(
     (set, get) => ({
       _hasHydrated: false,
+      authSessionStatus: 'idle',
       role: 'customer',
       authorizedRoles: [],
       language: 'en',
@@ -655,6 +668,7 @@ export const useAppStore = create<AppState>()(
       activeConversationId: 'conv-1',
 
       setHasHydrated: (_hasHydrated) => set({ _hasHydrated }),
+      setAuthSessionStatus: (authSessionStatus) => set({ authSessionStatus }),
       setRole: (role) => set({ role }),
       setLanguage: (language) => {
         set({ language });
@@ -663,12 +677,11 @@ export const useAppStore = create<AppState>()(
         syncLanguagePreferenceToUserMetadata(language).catch(() => {});
       },
       completeOnboarding: () => set({ hasCompletedOnboarding: true }),
-      signIn: (role) => set({ role, isAuthenticated: true }),
-      signOut: () => {
-        if (customerSupabaseRepository.isConfigured()) {
-          customerSupabaseRepository.signOutCustomer().catch(() => {});
-        }
+      signIn: (role) => set({ role, isAuthenticated: true, authSessionStatus: 'authenticated' }),
+      clearLocalAuthSession: () => {
+        const isLive = customerSupabaseRepository.isConfigured();
         set({
+          authSessionStatus: 'unauthenticated',
           isAuthenticated: false,
           customerUser: null,
           authorizedRoles: [],
@@ -690,12 +703,28 @@ export const useAppStore = create<AppState>()(
           listingMatches: [],
           fpoQuotes: [],
           procurementNotifications: [],
-          notifications: customerSupabaseRepository.isConfigured() ? [] : INITIAL_NOTIFICATIONS,
+          notifications: isLive ? [] : INITIAL_NOTIFICATIONS,
           marketplaceLoading: false,
           marketplaceDataError: null,
           marketplaceMigrationPending: false,
+          ...(isLive
+            ? {
+                customerOrders: [],
+                returns: [],
+                customerComplaints: [],
+                cart: [],
+                wishlistIds: [],
+              }
+            : {}),
         });
       },
+      signOut: () => {
+        if (customerSupabaseRepository.isConfigured()) {
+          customerSupabaseRepository.signOutCustomer().catch(() => {});
+        }
+        get().clearLocalAuthSession();
+      },
+      setReturns: (returns) => set({ returns }),
       setCustomerUser: (customerUser) => set({ customerUser }),
       updateCustomerAvatarUrl: async (avatarUrl) => {
         const current = get().customerUser;
@@ -729,7 +758,16 @@ export const useAppStore = create<AppState>()(
         }
       },
       hydrateCustomerFromSupabase: async () => {
-        if (!customerSupabaseRepository.isConfigured()) return;
+        if (!customerSupabaseRepository.isConfigured()) {
+          set({
+            authSessionStatus:
+              get().isAuthenticated && get().customerUser ? 'authenticated' : 'unauthenticated',
+          });
+          return;
+        }
+        if (get().authSessionStatus === 'idle') {
+          set({ authSessionStatus: 'hydrating' });
+        }
         const payload = await customerSupabaseRepository.hydrateCustomerState();
         const updates: Partial<AppState> = {};
         if (payload.categories && payload.categories.length > 0) {
@@ -748,6 +786,7 @@ export const useAppStore = create<AppState>()(
           }
           updates.supplierProfile = payload.supplierProfile ?? null;
           updates.isAuthenticated = true;
+          updates.authSessionStatus = 'authenticated';
           updates.tasteProfile = payload.tasteProfile ?? INITIAL_TASTE_PROFILE;
           if (payload.addresses) {
             updates.addresses = payload.addresses;
@@ -790,6 +829,16 @@ export const useAppStore = create<AppState>()(
           }
           return;
         }
+        if (payload.sessionState === 'unauthenticated') {
+          if (Object.keys(updates).length > 0) {
+            set(updates);
+          }
+          get().clearLocalAuthSession();
+          return;
+        }
+        // Transient network error while a session may still be valid locally: preserve existing auth state
+        updates.authSessionStatus =
+          get().isAuthenticated && get().customerUser ? 'authenticated' : 'unauthenticated';
         if (Object.keys(updates).length > 0) {
           set(updates);
         }
@@ -4063,16 +4112,12 @@ export const useAppStore = create<AppState>()(
         set({ marketplaceLoading: true, marketplaceDataError: null });
         try {
           const [
-            myListingsRes,
-            activeListingsRes,
             incomingRes,
             matchesRes,
             quotesRes,
             procNotifsRes,
             baseNotifsRes,
           ] = await Promise.all([
-            b2bSupabaseRepository.fetchMyFpoListings(),
-            b2bSupabaseRepository.fetchActiveMarketplaceListings(),
             b2bSupabaseRepository.fetchIncomingManufacturerRequests(),
             b2bSupabaseRepository.fetchManufacturerListingMatches(),
             b2bSupabaseRepository.fetchFpoQuotes(),
@@ -4080,18 +4125,13 @@ export const useAppStore = create<AppState>()(
             b2bSupabaseRepository.hydrateNotifications(),
           ]);
 
-          const migrationPending = Boolean(
-            myListingsRes.migrationPending ||
-              activeListingsRes.migrationPending ||
-              incomingRes.migrationPending
-          );
+          const migrationPending = Boolean(incomingRes.migrationPending);
 
           const activeRole = get().role;
           const prioritizedError =
             activeRole === 'supplier'
-              ? incomingRes.error || myListingsRes.error || quotesRes.error || procNotifsRes.error
-              : activeListingsRes.error ||
-                matchesRes.error ||
+              ? incomingRes.error || quotesRes.error || procNotifsRes.error
+              : matchesRes.error ||
                 quotesRes.error ||
                 procNotifsRes.error;
 
@@ -4106,10 +4146,8 @@ export const useAppStore = create<AppState>()(
           );
 
           set({
-            myFpoListings: myListingsRes.error ? get().myFpoListings : dedupeById(myListingsRes.listings),
-            marketplaceListings: activeListingsRes.error
-              ? get().marketplaceListings
-              : dedupeById(activeListingsRes.listings),
+            myFpoListings: [],
+            marketplaceListings: [],
             incomingRequests: incomingRes.error
               ? get().incomingRequests
               : dedupeById(incomingRes.requests),
@@ -4129,61 +4167,12 @@ export const useAppStore = create<AppState>()(
         }
       },
 
-      publishFpoListingAction: async (listingInput) => {
-        const userId = get().customerUser?.id || 'fpo-self';
-        const fpoName =
-          get().supplierProfile?.orgName || get().customerUser?.fullName || 'Registered FPO';
-        const openRequests = await b2bSupabaseRepository.fetchOpenRequestsForMatching();
-
-        const previewListing: FpoProductListing = {
-          ...listingInput,
-          id: listingInput.id || `lst-preview-${Date.now()}`,
-          fpoId: userId,
-          fpoName,
-          reservedQuantity: 0,
-          status: 'ACTIVE',
-          verificationStatus: get().supplierProfile?.verificationStatus ?? 'Pending',
-          docsVerified: get().supplierProfile?.verificationStatus === 'Verified',
+      publishFpoListingAction: async () => {
+        return {
+          ok: false,
+          notifiedCount: 0,
+          error: 'Publish Raw Materials feature has been removed.',
         };
-
-        const matches = matchListingToOpenRequests(previewListing, openRequests);
-
-        const res = await b2bSupabaseRepository.publishFpoListingAndMatch({
-          listing: listingInput,
-          matches,
-        });
-
-        if (res.migrationPending) {
-          set({ marketplaceMigrationPending: true });
-        }
-
-        if (res.error || !res.listing) {
-          return {
-            ok: false,
-            notifiedCount: 0,
-            error: res.error ?? 'Unable to publish raw material listing',
-          };
-        }
-
-        const saved = res.listing;
-        set({
-          myFpoListings: [saved, ...get().myFpoListings.filter((l) => l.id !== saved.id)],
-          marketplaceListings: [
-            saved,
-            ...get().marketplaceListings.filter((l) => l.id !== saved.id),
-          ],
-          toastMessage:
-            matches.length > 0
-              ? `Published ${saved.rawMaterial} · Notified ${matches.length} matching manufacturer${matches.length === 1 ? '' : 's'}`
-              : `Published ${saved.rawMaterial} to Supplier Marketplace`,
-        });
-
-        await Promise.all([
-          get().hydrateB2BFromSupabase(),
-          get().loadMarketplaceData(),
-        ]);
-
-        return { ok: true, listing: saved, notifiedCount: matches.length };
       },
 
       respondToIncomingRequestAction: async (params) => {
@@ -4578,10 +4567,13 @@ export const useAppStore = create<AppState>()(
       },
       partialize: (state) => ({
         role: state.role,
+        authorizedRoles: state.authorizedRoles,
         language: state.language,
         hasCompletedOnboarding: state.hasCompletedOnboarding,
         isAuthenticated: state.isAuthenticated,
         customerUser: state.customerUser,
+        supplierProfile: state.supplierProfile,
+        manufacturerProfile: state.manufacturerProfile,
         cart: state.cart,
         wishlistIds: state.wishlistIds,
         stockAlertProductIds: state.stockAlertProductIds,

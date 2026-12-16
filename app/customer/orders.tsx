@@ -33,6 +33,11 @@ import {
   type ManagedCustomerOrder,
 } from '@/services/newCustomerOrderRules';
 import { fetchCustomerMyOrders } from '@/services/newCustomerOrderService';
+import {
+  buildRaiseTicketRouteParams,
+  evaluateOrderRaiseTicketState,
+} from '@/services/newReturnTicketNavigation';
+import { fetchCustomerReturnsApi } from '@/services/newReturnTicketService';
 
 function isCancelledStatus(status: CanonicalOrderStatus): boolean {
   return ['CANCELLED', 'REJECTED', 'RETURNED', 'RETURN_REQUESTED'].includes(status);
@@ -43,6 +48,8 @@ export default function CustomerOrdersScreen() {
   const { t } = useTranslation();
   const language = useAppStore((s) => s.language);
   const customerUser = useAppStore((s) => s.customerUser);
+  const storeReturns = useAppStore((s) => s.returns);
+  const setReturns = useAppStore((s) => s.setReturns);
   const [orders, setOrders] = useState<ManagedCustomerOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -54,15 +61,21 @@ export default function CustomerOrdersScreen() {
     else setLoading(true);
     setError(null);
     try {
-      const liveOrders = await fetchCustomerMyOrders();
+      const [liveOrders, liveReturns] = await Promise.all([
+        fetchCustomerMyOrders(),
+        fetchCustomerReturnsApi().catch(() => null),
+      ]);
       setOrders(liveOrders);
+      if (liveReturns) {
+        setReturns(liveReturns);
+      }
     } catch (err: any) {
       setError(err?.message || 'Unable to load your live orders.');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [setReturns]);
 
   useFocusEffect(
     useCallback(() => {
@@ -177,6 +190,13 @@ export default function CustomerOrdersScreen() {
             const firstItem = order.items[0];
             const isDelivered = order.status === 'DELIVERED';
             const isCancelled = isCancelledStatus(order.status);
+            const ticketEvaluation = evaluateOrderRaiseTicketState(order, storeReturns);
+            const handleRaiseTicket = () => {
+              router.push({
+                pathname: '/customer/returns',
+                params: buildRaiseTicketRouteParams(order),
+              });
+            };
             return (
               <Pressable
                 key={order.id}
@@ -228,12 +248,32 @@ export default function CustomerOrdersScreen() {
 
                 {isDelivered ? (
                   <View style={{ gap: 8 }}>
-                    <Button
-                      title="View Order & Download Invoice"
-                      fullWidth
-                      compact
-                      onPress={() => router.push(`/customer/order/${order.id}`)}
-                    />
+                    <View style={styles.btnRow}>
+                      <View style={styles.halfBtn}>
+                        <Button
+                          title="View Order"
+                          fullWidth
+                          compact
+                          onPress={() => router.push(`/customer/order/${order.id}`)}
+                        />
+                      </View>
+                      {ticketEvaluation.eligible && (
+                        <View style={styles.halfBtn}>
+                          <Button
+                            title={
+                              ticketEvaluation.existingTicket
+                                ? 'View Return Ticket'
+                                : t('customer.orders.raiseTicket', 'Raise Ticket')
+                            }
+                            variant="secondary"
+                            fullWidth
+                            compact
+                            onPress={handleRaiseTicket}
+                            testID={`customer-order-raise-ticket-${order.id}`}
+                          />
+                        </View>
+                      )}
+                    </View>
                     <Button
                       title={t('customer.orders.shareTasteFeedback', 'Share Taste Feedback')}
                       variant="turmeric"

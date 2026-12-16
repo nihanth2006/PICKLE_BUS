@@ -142,3 +142,15 @@ test('resolveSwipeSnapPosition advances cleanly by 1 card on deliberate swipe or
   assert.equal(resolveSwipeSnapPosition(-0.18, 450, 45, 260, 0), -1);
   assert.equal(resolveSwipeSnapPosition(0.06, 20, -12, 260, 0), 0);
 });
+
+test('computeRoleCardDimensions scales cards proportionally when constrained by maxStageHeight and inner safe width', () => {
+  const desktop = computeRoleCardDimensions(390, 460);
+  const mobile = computeRoleCardDimensions(330, 410);
+  const compact = computeRoleCardDimensions(306, 330);
+
+  assert.ok(desktop.stageHeight <= 460);
+  assert.ok(mobile.stageHeight <= 410);
+  assert.ok(compact.stageHeight <= 330);
+  assert.ok(compact.cardWidth < mobile.cardWidth);
+  assert.ok(compact.cardHeight < mobile.cardHeight);
+});

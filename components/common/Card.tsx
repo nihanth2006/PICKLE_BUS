@@ -1,6 +1,12 @@
 import React from 'react';
 import { Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import { BrandPalette, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
+import {
+  BrandPalette,
+  GLASS_PALETTE,
+  Radii,
+  Shadows,
+  WebGlassStyle,
+} from '@/constants/theme';
 
 interface CardProps {
   children: React.ReactNode;
@@ -15,14 +21,17 @@ export function Card({
   variant = 'default',
   style,
 }: CardProps) {
+  const isDark = variant === 'dark';
   const cardStyles: StyleProp<ViewStyle> = [
     styles.base,
-    variant === 'highlighted' || variant === 'elevated'
+    isDark
+      ? WebGlassStyle.darkForest()
+      : variant === 'highlighted' || variant === 'elevated'
       ? WebGlassStyle.elevated()
       : WebGlassStyle.card(),
-    variant === 'elevated' && Shadows.card,
+    variant === 'elevated' && Shadows.elevated,
     variant === 'highlighted' && styles.highlighted,
-    variant === 'dark' && styles.dark,
+    isDark && styles.dark,
     style,
   ];
 
@@ -42,27 +51,27 @@ export function Card({
 
 const styles = StyleSheet.create({
   base: {
-    backgroundColor: BrandPalette.white,
+    backgroundColor: GLASS_PALETTE.lightGlassBg,
     borderWidth: 1,
-    borderColor: BrandPalette.borderLight,
-    borderRadius: Radii.lg,
-    padding: 14,
+    borderColor: '#E5E7EB',
+    borderRadius: Radii.xl,
+    padding: 15,
     overflow: 'hidden',
     position: 'relative',
     ...Shadows.card,
   },
   highlighted: {
-    backgroundColor: BrandPalette.white,
-    borderColor: BrandPalette.blueBorder,
+    backgroundColor: GLASS_PALETTE.elevatedGlassBg,
+    borderColor: BrandPalette.emeraldBorder,
   },
   dark: {
-    backgroundColor: BrandPalette.blueSoft,
-    borderColor: BrandPalette.blueBorder,
+    backgroundColor: BrandPalette.emerald,
+    borderColor: BrandPalette.emeraldDark,
     borderRadius: Radii.xl,
     padding: 18,
   },
   pressed: {
-    opacity: 0.92,
-    transform: [{ scale: 0.99 }],
+    opacity: 0.94,
+    transform: [{ scale: 0.985 }],
   },
 });

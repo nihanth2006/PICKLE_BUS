@@ -126,6 +126,17 @@ export default function NewPurchaseOrderDetailsScreen() {
               <Text style={styles.reqRef}>Linked Requirement: REQ #{requirement.id.slice(0, 8).toUpperCase()}</Text>
             ) : null}
           </View>
+
+          <Button
+            title="Track Live 5-Step Delivery"
+            fullWidth
+            onPress={() =>
+              router.push({
+                pathname: '/manufacturer/newDeliveryDetails',
+                params: { poId: po.id },
+              })
+            }
+          />
         </View>
 
         <Text style={styles.sectionHeader}>8-Stage End-to-End Workflow Tracker</Text>

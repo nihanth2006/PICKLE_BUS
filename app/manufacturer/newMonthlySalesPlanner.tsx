@@ -194,7 +194,7 @@ export default function NewMonthlySalesPlannerScreen() {
                     <View style={styles.recNameRow}>
                       <Text style={styles.recPickleName} numberOfLines={1}>{topPickle.productName}</Text>
                       <View style={styles.demandBadge}>
-                        <Ionicons name="stats-chart" size={10} color="#A7E3B8" />
+                        <Ionicons name="stats-chart" size={10} color="#059669" />
                         <Text style={styles.demandBadgeText}>{topPickle.demandLevel}</Text>
                       </View>
                     </View>
@@ -411,8 +411,8 @@ const styles = StyleSheet.create({
     backgroundColor: Burgundy.glassDark,
   },
   periodPillActive: {
-    backgroundColor: '#2563EB',
-    borderColor: '#2563EB',
+    backgroundColor: '#059669',
+    borderColor: '#047857',
   },
   periodPillText: { fontFamily: Fonts.sansSemiBold, fontSize: 10, color: Burgundy.creamSoft },
   periodPillTextActive: { color: '#FFFFFF', fontFamily: Fonts.sansBold },
@@ -451,14 +451,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(167, 227, 184, 0.2)',
+    backgroundColor: '#ECFDF5',
     borderWidth: 1,
-    borderColor: '#A7E3B8',
+    borderColor: '#A7F3D0',
     borderRadius: Radii.pill,
     paddingHorizontal: 7,
     paddingVertical: 3,
   },
-  demandBadgeText: { fontFamily: Fonts.sansBold, fontSize: 9, color: '#A7E3B8' },
+  demandBadgeText: { fontFamily: Fonts.sansBold, fontSize: 9, color: '#065F46' },
   salesMeta: { fontFamily: Fonts.sans, fontSize: 10, color: Burgundy.creamMuted },
   recText: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft, lineHeight: 15 },
   viewAllBar: {
@@ -475,15 +475,15 @@ const styles = StyleSheet.create({
     ...Shadows.card,
   },
   viewAllText: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream, flex: 1, marginLeft: 10 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.56)', justifyContent: 'flex-end', alignItems: 'center' },
+  backdrop: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.52)', justifyContent: 'flex-end', alignItems: 'center' },
   sheet: {
     width: '100%',
     maxWidth: 460,
     position: 'relative',
     overflow: 'hidden',
-    backgroundColor: '#FFFFFF',
-    borderTopWidth: 2,
-    borderColor: '#2563EB',
+    backgroundColor: '#FFFDF7',
+    borderTopWidth: 1.5,
+    borderColor: '#E5E7EB',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,

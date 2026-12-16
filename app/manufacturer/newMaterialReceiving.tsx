@@ -11,12 +11,16 @@ import {
 } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Burgundy, Fonts, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
+import { BrandPalette, Burgundy, Fonts, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
 import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
+import {
+  NewWorkflowStepFooter,
+  NewWorkflowStepTopBanner,
+} from '@/components/manufacturer/newWorkflowStepChrome';
 import { useAppStore } from '@/store/useAppStore';
 import {
   newPhase1InventoryService,
@@ -44,6 +48,7 @@ export default function NewMaterialReceivingScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [attemptNonce, setAttemptNonce] = useState<string>(() => `rcpt-${Date.now()}`);
+  const [workflowTick, setWorkflowTick] = useState(0);
 
   const loadQueue = useCallback(
     async (preferredId?: string, opts?: { silent?: boolean }) => {
@@ -248,6 +253,7 @@ export default function NewMaterialReceivingScreen() {
           : `Material receipt recorded! Accepted ${acc} ${activePo.unit} entered Raw Material Inventory.`
       );
       await loadQueue(activePo.id);
+      setWorkflowTick((t) => t + 1);
       if (acc > 0 && rem <= 0) {
         router.replace('/manufacturer/newRawMaterialInventory');
       }
@@ -266,7 +272,7 @@ export default function NewMaterialReceivingScreen() {
 
   return (
     <BurgundyCanvas style={styles.root}>
-      <TopBar title="Material Receiving & Inspection" showBack />
+      <TopBar title="2. Material Receiving" showBack />
       <ScrollView
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
@@ -279,6 +285,7 @@ export default function NewMaterialReceivingScreen() {
           />
         }
       >
+        <NewWorkflowStepTopBanner stepNumber={2} refreshKey={workflowTick} />
         <View style={[styles.heroCard, WebGlassStyle.elevated(24)]}>
           <FrostedBackdrop intensity={28} variant="elevated" highlightOpacity={0.24} />
           <Text style={styles.heroKicker}>PURCHASE ORDER RECEIVING · PHASE 1</Text>
@@ -286,6 +293,22 @@ export default function NewMaterialReceivingScreen() {
           <Text style={styles.heroSub}>
             Only accepted received quantities automatically increase available Raw Material Inventory.
           </Text>
+          <View style={{ marginTop: 10 }}>
+            <Button
+              title={activePo?.hasPurchaseOrder ? `Track Live Delivery (${activePo.id})` : 'Open Live Delivery Tracking'}
+              variant="secondary"
+              compact
+              leftIcon={<Ionicons name="car-outline" size={16} color={Burgundy.cream} />}
+              onPress={() =>
+                activePo?.hasPurchaseOrder
+                  ? router.push({
+                      pathname: '/manufacturer/newDeliveryDetails',
+                      params: { poId: activePo.id },
+                    })
+                  : router.push('/manufacturer/newDeliveries')
+              }
+            />
+          </View>
         </View>
 
         <View style={styles.sectionHeaderRow}>
@@ -341,8 +364,12 @@ export default function NewMaterialReceivingScreen() {
                   style={[styles.poTab, active && styles.poTabActive]}
                 >
                   <Text style={[styles.poTabText, active && styles.poTabTextActive]}>{shortId}</Text>
-                  <Text style={styles.poTabSub} numberOfLines={1}>{o.ingredientName}</Text>
-                  <Text style={styles.poTabSub} numberOfLines={1}>{o.receivingStatusLabel}</Text>
+                  <Text style={[styles.poTabSub, active && styles.poTabSubActive]} numberOfLines={1}>
+                    {o.ingredientName}
+                  </Text>
+                  <Text style={[styles.poTabSub, active && styles.poTabSubActive]} numberOfLines={1}>
+                    {o.receivingStatusLabel}
+                  </Text>
                 </Pressable>
               );
             })}
@@ -524,6 +551,7 @@ export default function NewMaterialReceivingScreen() {
             )}
           </View>
         )}
+        <NewWorkflowStepFooter stepNumber={2} continueLabel="Next: Raw Material Stock" />
       </ScrollView>
     </BurgundyCanvas>
   );
@@ -585,12 +613,13 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   poTabActive: {
-    backgroundColor: Burgundy.chilliRed,
-    borderColor: Burgundy.goldLight,
+    backgroundColor: BrandPalette.blue,
+    borderColor: BrandPalette.blueDark,
   },
   poTabText: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
-  poTabTextActive: { color: Burgundy.goldLight },
+  poTabTextActive: { color: BrandPalette.white },
   poTabSub: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
+  poTabSubActive: { color: BrandPalette.textOnColorSoft },
   formCard: {
     backgroundColor: Burgundy.glass,
     borderWidth: 1,

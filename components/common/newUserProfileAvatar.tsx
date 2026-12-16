@@ -272,15 +272,15 @@ export function NewUserProfileAvatar({
       ? ({
           boxShadow:
             size >= 64
-              ? '0 0 22px rgba(16, 185, 129, 0.55), 0 6px 14px rgba(5, 150, 105, 0.24)'
-              : '0 0 10px rgba(16, 185, 129, 0.45)',
+              ? '0 0 0 2px #FFFFFF, 0 0 24px rgba(16, 185, 129, 0.55), 0 8px 20px rgba(17, 24, 39, 0.16)'
+              : '0 0 0 1.5px #FFFFFF, 0 0 14px rgba(16, 185, 129, 0.45), 0 3px 10px rgba(17, 24, 39, 0.12)',
         } as ViewStyle)
       : {
           shadowColor: '#10B981',
           shadowOffset: { width: 0, height: 4 },
-          shadowOpacity: 0.45,
-          shadowRadius: size >= 64 ? 14 : 6,
-          elevation: size >= 64 ? 8 : 4,
+          shadowOpacity: 0.44,
+          shadowRadius: size >= 64 ? 14 : 8,
+          elevation: size >= 64 ? 8 : 5,
         }
     : {};
 

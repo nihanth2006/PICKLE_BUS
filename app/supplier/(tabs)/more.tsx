@@ -17,7 +17,6 @@ export default function SupplierMoreScreen() {
   const conversations = useAppStore((s) => s.conversations);
   const supplierProfile = useAppStore((s) => s.supplierProfile);
   const customerUser = useAppStore((s) => s.customerUser);
-  const myFpoListings = useAppStore((s) => s.myFpoListings);
 
   const orgName = supplierProfile?.orgName || customerUser?.fullName || 'GreenHarvest FPO';
   const contactPerson = supplierProfile?.contactPerson || customerUser?.fullName || 'FPO Coordinator';
@@ -75,12 +74,6 @@ export default function SupplierMoreScreen() {
       title: 'Incoming Manufacturer Requests',
       sub: 'Browse & respond to manufacturer open raw material requirements',
       route: '/supplier/newIncomingRequests',
-    },
-    {
-      icon: 'megaphone-outline',
-      title: 'Publish Raw Materials',
-      sub: `${myFpoListings.length} active marketplace offers & certificates`,
-      route: '/supplier/publish-raw-material',
     },
     {
       icon: 'chatbubble-ellipses-outline',

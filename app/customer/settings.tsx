@@ -20,6 +20,8 @@ import { pickLocalFile } from '@/lib/supabaseStorage';
 import { useAppStore } from '@/store/useAppStore';
 import { LANGUAGES } from '@/constants/i18n';
 import { useTranslation } from '@/lib/i18n';
+import { NewSignOutConfirmation } from '@/components/common/newSignOutConfirmation';
+import { performConfirmedSignOut } from '@/services/newAuthSessionHelper';
 
 export default function CustomerSettingsScreen() {
   const router = useRouter();
@@ -29,14 +31,32 @@ export default function CustomerSettingsScreen() {
   const updateCustomerAvatarUrl = useAppStore((s) => s.updateCustomerAvatarUrl);
   const showToast = useAppStore((s) => s.showToast);
   const resetDemoData = useAppStore((s) => s.resetDemoData);
-  const signOut = useAppStore((s) => s.signOut);
+  const clearLocalAuthSession = useAppStore((s) => s.clearLocalAuthSession);
   const { t } = useTranslation();
 
   const [orderAlerts, setOrderAlerts] = useState(true);
   const [promoAlerts, setPromoAlerts] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [adjusterUri, setAdjusterUri] = useState<string | null>(null);
+
+  const handleConfirmSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await performConfirmedSignOut({
+        router,
+        clearLocalSession: clearLocalAuthSession,
+        showToast,
+        toastMessage: 'Signed out of your PicklePro account',
+      });
+    } finally {
+      setSigningOut(false);
+      setSignOutConfirmOpen(false);
+    }
+  };
 
   const currentLang = LANGUAGES.find((l) => l.code === language)?.name ?? 'English';
   const resolvedAvatar = resolveUserAvatar({
@@ -187,13 +207,10 @@ export default function CustomerSettingsScreen() {
         </View>
 
         <Pressable
-          onPress={() => {
-            signOut();
-            router.replace('/auth/login');
-          }}
+          onPress={() => setSignOutConfirmOpen(true)}
           style={styles.signOutBtn}
         >
-          <Text style={styles.signOutText}>{t('customer.settings.signOut', 'Sign out')}</Text>
+          <Text style={styles.signOutText}>{t('customer.settings.signOut', 'Sign Out')}</Text>
         </Pressable>
       </ScrollView>
 
@@ -207,6 +224,13 @@ export default function CustomerSettingsScreen() {
           setConfirmReset(false);
         }}
         onCancel={() => setConfirmReset(false)}
+      />
+
+      <NewSignOutConfirmation
+        visible={signOutConfirmOpen}
+        signingOut={signingOut}
+        onCancel={() => setSignOutConfirmOpen(false)}
+        onConfirm={handleConfirmSignOut}
       />
     </NewCustomerThemeCanvas>
   );
@@ -271,7 +295,7 @@ const styles = StyleSheet.create({
   photoSecondaryBtnText: {
     fontFamily: Fonts.sansBold,
     fontSize: 11.5,
-    color: '#047857',
+    color: '#065F46',
   },
   btnPressed: { opacity: 0.85 },
   row: {

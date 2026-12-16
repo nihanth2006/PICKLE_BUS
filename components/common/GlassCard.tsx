@@ -1,6 +1,11 @@
 import React from 'react';
 import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import { BrandPalette, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
+import {
+  GLASS_PALETTE,
+  Radii,
+  Shadows,
+  WebGlassStyle,
+} from '@/constants/theme';
 
 interface GlassCardProps {
   children: React.ReactNode;
@@ -10,21 +15,18 @@ interface GlassCardProps {
 
 export function GlassCard({ children, style, intensity = 'medium' }: GlassCardProps) {
   const surfaceBg =
-    intensity === 'light' ? BrandPalette.warmCream : BrandPalette.white;
-
-  const borderColor =
-    intensity === 'heavy'
-      ? BrandPalette.blueBorder
-      : intensity === 'light'
-      ? BrandPalette.creamBorder
-      : BrandPalette.borderLight;
+    intensity === 'light'
+      ? GLASS_PALETTE.subtleGlassBg
+      : intensity === 'heavy'
+      ? GLASS_PALETTE.elevatedGlassBg
+      : GLASS_PALETTE.lightGlassBg;
 
   return (
     <View
       style={[
         styles.card,
-        { backgroundColor: surfaceBg, borderColor },
-        intensity === 'heavy' ? WebGlassStyle.elevated() : WebGlassStyle.card(),
+        { backgroundColor: surfaceBg, borderColor: '#E5E7EB' },
+        intensity === 'heavy' ? WebGlassStyle.elevated(16) : WebGlassStyle.card(14),
         style,
       ]}
     >

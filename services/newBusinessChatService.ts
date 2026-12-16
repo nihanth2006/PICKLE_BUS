@@ -1,51 +1,50 @@
 import { supabase } from '@/lib/supabase';
+import { isUuid } from './newBusinessChatIdentity';
+import { ActiveManufacturerContext, newOpenRequestService } from './newOpenRequestService';
 import {
-  isUuid,
-  mergeConversationWithResolvedManufacturer,
-  resolveManufacturerDisplayName,
-} from './newBusinessChatIdentity';
+  BusinessChatMessageRecord,
+  BusinessChatQuotation,
+  BusinessConversationRecord,
+  ChatDeliveryStatus,
+  ChatMessageType,
+  ChatPaginationCursor,
+  ChatParticipantRole,
+  DEFAULT_CHAT_PAGE_SIZE,
+  normalizeQuotationStatus,
+  QuotationStatus,
+} from './newBusinessChatRules';
+import type { PickedChatFile } from './newChatFilePicker';
 import {
-  ActiveManufacturerContext,
-  newOpenRequestService,
-  resolveManufacturerDirectory,
-} from './newOpenRequestService';
+  normalizeSupplierPaymentStatus,
+  type SupplierPaymentRequestRecord,
+} from './newSupplierPaymentRules';
 
-export interface BusinessChatMessage {
-  id: string;
-  conversationId: string;
-  senderId: string;
-  senderRole: 'supplier' | 'manufacturer';
-  text: string;
-  timestamp: string;
-  createdAtIso?: string;
-}
+export type BusinessChatMessage = BusinessChatMessageRecord;
+export type BusinessConversation = BusinessConversationRecord;
+export type {
+  BusinessChatQuotation,
+  ChatDeliveryStatus,
+  ChatMessageType,
+  ChatPaginationCursor,
+  ChatParticipantRole,
+  QuotationStatus,
+};
 
-export interface BusinessConversation {
-  id: string;
-  manufacturerUserId: string;
-  manufacturerName: string;
+export interface SupplierDirectoryItem {
   supplierUserId: string;
-  supplierName: string;
-  requestId: string;
-  ingredientName: string;
-  requiredQuantity: number;
-  unit: string;
-  deliveryLocation: string;
-  ingredientListingId?: string;
-  requirementId?: string;
-  desiredPurchaseDate?: string;
-  desiredDeliveryDate?: string;
-  godownName?: string;
-  supplierCity?: string;
-  supplierState?: string;
-  lastMessage?: string;
-  updatedAt: string;
+  businessName: string;
+  contactPerson: string;
+  city: string;
+  state: string;
+  supplierType: string;
+  verified: boolean;
 }
 
 export interface HubConversationInput {
   ingredientListingId?: string;
   requirementId?: string;
   requestId?: string;
+  isDirectChat?: boolean;
   supplierUserId?: string;
   manufacturerUserId?: string;
   ingredientName?: string;
@@ -59,11 +58,202 @@ export interface HubConversationInput {
   supplierState?: string;
 }
 
-const CONV_KEY = 'picklepro_new_business_conversations_v2';
-const MSG_KEY = 'picklepro_new_business_messages_v2';
+export interface UploadedAttachmentInfo {
+  path: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  kind: 'image' | 'pdf';
+  signedUrl: string | null;
+}
+
+export interface MessagesPageResult {
+  ok: boolean;
+  conversation?: BusinessConversation;
+  messages: BusinessChatMessage[];
+  quotations: BusinessChatQuotation[];
+  paymentRequests?: SupplierPaymentRequestRecord[];
+  hasMore: boolean;
+  nextCursor: ChatPaginationCursor | null;
+  forbidden?: boolean;
+  error?: string;
+}
+
+export interface CreateQuotationInput {
+  conversationId: string;
+  materialName: string;
+  requiredQuantity: number;
+  unit: string;
+  requiredGrade: string;
+  expectedPrice?: number | null;
+  purchaseDate?: string | null;
+  expectedDeliveryDate?: string | null;
+  additionalRequirements?: string | null;
+  asDraft?: boolean;
+  specAttachmentPath?: string | null;
+  specAttachmentName?: string | null;
+  specAttachmentMimeType?: string | null;
+  specAttachmentSize?: number | null;
+  // Optional direct supplier quotation fields
+  quotedPricePerUnit?: number | null;
+  availableQuantity?: number | null;
+  quotedGrade?: string | null;
+  deliveryCommitment?: string | null;
+  additionalTerms?: string | null;
+  quotePdfPath?: string | null;
+  quotePdfName?: string | null;
+  quotePdfMimeType?: string | null;
+  quotePdfSize?: number | null;
+}
+
+export interface RespondQuotationInput {
+  quotedPricePerUnit: number;
+  availableQuantity: number;
+  quotedGrade?: string;
+  deliveryCommitment?: string;
+  additionalTerms?: string;
+  quotePdfPath?: string | null;
+  quotePdfName?: string | null;
+  quotePdfMimeType?: string | null;
+  quotePdfSize?: number | null;
+}
+
+export interface ConversationRealtimeCallbacks {
+  onMessage?: (message: BusinessChatMessage) => void;
+  onQuotation?: (quotation: BusinessChatQuotation) => void;
+  onPaymentRequest?: (paymentRequest: SupplierPaymentRequestRecord) => void;
+  onStatusChange?: (status: 'connected' | 'reconnecting' | 'disconnected') => void;
+  onReconnectSync?: () => void;
+}
+
+interface SignedUrlCacheEntry {
+  url: string;
+  expiresAtMs: number;
+}
+
+function formatClock(iso?: string | null): string {
+  const d = iso ? new Date(iso) : new Date();
+  if (Number.isNaN(d.getTime())) {
+    return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function mapRealtimeMessageRow(row: any): BusinessChatMessage {
+  const createdIso = String(row.created_at || row.timestamp || new Date().toISOString());
+  const content = String(row.content ?? row.text ?? '');
+  return {
+    id: String(row.id),
+    conversationId: String(row.conversation_id),
+    senderId: String(row.sender_id),
+    senderRole: row.sender_role === 'supplier' ? 'supplier' : 'manufacturer',
+    messageType: (
+      row.metadata && typeof row.metadata === 'object' && row.metadata.cardType === 'payment_request'
+        ? 'payment_request'
+        : ['text', 'image', 'pdf', 'quotation_request', 'quotation_response', 'payment_request', 'system'].includes(
+            String(row.message_type ?? 'text')
+          )
+        ? String(row.message_type)
+        : 'text'
+    ) as ChatMessageType,
+    text: content,
+    content,
+    attachmentPath: row.attachment_path ? String(row.attachment_path) : null,
+    attachmentName: row.attachment_name ? String(row.attachment_name) : null,
+    attachmentMimeType: row.attachment_mime_type ? String(row.attachment_mime_type) : null,
+    attachmentSize: row.attachment_size != null ? Number(row.attachment_size) : null,
+    metadata: row.metadata && typeof row.metadata === 'object' ? row.metadata : {},
+    quotationId: row.quotation_id ? String(row.quotation_id) : null,
+    quotation: null,
+    deliveryStatus: (['sending', 'sent', 'delivered', 'read', 'failed'].includes(
+      String(row.delivery_status ?? 'sent')
+    )
+      ? String(row.delivery_status)
+      : 'sent') as ChatDeliveryStatus,
+    timestamp: formatClock(createdIso),
+    createdAtIso: createdIso,
+    editedAt: row.edited_at ? String(row.edited_at) : null,
+    deletedAt: row.deleted_at ? String(row.deleted_at) : null,
+  };
+}
+
+function mapRealtimeQuotationRow(row: any): BusinessChatQuotation {
+  return {
+    id: String(row.id),
+    conversationId: String(row.conversation_id),
+    requirementId: row.requirement_id ? String(row.requirement_id) : null,
+    manufacturerUserId: String(row.manufacturer_user_id),
+    supplierUserId: String(row.supplier_user_id),
+    materialName: String(row.material_name ?? ''),
+    requiredQuantity: Number(row.required_quantity ?? 0),
+    unit: String(row.unit ?? 'kg'),
+    requiredGrade: String(row.required_grade ?? 'Premium'),
+    expectedPrice: row.expected_price != null ? Number(row.expected_price) : null,
+    purchaseDate: row.purchase_date ? String(row.purchase_date) : null,
+    expectedDeliveryDate: row.expected_delivery_date ? String(row.expected_delivery_date) : null,
+    additionalRequirements: row.additional_requirements ? String(row.additional_requirements) : null,
+    specAttachmentPath: row.spec_attachment_path ? String(row.spec_attachment_path) : null,
+    specAttachmentName: row.spec_attachment_name ? String(row.spec_attachment_name) : null,
+    specAttachmentMimeType: row.spec_attachment_mime_type ? String(row.spec_attachment_mime_type) : null,
+    specAttachmentSize: row.spec_attachment_size != null ? Number(row.spec_attachment_size) : null,
+    quotedPricePerUnit: row.quoted_price_per_unit != null ? Number(row.quoted_price_per_unit) : null,
+    availableQuantity: row.available_quantity != null ? Number(row.available_quantity) : null,
+    quotedGrade: row.quoted_grade ? String(row.quoted_grade) : null,
+    deliveryCommitment: row.delivery_commitment ? String(row.delivery_commitment) : null,
+    additionalTerms: row.additional_terms ? String(row.additional_terms) : null,
+    quotePdfPath: row.quote_pdf_path ? String(row.quote_pdf_path) : null,
+    quotePdfName: row.quote_pdf_name ? String(row.quote_pdf_name) : null,
+    quotePdfMimeType: row.quote_pdf_mime_type ? String(row.quote_pdf_mime_type) : null,
+    quotePdfSize: row.quote_pdf_size != null ? Number(row.quote_pdf_size) : null,
+    status: normalizeQuotationStatus(row.status),
+    linkedPurchaseOrderId: row.linked_purchase_order_id ? String(row.linked_purchase_order_id) : null,
+    expiresAt: row.expires_at ? String(row.expires_at) : null,
+    createdAt: String(row.created_at ?? new Date().toISOString()),
+    updatedAt: String(row.updated_at ?? new Date().toISOString()),
+    respondedAt: row.responded_at ? String(row.responded_at) : null,
+    decidedAt: row.decided_at ? String(row.decided_at) : null,
+  };
+}
+
+function mapRealtimePaymentRequestRow(row: any): SupplierPaymentRequestRecord {
+  return {
+    id: String(row.id),
+    conversationId: String(row.conversation_id),
+    purchaseOrderId: String(row.purchase_order_id),
+    supplierUserId: String(row.supplier_user_id),
+    supplierName: String(row.supplier_name ?? 'Verified Supplier'),
+    manufacturerUserId: String(row.manufacturer_user_id),
+    manufacturerName: String(row.manufacturer_name ?? 'Manufacturer Partner'),
+    productName: String(row.product_name ?? 'Raw Material'),
+    quantity: Number(row.quantity ?? 0),
+    unit: String(row.unit ?? 'kg'),
+    agreedAmountInr: Number(row.agreed_amount_inr ?? 0),
+    amountPaise: Number(row.amount_paise ?? 0),
+    currency: 'INR',
+    description: String(row.description ?? ''),
+    remarks: row.remarks ? String(row.remarks) : null,
+    razorpayMode: row.razorpay_mode === 'live' ? 'live' : 'test',
+    razorpayOrderId: String(row.razorpay_order_id ?? ''),
+    razorpayPaymentId: row.razorpay_payment_id ? String(row.razorpay_payment_id) : null,
+    razorpaySignatureVerified: Boolean(row.razorpay_signature_verified),
+    razorpayQrCodeId: row.razorpay_qr_code_id ? String(row.razorpay_qr_code_id) : null,
+    razorpayQrImageUrl: row.razorpay_qr_image_url ? String(row.razorpay_qr_image_url) : null,
+    paymentMethod: row.payment_method ? String(row.payment_method) : null,
+    status: normalizeSupplierPaymentStatus(row.status),
+    failureReason: row.failure_reason ? String(row.failure_reason) : null,
+    chatMessageId: row.chat_message_id ? String(row.chat_message_id) : null,
+    expiresAt: row.expires_at ? String(row.expires_at) : null,
+    paidAt: row.paid_at ? String(row.paid_at) : null,
+    cancelledAt: row.cancelled_at ? String(row.cancelled_at) : null,
+    createdAt: String(row.created_at ?? new Date().toISOString()),
+    updatedAt: String(row.updated_at ?? new Date().toISOString()),
+  };
+}
 
 class NewBusinessChatService {
-  private async getAuthenticatedSession(): Promise<{ userId: string; token: string } | null> {
+  private signedUrlCache = new Map<string, SignedUrlCacheEntry>();
+
+  async getAuthenticatedSession(): Promise<{ userId: string; token: string } | null> {
     if (!supabase) return null;
     try {
       const { data } = await supabase.auth.getSession();
@@ -73,96 +263,77 @@ class NewBusinessChatService {
         return { userId, token };
       }
     } catch {
-      // Fall through to demo-only guest handling
+      // Unauthenticated
     }
     return null;
   }
 
-  private getLocalConversations(): BusinessConversation[] {
-    try {
-      const raw = localStorage.getItem(CONV_KEY);
-      if (raw) return JSON.parse(raw);
-    } catch {}
-    return [
-      {
-        id: 'conv-demo-1',
-        manufacturerUserId: 'demo-manufacturer',
-        manufacturerName: 'Sri Lakshmi Foods',
-        supplierUserId: 'supplier-user-1',
-        supplierName: 'GreenHarvest FPO',
-        requestId: 'req-demo-1',
-        ingredientName: 'Raw Green Mango (Totapuri)',
-        requiredQuantity: 1500,
-        unit: 'kg',
-        deliveryLocation: 'Jeedimetla Plant, Hyderabad',
-        lastMessage: 'Hello, we can supply 500 kg as requested.',
-        updatedAt: new Date().toISOString(),
-      },
-      {
-        id: 'conv-demo-2',
-        manufacturerUserId: 'demo-manufacturer',
-        manufacturerName: 'Sri Lakshmi Foods',
-        supplierUserId: 'supplier-user-2',
-        supplierName: 'Andhra Organic Farms',
-        requestId: 'req-demo-2',
-        ingredientName: 'Cold-Pressed Groundnut Oil',
-        requiredQuantity: 800,
-        unit: 'litres',
-        deliveryLocation: 'Jeedimetla Plant, Hyderabad',
-        lastMessage: 'Please share your quotation details.',
-        updatedAt: new Date(Date.now() - 1800000).toISOString(),
-      },
-    ];
-  }
-
-  private saveLocalConversations(convs: BusinessConversation[]) {
-    try {
-      localStorage.setItem(CONV_KEY, JSON.stringify(convs));
-    } catch {}
-  }
-
-  private upsertLocalConversation(conv: BusinessConversation) {
-    const convs = this.getLocalConversations();
-    const idx = convs.findIndex((c) => c.id === conv.id);
-    if (idx >= 0) {
-      convs[idx] = conv;
-    } else {
-      convs.push(conv);
+  async getSuppliersDirectory(search: string = ''): Promise<{
+    ok: boolean;
+    suppliers: SupplierDirectoryItem[];
+    error?: string;
+  }> {
+    const session = await this.getAuthenticatedSession();
+    if (!session) {
+      return {
+        ok: false,
+        suppliers: [],
+        error: 'Please sign in to browse verified suppliers.',
+      };
     }
-    this.saveLocalConversations(convs);
+
+    try {
+      const qs = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
+      const resp = await fetch(`/api/business-chat/suppliers-directory${qs}`, {
+        headers: { Authorization: `Bearer ${session.token}` },
+      });
+      const payload = await resp.json().catch(() => ({}));
+      if (!resp.ok || !payload?.ok) {
+        return { ok: false, suppliers: [], error: payload?.error || 'Unable to load suppliers.' };
+      }
+      return {
+        ok: true,
+        suppliers: Array.isArray(payload.suppliers) ? payload.suppliers : [],
+      };
+    } catch (err: any) {
+      return { ok: false, suppliers: [], error: err?.message || 'Unable to load suppliers.' };
+    }
   }
 
-  private getLocalMessages(): BusinessChatMessage[] {
+  async getConversations(
+    role: ChatParticipantRole,
+    status: 'active' | 'archived' = 'active'
+  ): Promise<BusinessConversation[]> {
+    const session = await this.getAuthenticatedSession();
+    if (!session) return [];
+
     try {
-      const raw = localStorage.getItem(MSG_KEY);
-      if (raw) return JSON.parse(raw);
-    } catch {}
-    return [
-      {
-        id: 'msg-demo-1',
-        conversationId: 'conv-demo-1',
-        senderId: 'supplier-user-1',
-        senderRole: 'supplier',
-        text: 'Hello, we can supply 500 kg of raw green mangoes by April 15.',
-        timestamp: new Date(Date.now() - 3600000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      },
-      {
-        id: 'msg-demo-2',
-        conversationId: 'conv-demo-1',
-        senderId: 'demo-manufacturer',
-        senderRole: 'manufacturer',
-        text: 'Wonderful. Please ensure they are fresh and firm grade.',
-        timestamp: new Date(Date.now() - 1800000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      },
-    ];
+      const qs = new URLSearchParams({ role, status }).toString();
+      const resp = await fetch(`/api/business-chat/conversations?${qs}`, {
+        headers: { Authorization: `Bearer ${session.token}` },
+      });
+      if (!resp.ok) return [];
+      const payload = await resp.json().catch(() => ({}));
+      return Array.isArray(payload?.conversations) ? payload.conversations : [];
+    } catch {
+      return [];
+    }
   }
 
-  private saveLocalMessage(msg: BusinessChatMessage) {
-    try {
-      const all = this.getLocalMessages();
-      all.push(msg);
-      localStorage.setItem(MSG_KEY, JSON.stringify(all));
-    } catch {}
+  async getManufacturerConversations(
+    _manufacturerUserId?: string,
+    _activeManufacturerContext?: ActiveManufacturerContext,
+    status: 'active' | 'archived' = 'active'
+  ): Promise<BusinessConversation[]> {
+    return this.getConversations('manufacturer', status);
+  }
+
+  async getSupplierConversations(
+    _supplierUserId?: string,
+    _activeManufacturerContext?: ActiveManufacturerContext,
+    status: 'active' | 'archived' = 'active'
+  ): Promise<BusinessConversation[]> {
+    return this.getConversations('supplier', status);
   }
 
   async getOrCreateHubConversation(
@@ -172,7 +343,7 @@ class NewBusinessChatService {
     if (!session) {
       return {
         ok: false,
-        error: 'Please sign in with an active Supabase Manufacturer or Supplier account to message.',
+        error: 'Please sign in with an active Manufacturer or Supplier account to open Business Chat.',
       };
     }
 
@@ -199,230 +370,166 @@ class NewBusinessChatService {
     }
   }
 
+  async openDirectSupplierChat(
+    supplierUserId: string
+  ): Promise<{ ok: boolean; conversation?: BusinessConversation; forbidden?: boolean; error?: string }> {
+    return this.getOrCreateHubConversation({
+      isDirectChat: true,
+      requestId: 'DIRECT',
+      supplierUserId,
+      ingredientName: 'Direct Business Inquiry',
+      requiredQuantity: 0,
+      unit: 'kg',
+    });
+  }
+
   async getOrCreateConversation(
     requestId: string,
-    supplierUserId: string = 'supplier-user-1',
-    manufacturerUserId: string = 'demo-manufacturer',
-    supplierName: string = 'GreenHarvest FPO',
+    supplierUserId: string = '',
+    manufacturerUserId: string = '',
+    _supplierName?: string,
     activeManufacturerContext?: ActiveManufacturerContext,
     hubInput?: HubConversationInput
   ): Promise<{ ok: boolean; conversation?: BusinessConversation; forbidden?: boolean; error?: string }> {
     const session = await this.getAuthenticatedSession();
-    if (session) {
-      // Strictly route authenticated users through participant-enforced server API
-      const requests = requestId && !hubInput?.ingredientListingId
+    if (!session) {
+      return {
+        ok: false,
+        error: 'Please sign in with an active Manufacturer or Supplier account to message.',
+      };
+    }
+
+    const isDirect = Boolean(hubInput?.isDirectChat) || requestId.toUpperCase() === 'DIRECT';
+    const requests =
+      !isDirect && requestId && !hubInput?.ingredientListingId
         ? await newOpenRequestService.getMyRequests('all', activeManufacturerContext).catch(() => [])
         : [];
-      const req = requests.find((r) => r.id === requestId);
+    const req = requests.find((r) => r.id === requestId);
 
-      const resolvedMfgId =
-        hubInput?.manufacturerUserId ||
-        req?.manufacturerUserId ||
-        (isUuid(manufacturerUserId) ? manufacturerUserId : '');
-      const resolvedSupId =
-        hubInput?.supplierUserId ||
-        (isUuid(supplierUserId) ? supplierUserId : '');
+    const resolvedMfgId =
+      hubInput?.manufacturerUserId ||
+      req?.manufacturerUserId ||
+      (isUuid(manufacturerUserId) ? manufacturerUserId : '');
+    const resolvedSupId =
+      hubInput?.supplierUserId ||
+      (isUuid(supplierUserId) ? supplierUserId : '');
 
-      return this.getOrCreateHubConversation({
-        requestId,
-        ingredientListingId: hubInput?.ingredientListingId,
-        requirementId: hubInput?.requirementId,
-        supplierUserId: resolvedSupId || undefined,
-        manufacturerUserId: resolvedMfgId || undefined,
-        ingredientName: hubInput?.ingredientName || req?.ingredientName || 'Raw Ingredient',
-        requiredQuantity: hubInput?.requiredQuantity ?? req?.requiredQuantity ?? 0,
-        unit: hubInput?.unit || req?.unit || 'kg',
-        deliveryLocation: hubInput?.deliveryLocation || req?.deliveryLocation || '',
-        desiredPurchaseDate: hubInput?.desiredPurchaseDate,
-        desiredDeliveryDate: hubInput?.desiredDeliveryDate,
-        godownName: hubInput?.godownName,
-        supplierCity: hubInput?.supplierCity,
-        supplierState: hubInput?.supplierState,
-      });
-    }
-
-    // Unauthenticated guest/demo mode ONLY
-    try {
-      const requests = await newOpenRequestService.getMyRequests('all', activeManufacturerContext);
-      const req = requests.find((r) => r.id === requestId);
-      const ingredientName = hubInput?.ingredientName || req?.ingredientName || 'Raw Ingredient';
-      const requiredQuantity = hubInput?.requiredQuantity || req?.requiredQuantity || 500;
-      const unit = hubInput?.unit || req?.unit || 'kg';
-      const deliveryLocation = hubInput?.deliveryLocation || req?.deliveryLocation || 'Hyderabad Plant';
-
-      const convs = this.getLocalConversations();
-      let existing = convs.find(
-        (c) => c.requestId === requestId && c.supplierUserId === supplierUserId
-      );
-
-      const mfgId =
-        req?.manufacturerUserId ||
-        existing?.manufacturerUserId ||
-        manufacturerUserId;
-
-      const directory = await resolveManufacturerDirectory(
-        [mfgId],
-        activeManufacturerContext
-      );
-      const resolvedMfgName = resolveManufacturerDisplayName({
-        manufacturerUserId: mfgId,
-        profileCompanyName: directory[mfgId]?.companyName,
-        profileFullName: directory[mfgId]?.fullName,
-        activeProfileUserId: activeManufacturerContext?.userId,
-        activeProfileCompanyName: activeManufacturerContext?.companyName,
-        requestManufacturerName: req?.manufacturerName,
-        existingConversationName: existing?.manufacturerName,
-      });
-
-      if (!existing) {
-        existing = {
-          id: `conv-${requestId}-${supplierUserId}`,
-          manufacturerUserId: mfgId,
-          manufacturerName: resolvedMfgName,
-          supplierUserId,
-          supplierName,
-          requestId,
-          ingredientName,
-          requiredQuantity,
-          unit,
-          deliveryLocation,
-          lastMessage: 'Conversation initialized.',
-          updatedAt: new Date().toISOString(),
-        };
-        this.upsertLocalConversation(existing);
-      } else {
-        const merged = mergeConversationWithResolvedManufacturer(existing, resolvedMfgName);
-        existing = merged.conversation;
-        this.upsertLocalConversation(existing);
-      }
-
-      return { ok: true, conversation: existing };
-    } catch (err: any) {
-      return { ok: false, error: err?.message || 'Failed to get or create conversation' };
-    }
-  }
-
-  async getManufacturerConversations(
-    manufacturerUserId: string = 'demo-manufacturer',
-    activeManufacturerContext?: ActiveManufacturerContext
-  ): Promise<BusinessConversation[]> {
-    const session = await this.getAuthenticatedSession();
-    if (session) {
-      try {
-        const resp = await fetch('/api/business-chat/conversations?role=manufacturer', {
-          headers: { Authorization: `Bearer ${session.token}` },
-        });
-        if (resp.ok) {
-          const payload = await resp.json();
-          if (Array.isArray(payload?.conversations)) {
-            return payload.conversations;
-          }
-        }
-      } catch {
-        // Never leak demo/localStorage rows to an authenticated UUID session
-      }
-      return [];
-    }
-
-    const local = this.getLocalConversations();
-    const directory = await resolveManufacturerDirectory(
-      local.map((c) => c.manufacturerUserId),
-      activeManufacturerContext
-    );
-
-    const resolvedList = local.map((c) => {
-      const resolvedName = resolveManufacturerDisplayName({
-        manufacturerUserId: c.manufacturerUserId,
-        profileCompanyName: directory[c.manufacturerUserId]?.companyName,
-        profileFullName: directory[c.manufacturerUserId]?.fullName,
-        activeProfileUserId: activeManufacturerContext?.userId,
-        activeProfileCompanyName: activeManufacturerContext?.companyName,
-        existingConversationName: c.manufacturerName,
-      });
-      return mergeConversationWithResolvedManufacturer(c, resolvedName).conversation;
+    return this.getOrCreateHubConversation({
+      isDirectChat: isDirect,
+      requestId: isDirect ? 'DIRECT' : hubInput?.requestId || requestId,
+      ingredientListingId: hubInput?.ingredientListingId,
+      requirementId: hubInput?.requirementId,
+      supplierUserId: resolvedSupId || undefined,
+      manufacturerUserId: resolvedMfgId || undefined,
+      ingredientName:
+        hubInput?.ingredientName ||
+        req?.ingredientName ||
+        (isDirect ? 'Direct Business Inquiry' : 'Raw Ingredient'),
+      requiredQuantity: hubInput?.requiredQuantity ?? req?.requiredQuantity ?? 0,
+      unit: hubInput?.unit || req?.unit || 'kg',
+      deliveryLocation: hubInput?.deliveryLocation || req?.deliveryLocation || '',
+      desiredPurchaseDate: hubInput?.desiredPurchaseDate,
+      desiredDeliveryDate: hubInput?.desiredDeliveryDate,
+      godownName: hubInput?.godownName,
+      supplierCity: hubInput?.supplierCity,
+      supplierState: hubInput?.supplierState,
     });
-
-    return resolvedList
-      .filter((c) =>
-        isUuid(manufacturerUserId) ? c.manufacturerUserId === manufacturerUserId : true
-      )
-      .sort((a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime());
   }
 
-  async getSupplierConversations(
-    supplierUserId: string = 'supplier-user-1',
-    activeManufacturerContext?: ActiveManufacturerContext
-  ): Promise<BusinessConversation[]> {
+  async archiveConversation(
+    conversationId: string,
+    archived: boolean
+  ): Promise<{ ok: boolean; conversationStatus?: 'active' | 'archived'; error?: string }> {
     const session = await this.getAuthenticatedSession();
-    if (session) {
-      try {
-        const resp = await fetch('/api/business-chat/conversations?role=supplier', {
-          headers: { Authorization: `Bearer ${session.token}` },
-        });
-        if (resp.ok) {
-          const payload = await resp.json();
-          if (Array.isArray(payload?.conversations)) {
-            return payload.conversations;
-          }
-        }
-      } catch {
-        // Never leak other supplier or demo rows to authenticated supplier session
+    if (!session) return { ok: false, error: 'Authentication required.' };
+
+    try {
+      const resp = await fetch(`/api/business-chat/conversations/${encodeURIComponent(conversationId)}/archive`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify({ archived }),
+      });
+      const payload = await resp.json().catch(() => ({}));
+      if (!resp.ok || !payload?.ok) {
+        return { ok: false, error: payload?.error || 'Unable to update conversation archive state.' };
       }
-      return [];
+      return { ok: true, conversationStatus: payload.conversationStatus };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Unable to update conversation archive state.' };
+    }
+  }
+
+  async getMessagesPage(
+    conversationId: string,
+    cursor?: ChatPaginationCursor | null,
+    limit: number = DEFAULT_CHAT_PAGE_SIZE
+  ): Promise<MessagesPageResult> {
+    const session = await this.getAuthenticatedSession();
+    if (!session) {
+      return {
+        ok: false,
+        messages: [],
+        quotations: [],
+        hasMore: false,
+        nextCursor: null,
+        error: 'Please sign in to read private business messages.',
+      };
     }
 
-    const local = this.getLocalConversations();
-    return local
-      .filter((c) => c.supplierUserId === supplierUserId || c.supplierUserId.includes('supplier'))
-      .map((c) => {
-        const resolvedName = resolveManufacturerDisplayName({
-          manufacturerUserId: c.manufacturerUserId,
-          activeProfileUserId: activeManufacturerContext?.userId,
-          activeProfileCompanyName: activeManufacturerContext?.companyName,
-          existingConversationName: c.manufacturerName,
-        });
-        return mergeConversationWithResolvedManufacturer(c, resolvedName).conversation;
-      })
-      .sort((a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime());
-  }
+    try {
+      const params = new URLSearchParams({
+        conversationId,
+        limit: String(limit),
+      });
+      if (cursor?.beforeCreatedAt) {
+        params.set('beforeCreatedAt', cursor.beforeCreatedAt);
+      }
+      if (cursor?.beforeId) {
+        params.set('beforeId', cursor.beforeId);
+      }
 
-  async getMessagesStrict(conversationId: string): Promise<{
-    ok: boolean;
-    messages: BusinessChatMessage[];
-    conversation?: BusinessConversation;
-    forbidden?: boolean;
-    error?: string;
-  }> {
-    const session = await this.getAuthenticatedSession();
-    if (session) {
-      try {
-        const resp = await fetch(
-          `/api/business-chat/messages?conversationId=${encodeURIComponent(conversationId)}`,
-          {
-            headers: { Authorization: `Bearer ${session.token}` },
-          }
-        );
-        const payload = await resp.json().catch(() => ({}));
-        if (!resp.ok || !payload?.ok) {
-          return {
-            ok: false,
-            messages: [],
-            forbidden: resp.status === 403,
-            error: payload?.error || `Access denied (${resp.status})`,
-          };
-        }
+      const resp = await fetch(`/api/business-chat/messages?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${session.token}` },
+      });
+      const payload = await resp.json().catch(() => ({}));
+      if (!resp.ok || !payload?.ok) {
         return {
-          ok: true,
-          messages: Array.isArray(payload.messages) ? payload.messages : [],
-          conversation: payload.conversation,
+          ok: false,
+          messages: [],
+          quotations: [],
+          hasMore: false,
+          nextCursor: null,
+          forbidden: resp.status === 403,
+          error: payload?.error || `Access denied (${resp.status})`,
         };
-      } catch (err: any) {
-        return { ok: false, messages: [], error: err?.message || 'Unable to fetch messages.' };
       }
-    }
 
-    const local = this.getLocalMessages().filter((m) => m.conversationId === conversationId);
-    return { ok: true, messages: local };
+      return {
+        ok: true,
+        conversation: payload.conversation,
+        messages: Array.isArray(payload.messages) ? payload.messages : [],
+        quotations: Array.isArray(payload.quotations) ? payload.quotations : [],
+        paymentRequests: Array.isArray(payload.paymentRequests) ? payload.paymentRequests : [],
+        hasMore: Boolean(payload.pagination?.hasMore),
+        nextCursor: payload.pagination?.nextCursor ?? null,
+      };
+    } catch (err: any) {
+      return {
+        ok: false,
+        messages: [],
+        quotations: [],
+        hasMore: false,
+        nextCursor: null,
+        error: err?.message || 'Unable to fetch messages.',
+      };
+    }
+  }
+
+  async getMessagesStrict(conversationId: string): Promise<MessagesPageResult> {
+    return this.getMessagesPage(conversationId, null, DEFAULT_CHAT_PAGE_SIZE);
   }
 
   async getMessages(conversationId: string): Promise<BusinessChatMessage[]> {
@@ -432,55 +539,402 @@ class NewBusinessChatService {
 
   async sendMessage(
     conversationId: string,
-    senderId: string,
-    senderRole: 'supplier' | 'manufacturer',
-    text: string
+    _senderId: string,
+    _senderRole: ChatParticipantRole,
+    text: string,
+    options?: {
+      messageType?: ChatMessageType;
+      clientTempId?: string;
+      metadata?: Record<string, any>;
+    }
   ): Promise<BusinessChatMessage> {
     const trimmed = text.trim();
     const session = await this.getAuthenticatedSession();
+    if (!session) {
+      throw new Error('Please sign in to send messages.');
+    }
 
-    if (session) {
-      const resp = await fetch('/api/business-chat/messages', {
+    const resp = await fetch('/api/business-chat/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.token}`,
+      },
+      body: JSON.stringify({
+        conversationId,
+        text: trimmed,
+        messageType: options?.messageType ?? 'text',
+        clientTempId: options?.clientTempId,
+        metadata: options?.metadata,
+      }),
+    });
+    const payload = await resp.json().catch(() => ({}));
+    if (!resp.ok || !payload?.ok || !payload?.message) {
+      throw new Error(payload?.error || `Message delivery failed (${resp.status}).`);
+    }
+    return payload.message as BusinessChatMessage;
+  }
+
+  /**
+   * Streams raw binary bytes to Express -> Private Supabase Storage (`business-chat-attachments`).
+   * Never encodes files as Base64 in PostgreSQL.
+   */
+  async uploadAttachment(
+    conversationId: string,
+    file: PickedChatFile,
+    options?: {
+      sendAsMessage?: boolean;
+      caption?: string;
+      clientTempId?: string;
+    }
+  ): Promise<{
+    ok: boolean;
+    attachment?: UploadedAttachmentInfo;
+    message?: BusinessChatMessage;
+    error?: string;
+  }> {
+    const session = await this.getAuthenticatedSession();
+    if (!session) {
+      return { ok: false, error: 'Please sign in to upload attachments.' };
+    }
+
+    try {
+      const qs = new URLSearchParams({
+        conversationId,
+        fileName: file.fileName,
+        mimeType: file.mimeType,
+        kind: file.kind,
+        sendAsMessage: options?.sendAsMessage === false ? 'false' : 'true',
+      });
+      if (options?.caption?.trim()) {
+        qs.set('caption', options.caption.trim());
+      }
+      if (options?.clientTempId) {
+        qs.set('clientTempId', options.clientTempId);
+      }
+
+      const binaryBody = new Blob([file.bytes.buffer as ArrayBuffer], { type: file.mimeType });
+      const resp = await fetch(`/api/business-chat/attachments/upload?${qs.toString()}`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${session.token}`,
+          'Content-Type': file.mimeType,
+        },
+        body: binaryBody,
+      });
+      const payload = await resp.json().catch(() => ({}));
+      if (!resp.ok || !payload?.ok || !payload?.attachment) {
+        return {
+          ok: false,
+          error: payload?.error || `Upload failed (${resp.status}).`,
+        };
+      }
+
+      // Pre-warm signed URL cache for immediate rendering
+      if (payload.attachment.path && payload.attachment.signedUrl) {
+        this.signedUrlCache.set(`${conversationId}:${payload.attachment.path}:view`, {
+          url: payload.attachment.signedUrl,
+          expiresAtMs: Date.now() + 45 * 60 * 1000,
+        });
+      }
+
+      return {
+        ok: true,
+        attachment: payload.attachment as UploadedAttachmentInfo,
+        message: payload.message as BusinessChatMessage | undefined,
+      };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Attachment upload failed.' };
+    }
+  }
+
+  async getSignedAttachmentUrl(
+    conversationId: string,
+    attachmentPath: string,
+    downloadName?: string | null
+  ): Promise<{ ok: boolean; signedUrl?: string; error?: string }> {
+    const cacheKey = `${conversationId}:${attachmentPath}:${downloadName ? `dl:${downloadName}` : 'view'}`;
+    const cached = this.signedUrlCache.get(cacheKey);
+    if (cached && cached.expiresAtMs > Date.now()) {
+      return { ok: true, signedUrl: cached.url };
+    }
+
+    const session = await this.getAuthenticatedSession();
+    if (!session) {
+      return { ok: false, error: 'Authentication required to open private attachment.' };
+    }
+
+    try {
+      const resp = await fetch('/api/business-chat/attachments/signed-url', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${session.token}`,
         },
-        body: JSON.stringify({ conversationId, text: trimmed }),
+        body: JSON.stringify({
+          conversationId,
+          attachmentPath,
+          downloadName: downloadName || undefined,
+        }),
       });
       const payload = await resp.json().catch(() => ({}));
-      if (!resp.ok || !payload?.ok || !payload?.message) {
-        throw new Error(payload?.error || `Message delivery failed (${resp.status}).`);
+      if (!resp.ok || !payload?.ok || !payload?.signedUrl) {
+        return { ok: false, error: payload?.error || 'Unable to generate secure file link.' };
       }
-      return payload.message as BusinessChatMessage;
+
+      this.signedUrlCache.set(cacheKey, {
+        url: payload.signedUrl,
+        expiresAtMs: Date.now() + 45 * 60 * 1000,
+      });
+
+      return { ok: true, signedUrl: payload.signedUrl };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Unable to open attachment.' };
     }
+  }
 
-    const nowIso = new Date().toISOString();
-    const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const newMsg: BusinessChatMessage = {
-      id: 'msg-' + Math.random().toString(36).substring(2, 9),
-      conversationId,
-      senderId,
-      senderRole,
-      text: trimmed,
-      timestamp: timeStr,
-      createdAtIso: nowIso,
-    };
+  async getQuotations(conversationId: string): Promise<BusinessChatQuotation[]> {
+    const session = await this.getAuthenticatedSession();
+    if (!session) return [];
+    try {
+      const resp = await fetch(
+        `/api/business-chat/quotations?conversationId=${encodeURIComponent(conversationId)}`,
+        { headers: { Authorization: `Bearer ${session.token}` } }
+      );
+      const payload = await resp.json().catch(() => ({}));
+      return resp.ok && Array.isArray(payload?.quotations) ? payload.quotations : [];
+    } catch {
+      return [];
+    }
+  }
 
-    this.saveLocalMessage(newMsg);
+  async createQuotationRequest(input: CreateQuotationInput): Promise<{
+    ok: boolean;
+    quotation?: BusinessChatQuotation;
+    message?: BusinessChatMessage;
+    error?: string;
+  }> {
+    const session = await this.getAuthenticatedSession();
+    if (!session) return { ok: false, error: 'Authentication required.' };
 
-    const localConvs = this.getLocalConversations();
-    const convIdx = localConvs.findIndex((c) => c.id === conversationId);
-    if (convIdx >= 0) {
-      localConvs[convIdx] = {
-        ...localConvs[convIdx],
-        lastMessage: newMsg.text,
-        updatedAt: nowIso,
+    try {
+      const resp = await fetch('/api/business-chat/quotations', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify(input),
+      });
+      const payload = await resp.json().catch(() => ({}));
+      if (!resp.ok || !payload?.ok) {
+        return { ok: false, error: payload?.error || 'Unable to submit quotation request.' };
+      }
+      return {
+        ok: true,
+        quotation: payload.quotation,
+        message: payload.message,
       };
-      this.saveLocalConversations(localConvs);
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Unable to submit quotation request.' };
     }
+  }
 
-    return newMsg;
+  async respondToQuotation(
+    quotationId: string,
+    input: RespondQuotationInput
+  ): Promise<{
+    ok: boolean;
+    quotation?: BusinessChatQuotation;
+    message?: BusinessChatMessage;
+    error?: string;
+  }> {
+    const session = await this.getAuthenticatedSession();
+    if (!session) return { ok: false, error: 'Authentication required.' };
+
+    try {
+      const resp = await fetch(`/api/business-chat/quotations/${encodeURIComponent(quotationId)}/respond`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify(input),
+      });
+      const payload = await resp.json().catch(() => ({}));
+      if (!resp.ok || !payload?.ok) {
+        return { ok: false, error: payload?.error || 'Unable to submit quotation response.' };
+      }
+      return {
+        ok: true,
+        quotation: payload.quotation,
+        message: payload.message,
+      };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Unable to submit quotation response.' };
+    }
+  }
+
+  async updateQuotationStatus(
+    quotationId: string,
+    input: {
+      status: QuotationStatus;
+      createPurchaseOrder?: boolean;
+      note?: string;
+    }
+  ): Promise<{
+    ok: boolean;
+    quotation?: BusinessChatQuotation;
+    createdPurchaseOrderId?: string | null;
+    message?: BusinessChatMessage;
+    error?: string;
+  }> {
+    const session = await this.getAuthenticatedSession();
+    if (!session) return { ok: false, error: 'Authentication required.' };
+
+    try {
+      const resp = await fetch(`/api/business-chat/quotations/${encodeURIComponent(quotationId)}/status`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify(input),
+      });
+      const payload = await resp.json().catch(() => ({}));
+      if (!resp.ok || !payload?.ok) {
+        return { ok: false, error: payload?.error || 'Unable to update quotation status.' };
+      }
+      return {
+        ok: true,
+        quotation: payload.quotation,
+        createdPurchaseOrderId: payload.createdPurchaseOrderId ?? null,
+        message: payload.message,
+      };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Unable to update quotation status.' };
+    }
+  }
+
+  /**
+   * Subscribes ONLY to the active conversation's messages and quotation updates via Supabase Realtime.
+   * Properly cleans up the channel on unmount and resyncs on reconnect.
+   */
+  subscribeToConversation(
+    conversationId: string,
+    callbacks: ConversationRealtimeCallbacks
+  ): () => void {
+    if (!supabase || !conversationId) return () => {};
+
+    let hasConnectedOnce = false;
+    const channelName = `biz-chat-conv-${conversationId}-${Math.random().toString(36).slice(2, 7)}`;
+
+    const channel = supabase
+      .channel(channelName)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'new_business_messages',
+          filter: `conversation_id=eq.${conversationId}`,
+        },
+        (payload) => {
+          const row = payload.new as any;
+          if (row && row.id) {
+            callbacks.onMessage?.(mapRealtimeMessageRow(row));
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'new_business_chat_quotations',
+          filter: `conversation_id=eq.${conversationId}`,
+        },
+        (payload) => {
+          const row = payload.new as any;
+          if (row && row.id) {
+            callbacks.onQuotation?.(mapRealtimeQuotationRow(row));
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'new_supplier_payment_requests',
+          filter: `conversation_id=eq.${conversationId}`,
+        },
+        (payload) => {
+          const row = payload.new as any;
+          if (row && row.id) {
+            callbacks.onPaymentRequest?.(mapRealtimePaymentRequestRow(row));
+          }
+        }
+      )
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          callbacks.onStatusChange?.('connected');
+          if (hasConnectedOnce) {
+            callbacks.onReconnectSync?.();
+          }
+          hasConnectedOnce = true;
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          callbacks.onStatusChange?.('reconnecting');
+        } else if (status === 'CLOSED') {
+          callbacks.onStatusChange?.('disconnected');
+        }
+      });
+
+    return () => {
+      try {
+        supabase?.removeChannel(channel);
+      } catch {
+        // Ignore cleanup error
+      }
+    };
+  }
+
+  /**
+   * Subscribes to conversation summary changes for the current user's inbox (filtered by user UUID).
+   */
+  subscribeToInbox(
+    role: ChatParticipantRole,
+    userId: string,
+    onChange: () => void
+  ): () => void {
+    if (!supabase || !userId || !isUuid(userId)) return () => {};
+
+    const col = role === 'manufacturer' ? 'manufacturer_user_id' : 'supplier_user_id';
+    const channelName = `biz-chat-inbox-${role}-${userId.slice(0, 8)}-${Math.random().toString(36).slice(2, 6)}`;
+
+    const channel = supabase
+      .channel(channelName)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'new_business_conversations',
+          filter: `${col}=eq.${userId}`,
+        },
+        () => {
+          onChange();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      try {
+        supabase?.removeChannel(channel);
+      } catch {
+        // Ignore cleanup error
+      }
+    };
   }
 }
 

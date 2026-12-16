@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Burgundy, Fonts, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
 import { BrandPalette } from '@/constants/newTheme';
@@ -16,13 +16,24 @@ import { useAppStore } from '@/store/useAppStore';
 
 export default function NewBatchRecipeVerificationScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ productId?: string }>();
   const showToast = useAppStore((s) => s.showToast);
   const customerUser = useAppStore((s) => s.customerUser);
   const allRecipes = newRecipeService.getAllRecipes();
 
-  const [selectedProductId, setSelectedProductId] = useState<string>(allRecipes[0]?.productId ?? 'prod-avakaya');
+  const [selectedProductId, setSelectedProductId] = useState<string>(
+    params.productId || allRecipes[0]?.productId || 'prod-avakaya'
+  );
   const [showPickerModal, setShowPickerModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    if (params.productId && allRecipes.some((r) => r.productId === params.productId)) {
+      setSelectedProductId(params.productId);
+      setCheckedItems({});
+      setCreatedBatchSnapshot(null);
+    }
+  }, [params.productId]);
 
   const recipeRecord = newRecipeService.getRecipeByProductId(selectedProductId) ?? allRecipes[0];
   const currentVer = recipeRecord?.versions[0];
@@ -120,10 +131,21 @@ export default function NewBatchRecipeVerificationScreen() {
               <Text style={styles.snapLabel}>Date & Time Created:</Text>
               <Text style={styles.snapVal}>{createdBatchSnapshot.verifiedDate}</Text>
             </View>
-            <Button
-              title="Back to Recipe Dashboard"
-              onPress={() => router.push('/manufacturer/newRecipeManagement')}
-            />
+            <View style={{ gap: 8 }}>
+              <Button
+                title="Proceed to Step 5: Production →"
+                onPress={() =>
+                  router.push(
+                    `/manufacturer/newProductionManagement?productId=${recipeRecord.productId}` as any
+                  )
+                }
+              />
+              <Button
+                title="Back to Step 4: Recipes"
+                variant="secondary"
+                onPress={() => router.push('/manufacturer/newRecipeManagement')}
+              />
+            </View>
           </View>
         ) : (
           <>

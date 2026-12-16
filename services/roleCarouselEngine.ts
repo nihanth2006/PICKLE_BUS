@@ -182,17 +182,27 @@ export function shortestCircularDelta(
  * Computes responsive card dimensions that preserve a mobile-first vertical hierarchy
  * without horizontal screen overflow.
  */
-export function computeRoleCardDimensions(stageWidth: number): {
+export function computeRoleCardDimensions(
+  stageWidth: number,
+  maxStageHeight?: number
+): {
   cardWidth: number;
   cardHeight: number;
   stageHeight: number;
   sideStep: number;
 } {
-  const safeWidth = Math.max(300, Math.min(stageWidth, 440));
-  const cardWidth = Math.round(Math.max(228, Math.min(266, safeWidth * 0.675)));
-  const cardHeight = Math.round(Math.max(364, Math.min(388, cardWidth * 1.44)));
-  const stageHeight = cardHeight + 22;
-  const sideStep = Math.round(Math.min(cardWidth * 0.78, safeWidth * 0.53));
+  const safeWidth = Math.max(276, Math.min(stageWidth, 440));
+  let cardWidth = Math.round(Math.max(204, Math.min(266, safeWidth * 0.675)));
+  let cardHeight = Math.round(Math.max(304, Math.min(388, cardWidth * 1.44)));
+  if (typeof maxStageHeight === 'number' && maxStageHeight > 260) {
+    const maxCardH = Math.max(280, Math.round(maxStageHeight - 18));
+    if (cardHeight > maxCardH) {
+      cardHeight = maxCardH;
+      cardWidth = Math.round(Math.max(198, Math.min(cardWidth, cardHeight / 1.4)));
+    }
+  }
+  const stageHeight = cardHeight + 18;
+  const sideStep = Math.round(Math.min(cardWidth * 0.78, safeWidth * 0.52));
   return { cardWidth, cardHeight, stageHeight, sideStep };
 }
 
@@ -213,8 +223,8 @@ export function computeCoverFlowCardTransform(
   const delta = shortestCircularDelta(index, position, total);
   const absDelta = Math.abs(delta);
 
-  const safeWidth = Math.max(300, Math.min(stageWidth, 440));
-  const sideStep = Math.min(cardWidth * 0.78, safeWidth * 0.53);
+  const safeWidth = Math.max(276, Math.min(stageWidth, 440));
+  const sideStep = Math.min(cardWidth * 0.78, safeWidth * 0.52);
 
   const sign = delta < 0 ? -1 : delta > 0 ? 1 : 0;
   const translateX =

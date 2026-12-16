@@ -1,28 +1,49 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { createProxyMiddleware } from 'http-proxy-middleware';
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
-import type * as RazorpayHelpers from './services/newRazorpayHelpers';
 import type * as OutOfStockRules from './services/newOutOfStockRules';
 import type * as ProcurementChainRules from './services/newProcurementChainRules';
 import type * as ManufacturerAnalyticsEngine from './services/newManufacturerAnalyticsEngine';
 import type * as CustomerOrderRules from './services/newCustomerOrderRules';
 import type * as OrderInvoicePdf from './services/newOrderInvoicePdf';
+import type * as DeliveryTrackingRules from './services/newDeliveryTrackingRules';
+import type * as BusinessChatRules from './services/newBusinessChatRules';
+import type * as NotebookPdfRules from './services/newNotebookPdfRules';
+import type * as SupplierPaymentRules from './services/newSupplierPaymentRules';
+import type * as FifoBatchRules from './services/newFifoBatchAllocationRules';
 
 const require = createRequire(import.meta.url);
 const {
-  computeRazorpayOrderTotals,
   isCustomerOrdersCheckConstraintError,
-  isMissingPaymentColumnError,
   isPermissionDeniedError,
-  resolveRazorpayCredentials,
-  verifyRazorpaySignature,
-} = require('./services/newRazorpayHelpers.ts') as typeof RazorpayHelpers;
+} = require('./services/newRazorpayHelpers.ts') as {
+  isCustomerOrdersCheckConstraintError: (message: string | undefined | null) => boolean;
+  isPermissionDeniedError: (message: string | undefined | null, code?: string | null) => boolean;
+};
+const {
+  normalizeSupplierPaymentStatus,
+} = require('./services/newSupplierPaymentRules.ts') as typeof SupplierPaymentRules;
+const {
+  FifoAllocationMutex,
+  calculatePreservationDuration,
+  compareBatchesFifo,
+  computeExpectedReleaseDate,
+  computeFifoQueueRanks,
+  computePreservationDashboardSummary,
+  formatPreservationBatchCode,
+  mapFifoStatusToLegacyMaturationStatus,
+  normalizeFifoStatus,
+  normalizeIsoDate,
+  planFifoBatchAllocation,
+  roundKg,
+} = require('./services/newFifoBatchAllocationRules.ts') as typeof FifoBatchRules;
 const {
   canManufacturerMarkAvailable,
   evaluateProductAvailability,
@@ -56,6 +77,30 @@ const {
 const {
   generateOrderInvoicePdfBytes,
 } = require('./services/newOrderInvoicePdf.ts') as typeof OrderInvoicePdf;
+const {
+  buildDeliveryStageNotification,
+  buildShipmentIdFromPo,
+  canActorViewDelivery,
+  getNextDeliveryStage,
+  getStageDefinition,
+  mapDeliveryStageToPurchaseOrderStatus,
+  mapPurchaseOrderStatusToInitialDeliveryStage,
+  normalizeDeliveryStage,
+  validateDeliveryTransition,
+} = require('./services/newDeliveryTrackingRules.ts') as typeof DeliveryTrackingRules;
+const {
+  BUSINESS_CHAT_BUCKET,
+  DEFAULT_CHAT_PAGE_SIZE,
+  MAX_CHAT_PAGE_SIZE,
+  buildChatAttachmentStoragePath,
+  buildConversationPreview,
+  canParticipantAccessConversation,
+  normalizeQuotationStatus,
+  resolveParticipantRole,
+  sanitizeStorageFileName,
+  validateChatAttachmentUpload,
+  validateQuotationTransition,
+} = require('./services/newBusinessChatRules.ts') as typeof BusinessChatRules;
 const ROOT_DIR = process.cwd();
 
 function loadLocalEnvFiles(): void {
@@ -697,18 +742,348 @@ app.post(
   }
 );
 
+const {
+  NOTEBOOK_PDF_BUCKET,
+  validateNotebookPdfBinary,
+} = require('./services/newNotebookPdfRules.ts') as typeof NotebookPdfRules;
+
+let notebookPdfBucketReady = false;
+async function ensurePrivateNotebookPdfBucket(supabaseAdmin: SupabaseClient) {
+  if (notebookPdfBucketReady) return;
+  try {
+    const { data: buckets } = await supabaseAdmin.storage.listBuckets();
+    const exists = (buckets ?? []).some((b: any) => b.id === NOTEBOOK_PDF_BUCKET || b.name === NOTEBOOK_PDF_BUCKET);
+    if (!exists) {
+      await supabaseAdmin.storage.createBucket(NOTEBOOK_PDF_BUCKET, {
+        public: false,
+        fileSizeLimit: 25 * 1024 * 1024,
+        allowedMimeTypes: ['application/pdf'],
+      });
+    }
+    notebookPdfBucketReady = true;
+  } catch {
+    // Non-fatal if bucket already provisioned via SQL migration
+  }
+}
+
+function renderPdfPageToPngBuffer(pdfBuffer: Buffer, pageNumber: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'picklepro-pdf-page-'));
+    const inPdfPath = path.join(tmpDir, 'input.pdf');
+    const outPngPath = path.join(tmpDir, 'page.png');
+    const safePage = Math.max(1, Math.floor(pageNumber));
+
+    const cleanup = () => {
+      try {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      } catch {
+        // Ignore temp cleanup failures
+      }
+    };
+
+    const gsArgs = [
+      '-dNOPAUSE',
+      '-dBATCH',
+      '-dSAFER',
+    ];
+
+    try {
+      fs.writeFileSync(inPdfPath, pdfBuffer);
+      const dejavuDir = '/usr/share/fonts/truetype/dejavu';
+      const sans = path.join(dejavuDir, 'DejaVuSans.ttf');
+      if (fs.existsSync(sans)) {
+        const sansBold = fs.existsSync(path.join(dejavuDir, 'DejaVuSans-Bold.ttf'))
+          ? path.join(dejavuDir, 'DejaVuSans-Bold.ttf')
+          : sans;
+        const serif = fs.existsSync(path.join(dejavuDir, 'DejaVuSerif.ttf'))
+          ? path.join(dejavuDir, 'DejaVuSerif.ttf')
+          : sans;
+        const serifBold = fs.existsSync(path.join(dejavuDir, 'DejaVuSerif-Bold.ttf'))
+          ? path.join(dejavuDir, 'DejaVuSerif-Bold.ttf')
+          : sansBold;
+        const mono = fs.existsSync(path.join(dejavuDir, 'DejaVuSansMono.ttf'))
+          ? path.join(dejavuDir, 'DejaVuSansMono.ttf')
+          : sans;
+        const monoBold = fs.existsSync(path.join(dejavuDir, 'DejaVuSansMono-Bold.ttf'))
+          ? path.join(dejavuDir, 'DejaVuSansMono-Bold.ttf')
+          : mono;
+
+        const fontMapContent = [
+          `/Helvetica (${sans}) ;`,
+          `/Helvetica-Bold (${sansBold}) ;`,
+          `/Helvetica-Oblique (${sans}) ;`,
+          `/Helvetica-BoldOblique (${sansBold}) ;`,
+          `/NimbusSans-Regular (${sans}) ;`,
+          `/NimbusSans-Bold (${sansBold}) ;`,
+          `/Times-Roman (${serif}) ;`,
+          `/Times-Bold (${serifBold}) ;`,
+          `/Times-Italic (${serif}) ;`,
+          `/Times-BoldItalic (${serifBold}) ;`,
+          `/NimbusRoman-Regular (${serif}) ;`,
+          `/NimbusRoman-Bold (${serifBold}) ;`,
+          `/Courier (${mono}) ;`,
+          `/Courier-Bold (${monoBold}) ;`,
+          `/Courier-Oblique (${mono}) ;`,
+          `/Courier-BoldOblique (${monoBold}) ;`,
+          `/NimbusMonoPS-Regular (${mono}) ;`,
+          `/NimbusMonoPS-Bold (${monoBold}) ;`,
+          `/Symbol (${sans}) ;`,
+          `/ZapfDingbats (${sans}) ;`,
+        ].join('\n');
+        fs.writeFileSync(path.join(tmpDir, 'Fontmap.GS'), fontMapContent, 'utf8');
+        gsArgs.push(`-I${tmpDir}:${dejavuDir}`, '-sSUBSTFONT=Helvetica');
+      }
+    } catch (writeErr) {
+      cleanup();
+      reject(writeErr);
+      return;
+    }
+
+    gsArgs.push(
+      '-sDEVICE=png16m',
+      '-r180',
+      `-dFirstPage=${safePage}`,
+      `-dLastPage=${safePage}`,
+      `-sOutputFile=${outPngPath}`,
+      inPdfPath
+    );
+
+    execFile(
+      '/usr/bin/gs',
+      gsArgs,
+      { timeout: 20000, maxBuffer: 4 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        try {
+          const combinedLog = `${stdout || ''}\n${stderr || ''}`;
+          if (
+            err ||
+            !fs.existsSync(outPngPath) ||
+            /Error reading a content stream|Unable to substitute for font/i.test(combinedLog)
+          ) {
+            reject(err || new Error('PDF page image rasterization failed.'));
+            return;
+          }
+          const pngBuf = fs.readFileSync(outPngPath);
+          if (!pngBuf || pngBuf.length < 32) {
+            reject(new Error('Rendered PDF page image was empty.'));
+            return;
+          }
+          resolve(pngBuf);
+        } finally {
+          cleanup();
+        }
+      }
+    );
+  });
+}
+
+// Renders a single PDF page into a crisp PNG image so it feeds directly into the existing
+// /api/manufacturer/tools/notebook-ocr image OCR pipeline without rebuilding the OCR engine.
+app.post(
+  '/api/manufacturer/tools/new-notebook-pdf/render-page',
+  express.raw({ type: '*/*', limit: '26mb' }),
+  async (req: Request, res: Response) => {
+    try {
+      const pageNumber = Math.max(1, Number(req.query?.pageNumber ?? 1) || 1);
+      const rawFileName = String(req.query?.fileName ?? 'notebook.pdf').trim();
+      const pdfBuffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body ?? '');
+
+      const validation = validateNotebookPdfBinary({
+        bytes: new Uint8Array(pdfBuffer),
+        fileName: rawFileName.toLowerCase().endsWith('.pdf') ? rawFileName : `${rawFileName}.pdf`,
+        mimeType: 'application/pdf',
+      });
+      if (!validation.ok) {
+        res.status(400).json({ ok: false, error: validation.error });
+        return;
+      }
+
+      try {
+        const pngBuf = await renderPdfPageToPngBuffer(pdfBuffer, pageNumber);
+        res.json({
+          ok: true,
+          pageNumber,
+          mimeType: 'image/png',
+          base64Data: `data:image/png;base64,${pngBuf.toString('base64')}`,
+          byteSize: pngBuf.length,
+          renderedAsImage: true,
+        });
+      } catch {
+        // Fallback: pass single-page PDF directly into existing OCR route (supports PDF & PNG)
+        res.json({
+          ok: true,
+          pageNumber,
+          mimeType: 'application/pdf',
+          base64Data: `data:application/pdf;base64,${pdfBuffer.toString('base64')}`,
+          byteSize: pdfBuffer.length,
+          renderedAsImage: false,
+        });
+      }
+    } catch (err: any) {
+      res.status(500).json({
+        ok: false,
+        error: err?.message || 'Unable to render PDF page for OCR.',
+      });
+    }
+  }
+);
+
+// Stores the original binary PDF in private Supabase Storage (never Base64 in PostgreSQL JSONB)
+// and creates a processing session metadata record in new_notebook_pdf_sessions.
+app.post(
+  '/api/manufacturer/tools/new-notebook-pdf/sessions',
+  express.raw({ type: '*/*', limit: '26mb' }),
+  async (req: Request, res: Response) => {
+    try {
+      const rawFileName = String(req.query?.fileName ?? 'notebook.pdf').trim();
+      const totalPages = Math.max(1, Number(req.query?.totalPages ?? 1) || 1);
+      const pdfBuffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body ?? '');
+
+      const validation = validateNotebookPdfBinary({
+        bytes: new Uint8Array(pdfBuffer),
+        fileName: rawFileName.toLowerCase().endsWith('.pdf') ? rawFileName : `${rawFileName}.pdf`,
+        mimeType: 'application/pdf',
+      });
+      if (!validation.ok) {
+        res.status(400).json({ ok: false, error: validation.error });
+        return;
+      }
+
+      const sessionId = `nbpdf-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+      const supabaseAdmin = getSupabaseAdminClient();
+      const authHeader = req.headers.authorization || '';
+      const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+
+      let callerId: string | null = null;
+      if (supabaseAdmin && token) {
+        const { data: userData } = await supabaseAdmin.auth.getUser(token);
+        callerId = userData?.user?.id ?? null;
+      }
+
+      if (!supabaseAdmin || !callerId) {
+        res.status(201).json({
+          ok: true,
+          sessionId,
+          storagePath: null,
+          storedInSupabase: false,
+        });
+        return;
+      }
+
+      await ensurePrivateNotebookPdfBucket(supabaseAdmin);
+      const safeName = rawFileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || 'notebook.pdf';
+      const storagePath = `${callerId}/${sessionId}/${safeName}`;
+
+      let uploadedPath: string | null = null;
+      const upRes = await supabaseAdmin.storage
+        .from(NOTEBOOK_PDF_BUCKET)
+        .upload(storagePath, pdfBuffer, {
+          contentType: 'application/pdf',
+          upsert: false,
+        });
+      if (!upRes.error) {
+        uploadedPath = storagePath;
+      }
+
+      const nowIso = new Date().toISOString();
+      const insRes = await supabaseAdmin.from('new_notebook_pdf_sessions').insert({
+        id: sessionId,
+        manufacturer_user_id: callerId,
+        source_file_name: safeName,
+        storage_path: uploadedPath,
+        file_size_bytes: pdfBuffer.length,
+        total_pages: totalPages,
+        completed_pages: 0,
+        failed_pages: 0,
+        extracted_record_count: 0,
+        review_required_count: 0,
+        processing_status: 'processing',
+        page_results: [],
+        created_at: nowIso,
+        updated_at: nowIso,
+      });
+
+      res.status(201).json({
+        ok: true,
+        sessionId,
+        storagePath: uploadedPath,
+        storedInSupabase: !insRes.error,
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to create PDF extraction session.' });
+    }
+  }
+);
+
+app.patch(
+  '/api/manufacturer/tools/new-notebook-pdf/sessions/:id',
+  express.json({ limit: '512kb' }),
+  async (req: Request, res: Response) => {
+    try {
+      const sessionId = String(req.params.id ?? '').trim();
+      const supabaseAdmin = getSupabaseAdminClient();
+      const authHeader = req.headers.authorization || '';
+      const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+
+      if (!supabaseAdmin || !token || !sessionId) {
+        res.json({ ok: true, persisted: false });
+        return;
+      }
+
+      const { data: userData } = await supabaseAdmin.auth.getUser(token);
+      const callerId = userData?.user?.id;
+      if (!callerId) {
+        res.status(401).json({ ok: false, error: 'Invalid authentication session.' });
+        return;
+      }
+
+      const body = req.body ?? {};
+      const allowedStatus = new Set([
+        'queued',
+        'processing',
+        'completed',
+        'completed_with_errors',
+        'failed',
+      ]);
+      const status = allowedStatus.has(String(body.processingStatus))
+        ? String(body.processingStatus)
+        : 'processing';
+
+      const updRes = await supabaseAdmin
+        .from('new_notebook_pdf_sessions')
+        .update({
+          completed_pages: Math.max(0, Number(body.completedPages) || 0),
+          failed_pages: Math.max(0, Number(body.failedPages) || 0),
+          extracted_record_count: Math.max(0, Number(body.extractedRecordCount) || 0),
+          review_required_count: Math.max(0, Number(body.reviewRequiredCount) || 0),
+          processing_status: status,
+          page_results: Array.isArray(body.pageResults) ? body.pageResults : [],
+          linked_digitization_id: body.linkedDigitizationId ? String(body.linkedDigitizationId) : null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', sessionId)
+        .eq('manufacturer_user_id', callerId);
+
+      res.json({ ok: true, persisted: !updRes.error });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to update PDF extraction session.' });
+    }
+  }
+);
+
+// Razorpay webhook and Express Razorpay payment processing have been retired.
+// Both Customer and B2B Razorpay payments operate exclusively via Supabase Edge Functions.
+
 app.use('/api', express.json({ limit: '64kb' }));
 
 app.get('/api/health', (_req: Request, res: Response) => {
   const supabaseAdmin = getSupabaseAdminClient();
-  const rzpCreds = resolveRazorpayCredentials();
   res.json({
     ok: true,
     inviteServiceConfigured: Boolean(supabaseAdmin),
     geminiConfigured: Boolean(getGeminiApiKey()),
-    razorpayConfigured: rzpCreds.diagnostics.configured,
-    razorpayMode: rzpCreds.diagnostics.mode,
-    razorpayKeyPrefix: rzpCreds.diagnostics.keyPrefix,
+    razorpayBackend: 'supabase-edge-functions',
+    webhookEnabled: false,
   });
 });
 
@@ -1292,40 +1667,7 @@ app.post('/api/shop/fefo-checkout', async (req: Request, res: Response) => {
   }
 });
 
-interface PendingRazorpayCheckout {
-  orderId: string;
-  userId: string;
-  address: string;
-  dateLabel: string;
-  expectedDate: string;
-  items: RazorpayHelpers.NormalizedOrderItem[];
-  subtotal: number;
-  discount: number;
-  tax: number;
-  total: number;
-  amountInPaise: number;
-  timeline: Array<{ label: string; timestamp: string; completed: boolean; current?: boolean }>;
-  createdAtMs: number;
-}
-
-const pendingRazorpayCheckouts = new Map<string, PendingRazorpayCheckout>();
-
-function prunePendingRazorpayCheckouts(): void {
-  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-  for (const [key, entry] of pendingRazorpayCheckouts.entries()) {
-    if (entry.createdAtMs < cutoff) {
-      pendingRazorpayCheckouts.delete(key);
-    }
-  }
-}
-
-function getRazorpayOrderDbClients(supabaseAdmin: SupabaseClient, token: string): SupabaseClient[] {
-  const clients: SupabaseClient[] = [];
-  const userClient = getSupabaseUserClient(token);
-  if (supabaseAdmin) clients.push(supabaseAdmin);
-  if (userClient) clients.push(userClient);
-  return clients;
-}
+// Pending Razorpay checkouts and payment processing moved to Supabase Edge Functions.
 
 async function fetchLiveProductStockMetrics(
   supabaseAdmin: SupabaseClient | null,
@@ -1875,642 +2217,8 @@ app.post('/api/stock-availability/customer/validate-cart', async (req: Request, 
   }
 });
 
-app.post('/api/razorpay/create-order', async (req: Request, res: Response) => {
-  try {
-    const supabaseAdmin = getSupabaseAdminClient();
-    if (!supabaseAdmin) {
-      res.status(503).json({ ok: false, error: 'Supabase database service not configured.' });
-      return;
-    }
-    const authHeader = req.headers.authorization || '';
-    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
-    if (!token) {
-      res.status(401).json({ ok: false, error: 'Authenticated customer session required.' });
-      return;
-    }
-    const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(token);
-    if (userErr || !userData.user) {
-      res.status(401).json({ ok: false, error: 'Invalid or expired customer session.' });
-      return;
-    }
-
-    const rzpCreds = resolveRazorpayCredentials();
-    if (!rzpCreds.diagnostics.configured) {
-      res.status(503).json({
-        ok: false,
-        error:
-          'Razorpay credentials are not configured on the server. Add valid RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET secrets and restart the server.',
-      });
-      return;
-    }
-
-    const dbClients = getRazorpayOrderDbClients(supabaseAdmin, token);
-    const userId = userData.user.id;
-    const address =
-      typeof req.body?.address === 'string' && req.body.address.trim()
-        ? req.body.address.trim()
-        : 'Default Delivery Address';
-    const promoCode = typeof req.body?.promoCode === 'string' ? req.body.promoCode.trim() : '';
-    const bodyItems = Array.isArray(req.body?.items) ? req.body.items : [];
-
-    let cartItems = bodyItems;
-    if (cartItems.length === 0) {
-      for (const client of dbClients) {
-        const { data: dbCart, error: cartErr } = await client
-          .from('customer_cart_items')
-          .select('*')
-          .eq('user_id', userId);
-        if (!cartErr && dbCart && dbCart.length > 0) {
-          cartItems = dbCart.map((item: any) => ({
-            productId: item.product_id,
-            name: item.name,
-            maker: item.maker || 'MA INTI PACHALLU',
-            sizeLabel: item.size_label,
-            unitPrice: Number(item.unit_price),
-            quantity: Number(item.quantity),
-            image: item.image || '',
-          }));
-          break;
-        }
-        if (cartErr && !isPermissionDeniedError(cartErr.message, cartErr.code)) {
-          break;
-        }
-      }
-    }
-
-    let totals: RazorpayHelpers.RazorpayOrderTotals;
-    try {
-      totals = computeRazorpayOrderTotals(cartItems, promoCode);
-    } catch (calcErr: any) {
-      res.status(400).json({ ok: false, error: calcErr?.message || 'Invalid cart items for checkout.' });
-      return;
-    }
-
-    // Live Out of Stock guard: reject checkout if any cart item was marked Out of Stock
-    try {
-      const liveProducts = await fetchLiveProductStockMetrics(supabaseAdmin);
-      const stockValidation = validateCartAvailability(
-        totals.items.map((i) => ({
-          productId: i.productId,
-          name: i.name,
-          sizeLabel: i.sizeLabel,
-          quantity: i.quantity,
-        })),
-        liveProducts.map((p: any) => ({
-          id: p.id,
-          name: p.name,
-          isAvailable: p.isAvailable,
-          manualOutOfStock: p.manualOutOfStock,
-          activeBatchStockJars: p.hasTrackedFinishedLots ? p.saleableFinishedJars : undefined,
-        }))
-      );
-      if (!stockValidation.valid) {
-        res.status(409).json({
-          ok: false,
-          code: 'PRODUCT_OUT_OF_STOCK',
-          error:
-            stockValidation.summaryMessage ||
-            'One or more items in your cart are currently Out of Stock.',
-          unavailableItems: stockValidation.unavailableItems,
-        });
-        return;
-      }
-    } catch (availErr: any) {
-      console.warn('[razorpay/create-order] Stock availability pre-check warning:', availErr?.message);
-    }
-
-    const orderId = `PP-C-${Math.floor(290000 + Math.random() * 90000)}`;
-    const credentials = Buffer.from(`${rzpCreds.keyId}:${rzpCreds.keySecret}`).toString('base64');
-
-    const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
-      method: 'POST',
-      headers: {
-        Authorization: `Basic ${credentials}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        amount: totals.amountInPaise,
-        currency: 'INR',
-        receipt: orderId,
-        notes: { user_id: userId, picklepro_order_id: orderId },
-      }),
-    });
-
-    const rzpData: any = await rzpRes.json().catch(() => null);
-    if (!rzpRes.ok || !rzpData?.id) {
-      const rzpDesc =
-        rzpData?.error?.description ||
-        rzpData?.error?.reason ||
-        `Razorpay returned HTTP ${rzpRes.status}.`;
-      console.error(
-        `[razorpay/create-order] Razorpay Orders API rejected request (status=${rzpRes.status}, code=${rzpData?.error?.code || 'unknown'}, field=${rzpData?.error?.field || 'none'}, keyPrefix=${rzpCreds.diagnostics.keyPrefix || 'none'}): ${rzpDesc}`
-      );
-      res.status(rzpRes.status === 401 ? 502 : 400).json({
-        ok: false,
-        error: `Razorpay order creation failed: ${rzpDesc}`,
-      });
-      return;
-    }
-
-    const razorpayOrderId = String(rzpData.id);
-    const dateLabel = new Date().toISOString().split('T')[0];
-    const expectedDate = new Date(Date.now() + 5 * 86400000).toISOString().split('T')[0];
-    const initialTimeline = [
-      { label: 'Order placed', timestamp: 'Just now', completed: true },
-      { label: 'Awaiting payment verification', timestamp: 'Pending', completed: false, current: true },
-    ];
-
-    prunePendingRazorpayCheckouts();
-    pendingRazorpayCheckouts.set(razorpayOrderId, {
-      orderId,
-      userId,
-      address,
-      dateLabel,
-      expectedDate,
-      items: totals.items,
-      subtotal: totals.subtotal,
-      discount: totals.discount,
-      tax: totals.tax,
-      total: totals.total,
-      amountInPaise: totals.amountInPaise,
-      timeline: initialTimeline,
-      createdAtMs: Date.now(),
-    });
-
-    let insertedClient: SupabaseClient | null = null;
-    let lastInsertErr: { message?: string; code?: string } | null = null;
-
-    for (const client of dbClients) {
-      const { error: insErr } = await client.from('customer_orders').insert({
-        id: orderId,
-        user_id: userId,
-        date_label: dateLabel,
-        status: 'PENDING',
-        payment_status: 'PENDING',
-        expected_date: expectedDate,
-        items: totals.items,
-        subtotal: totals.subtotal,
-        discount: totals.discount,
-        tax: totals.tax,
-        total: totals.total,
-        address,
-        payment_method: 'Razorpay',
-        razorpay_order_id: razorpayOrderId,
-        timeline: initialTimeline,
-      });
-
-      if (!insErr) {
-        insertedClient = client;
-        lastInsertErr = null;
-        break;
-      }
-
-      lastInsertErr = insErr;
-      if (isPermissionDeniedError(insErr.message, insErr.code)) {
-        continue;
-      }
-      if (
-        isCustomerOrdersCheckConstraintError(insErr.message) ||
-        isMissingPaymentColumnError(insErr.message)
-      ) {
-        console.warn(
-          '[razorpay/create-order] Pending customer_orders insert deferred until payment verification due to schema constraint:',
-          insErr.message
-        );
-        lastInsertErr = null;
-        break;
-      }
-      console.error('[razorpay/create-order] Failed to save pending order:', insErr.message);
-      res.status(500).json({ ok: false, error: `Unable to initialize order record: ${insErr.message}` });
-      return;
-    }
-
-    if (lastInsertErr && isPermissionDeniedError(lastInsertErr.message, lastInsertErr.code)) {
-      console.warn(
-        '[razorpay/create-order] Pending customer_orders insert deferred until payment verification due to table permissions:',
-        lastInsertErr.message
-      );
-    }
-
-    if (insertedClient) {
-      for (const item of totals.items) {
-        const { error: itemErr } = await insertedClient.from('order_items').upsert(
-          {
-            order_id: orderId,
-            product_id: item.productId,
-            product_name: item.name,
-            maker: item.maker,
-            size_label: item.sizeLabel,
-            unit_price: item.unitPrice,
-            quantity: item.quantity,
-            image: item.image,
-          },
-          { onConflict: 'order_id,product_id,size_label' }
-        );
-        if (itemErr) {
-          console.warn('[razorpay/create-order] Non-fatal order_items upsert skipped:', itemErr.message);
-          break;
-        }
-      }
-    }
-
-    res.json({
-      ok: true,
-      orderId,
-      razorpayOrderId,
-      amount: totals.amountInPaise,
-      currency: 'INR',
-      keyId: rzpCreds.keyId,
-    });
-  } catch (err: any) {
-    res.status(500).json({ ok: false, error: err?.message || 'Razorpay order creation failed.' });
-  }
-});
-
-app.post('/api/razorpay/verify-payment', async (req: Request, res: Response) => {
-  try {
-    const supabaseAdmin = getSupabaseAdminClient();
-    if (!supabaseAdmin) {
-      res.status(503).json({ ok: false, error: 'Supabase database service not configured.' });
-      return;
-    }
-    const authHeader = req.headers.authorization || '';
-    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
-    if (!token) {
-      res.status(401).json({ ok: false, error: 'Authenticated customer session required.' });
-      return;
-    }
-    const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(token);
-    if (userErr || !userData.user) {
-      res.status(401).json({ ok: false, error: 'Invalid or expired customer session.' });
-      return;
-    }
-
-    const rzpCreds = resolveRazorpayCredentials();
-    if (!rzpCreds.diagnostics.configured) {
-      res.status(503).json({ ok: false, error: 'Razorpay server secret is not configured.' });
-      return;
-    }
-
-    const dbClients = getRazorpayOrderDbClients(supabaseAdmin, token);
-    const userId = userData.user.id;
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature, orderId } = req.body ?? {};
-
-    if (
-      typeof razorpay_order_id !== 'string' ||
-      !razorpay_order_id.trim() ||
-      typeof razorpay_payment_id !== 'string' ||
-      !razorpay_payment_id.trim() ||
-      typeof razorpay_signature !== 'string' ||
-      !razorpay_signature.trim() ||
-      typeof orderId !== 'string' ||
-      !orderId.trim()
-    ) {
-      res.status(400).json({
-        ok: false,
-        error: 'Missing required payment verification parameters (order ID, payment ID, and signature).',
-      });
-      return;
-    }
-
-    const signatureValid = verifyRazorpaySignature({
-      razorpayOrderId: razorpay_order_id,
-      razorpayPaymentId: razorpay_payment_id,
-      razorpaySignature: razorpay_signature,
-      keySecret: rzpCreds.keySecret,
-    });
-
-    if (!signatureValid) {
-      res.status(400).json({ ok: false, error: 'Invalid payment signature verification failed.' });
-      return;
-    }
-
-    let orderRow: any = null;
-    for (const client of dbClients) {
-      const { data, error: ordErr } = await client
-        .from('customer_orders')
-        .select('*')
-        .eq('id', orderId)
-        .maybeSingle();
-
-      if (!ordErr) {
-        orderRow = data ?? null;
-        break;
-      }
-      if (isPermissionDeniedError(ordErr.message, ordErr.code)) {
-        continue;
-      }
-      if (!isMissingPaymentColumnError(ordErr.message)) {
-        res.status(500).json({ ok: false, error: ordErr.message });
-        return;
-      }
-    }
-
-    const pendingSnapshot = pendingRazorpayCheckouts.get(razorpay_order_id);
-    let rzpFetchedAmountTotal = 0;
-
-    if (orderRow) {
-      if (orderRow.user_id !== userId) {
-        res.status(403).json({ ok: false, error: 'Unauthorized access to order.' });
-        return;
-      }
-      if (orderRow.razorpay_order_id && orderRow.razorpay_order_id !== razorpay_order_id) {
-        res.status(400).json({ ok: false, error: 'Razorpay order ID mismatch for this order.' });
-        return;
-      }
-    } else if (pendingSnapshot) {
-      if (pendingSnapshot.userId !== userId || pendingSnapshot.orderId !== orderId) {
-        res.status(403).json({ ok: false, error: 'Unauthorized access to pending checkout order.' });
-        return;
-      }
-    } else {
-      const credentials = Buffer.from(`${rzpCreds.keyId}:${rzpCreds.keySecret}`).toString('base64');
-      const rzpOrderRes = await fetch(
-        `https://api.razorpay.com/v1/orders/${encodeURIComponent(razorpay_order_id)}`,
-        {
-          method: 'GET',
-          headers: { Authorization: `Basic ${credentials}` },
-        }
-      );
-      const rzpOrderData: any = await rzpOrderRes.json().catch(() => null);
-      if (
-        !rzpOrderRes.ok ||
-        rzpOrderData?.notes?.user_id !== userId ||
-        rzpOrderData?.notes?.picklepro_order_id !== orderId
-      ) {
-        res.status(404).json({ ok: false, error: `Order (${orderId}) not found.` });
-        return;
-      }
-      if (typeof rzpOrderData?.amount === 'number') {
-        rzpFetchedAmountTotal = Math.round(rzpOrderData.amount / 100);
-      }
-    }
-
-    const nowIso = new Date().toISOString();
-    const baseTimeline = Array.isArray(orderRow?.timeline)
-      ? orderRow.timeline.map((step: any) => ({ ...step, current: false }))
-      : pendingSnapshot?.timeline.map((step) => ({ ...step, current: false })) ?? [
-          { label: 'Order placed', timestamp: 'Just now', completed: true, current: false },
-        ];
-    const verifiedTimeline = [
-      ...baseTimeline,
-      { label: 'Payment verified via Razorpay', timestamp: 'Just now', completed: true, current: true },
-    ];
-
-    const snap = pendingSnapshot;
-    const dateLabel = orderRow?.date_label || snap?.dateLabel || nowIso.split('T')[0];
-    const expectedDate =
-      orderRow?.expected_date || snap?.expectedDate || new Date(Date.now() + 5 * 86400000).toISOString().split('T')[0];
-    const items = Array.isArray(orderRow?.items) ? orderRow.items : snap?.items || [];
-    const subtotal = Number(orderRow?.subtotal ?? snap?.subtotal ?? rzpFetchedAmountTotal);
-    const discount = Number(orderRow?.discount ?? snap?.discount ?? 0);
-    const tax = Number(orderRow?.tax ?? snap?.tax ?? 0);
-    const total = Number(orderRow?.total ?? snap?.total ?? rzpFetchedAmountTotal);
-    const address = orderRow?.address || snap?.address || 'Default Delivery Address';
-
-    let finalRow: any = null;
-    let persistenceClient: SupabaseClient | null = null;
-    let lastDbErr: { message?: string; code?: string } | null = null;
-
-    if (orderRow) {
-      for (const client of dbClients) {
-        const updateWithPaymentCols = await client
-          .from('customer_orders')
-          .update({
-            payment_status: 'SUCCESS',
-            status: 'CONFIRMED',
-            payment_method: 'Razorpay (Online)',
-            razorpay_order_id,
-            razorpay_payment_id,
-            paid_at: nowIso,
-            timeline: verifiedTimeline,
-          })
-          .eq('id', orderId)
-          .select('*')
-          .maybeSingle();
-
-        if (!updateWithPaymentCols.error) {
-          finalRow = updateWithPaymentCols.data;
-          persistenceClient = client;
-          lastDbErr = null;
-          break;
-        }
-        if (isMissingPaymentColumnError(updateWithPaymentCols.error.message)) {
-          const fallbackUpdate = await client
-            .from('customer_orders')
-            .update({
-              status: 'CONFIRMED',
-              payment_method: 'Razorpay (Online)',
-              timeline: verifiedTimeline,
-            })
-            .eq('id', orderId)
-            .select('*')
-            .maybeSingle();
-          if (!fallbackUpdate.error) {
-            finalRow = fallbackUpdate.data;
-            persistenceClient = client;
-            lastDbErr = null;
-            break;
-          }
-          lastDbErr = fallbackUpdate.error;
-          if (isPermissionDeniedError(fallbackUpdate.error.message, fallbackUpdate.error.code)) {
-            continue;
-          }
-          res.status(500).json({ ok: false, error: fallbackUpdate.error.message });
-          return;
-        }
-        lastDbErr = updateWithPaymentCols.error;
-        if (isPermissionDeniedError(updateWithPaymentCols.error.message, updateWithPaymentCols.error.code)) {
-          continue;
-        }
-        res.status(500).json({ ok: false, error: updateWithPaymentCols.error.message });
-        return;
-      }
-    } else {
-      for (const client of dbClients) {
-        const insertWithPaymentCols = await client
-          .from('customer_orders')
-          .insert({
-            id: orderId,
-            user_id: userId,
-            date_label: dateLabel,
-            status: 'CONFIRMED',
-            payment_status: 'SUCCESS',
-            expected_date: expectedDate,
-            items,
-            subtotal,
-            discount,
-            tax,
-            total,
-            address,
-            payment_method: 'Razorpay (Online)',
-            razorpay_order_id,
-            razorpay_payment_id,
-            paid_at: nowIso,
-            timeline: verifiedTimeline,
-          })
-          .select('*')
-          .maybeSingle();
-
-        if (!insertWithPaymentCols.error) {
-          finalRow = insertWithPaymentCols.data;
-          persistenceClient = client;
-          lastDbErr = null;
-          break;
-        }
-        if (isMissingPaymentColumnError(insertWithPaymentCols.error.message)) {
-          const fallbackInsert = await client
-            .from('customer_orders')
-            .insert({
-              id: orderId,
-              user_id: userId,
-              date_label: dateLabel,
-              status: 'CONFIRMED',
-              expected_date: expectedDate,
-              items,
-              subtotal,
-              discount,
-              tax,
-              total,
-              address,
-              payment_method: 'Razorpay (Online)',
-              timeline: verifiedTimeline,
-            })
-            .select('*')
-            .maybeSingle();
-          if (!fallbackInsert.error) {
-            finalRow = fallbackInsert.data;
-            persistenceClient = client;
-            lastDbErr = null;
-            break;
-          }
-          lastDbErr = fallbackInsert.error;
-          if (isPermissionDeniedError(fallbackInsert.error.message, fallbackInsert.error.code)) {
-            continue;
-          }
-          res.status(500).json({ ok: false, error: fallbackInsert.error.message });
-          return;
-        }
-        lastDbErr = insertWithPaymentCols.error;
-        if (isPermissionDeniedError(insertWithPaymentCols.error.message, insertWithPaymentCols.error.code)) {
-          continue;
-        }
-        res.status(500).json({ ok: false, error: insertWithPaymentCols.error.message });
-        return;
-      }
-    }
-
-    if (!finalRow && lastDbErr && isPermissionDeniedError(lastDbErr.message, lastDbErr.code)) {
-      for (const client of dbClients) {
-        const { data: rpcRow, error: rpcErr } = await client.rpc('confirm_razorpay_order_payment', {
-          p_razorpay_order_id: razorpay_order_id,
-          p_razorpay_payment_id: razorpay_payment_id,
-          p_payment_method: 'Razorpay (Online)',
-        });
-        if (!rpcErr && rpcRow) {
-          finalRow = rpcRow;
-          persistenceClient = client;
-          lastDbErr = null;
-          break;
-        }
-      }
-      if (!finalRow) {
-        console.warn(
-          '[razorpay/verify-payment] Order payment verified cryptographically, but customer_orders persistence was blocked by database permissions:',
-          lastDbErr?.message
-        );
-      }
-    }
-
-    if (persistenceClient && items.length > 0) {
-      for (const item of items) {
-        const { error: itemErr } = await persistenceClient.from('order_items').upsert(
-          {
-            order_id: orderId,
-            product_id: item.productId,
-            product_name: item.name,
-            maker: item.maker,
-            size_label: item.sizeLabel,
-            unit_price: item.unitPrice,
-            quantity: item.quantity,
-            image: item.image,
-          },
-          { onConflict: 'order_id,product_id,size_label' }
-        );
-        if (itemErr) break;
-      }
-    }
-
-    // Enrich verified Razorpay order with Manufacturer assignment, atomic stock reservation,
-    // authoritative invoice snapshot, and deduplicated Customer + Manufacturer notifications.
-    try {
-      const adminOrPersist = supabaseAdmin ?? persistenceClient;
-      if (adminOrPersist) {
-        await enrichVerifiedRazorpayOrder(adminOrPersist, {
-          orderId,
-          customerUser: userData.user,
-          address,
-          items,
-          subtotal,
-          discount,
-          tax,
-          total,
-          razorpayPaymentId: razorpay_payment_id,
-          nowIso,
-        });
-      }
-    } catch (enrichErr: any) {
-      console.warn('[razorpay/verify-payment] Post-verification order enrichment warning:', enrichErr?.message);
-    }
-
-    pendingRazorpayCheckouts.delete(razorpay_order_id);
-    for (const client of dbClients) {
-      const { error: clearErr } = await client.from('customer_cart_items').delete().eq('user_id', userId);
-      if (!clearErr) break;
-      if (!isPermissionDeniedError(clearErr.message, clearErr.code)) break;
-    }
-
-    const resolvedOrder = finalRow
-      ? {
-          id: finalRow.id,
-          date: finalRow.date_label,
-          status: finalRow.status,
-          expectedDate: finalRow.expected_date,
-          items: Array.isArray(finalRow.items) ? finalRow.items : [],
-          subtotal: Number(finalRow.subtotal ?? 0),
-          discount: Number(finalRow.discount ?? 0),
-          tax: Number(finalRow.tax ?? 0),
-          total: Number(finalRow.total ?? 0),
-          address: finalRow.address,
-          paymentMethod: finalRow.payment_method,
-          timeline: Array.isArray(finalRow.timeline) ? finalRow.timeline : verifiedTimeline,
-        }
-      : {
-          id: orderId,
-          date: dateLabel,
-          status: 'CONFIRMED',
-          expectedDate,
-          items,
-          subtotal,
-          discount,
-          tax,
-          total,
-          address,
-          paymentMethod: 'Razorpay (Online)',
-          timeline: verifiedTimeline,
-        };
-
-    res.json({
-      ok: true,
-      orderId,
-      paymentStatus: 'SUCCESS',
-      persisted: Boolean(finalRow),
-      order: resolvedOrder,
-    });
-  } catch (err: any) {
-    res.status(500).json({ ok: false, error: err?.message || 'Payment verification failed.' });
-  }
-});
+// Customer Razorpay order creation and payment verification have migrated to
+// Supabase Edge Functions (`create-payment-order`, `verify-payment`, `check-payment-status`).
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -2531,13 +2239,7 @@ app.get(
           .from('supplier_ingredients')
           .select('*')
           .order('created_at', { ascending: false }),
-        supabaseAdmin
-          .from('fpo_product_listings')
-          .select('*')
-          .in('status', ['ACTIVE', 'LOW_STOCK'])
-          .gt('available_quantity', 0)
-          .gte('expires_at', todayIso)
-          .order('created_at', { ascending: false }),
+        Promise.resolve({ data: [] as any[], error: null }),
         supabaseAdmin
           .from('quality_records')
           .select('*')
@@ -2704,12 +2406,7 @@ app.post(
           .select('id, fpo_id, status')
           .eq('request_id', reqRow.id)
           .in('fpo_id', candidateFpoIds),
-        candidateListingIds.length > 0
-          ? supabaseAdmin
-              .from('fpo_product_listings')
-              .select('id')
-              .in('id', candidateListingIds)
-          : Promise.resolve({ data: [] as any[], error: null }),
+        Promise.resolve({ data: [] as any[], error: null }),
       ]);
 
       const supplierById = new Map<string, any>(
@@ -3787,7 +3484,10 @@ function validateServerIngredientBody(body: any) {
 // STRICTLY PRIVATE PARTICIPANT BUSINESS CHAT ROUTES (REUSES EXISTING TABLES)
 // ----------------------------------------------------------------------------
 
-function mapConvRowToClient(row: any, names: Map<string, { supplierName: string; manufacturerName: string; fullName: string }>) {
+function mapConvRowToClient(
+  row: any,
+  names: Map<string, { supplierName: string; manufacturerName: string; fullName: string; verificationStatus?: string }>
+) {
   const mfgId = String(row.manufacturer_user_id ?? '');
   const supId = String(row.supplier_user_id ?? '');
   const mfgInfo = names.get(mfgId);
@@ -3804,29 +3504,286 @@ function mapConvRowToClient(row: any, names: Map<string, { supplierName: string;
     String(row.supplier_name ?? '').trim() ||
     supInfo?.fullName ||
     'Supplier Partner';
+  const requestId = String(row.request_id ?? 'DIRECT');
+  const lastPreview = String(row.last_message_preview ?? row.last_message ?? '').trim() || undefined;
+  const lastMsgAt = String(row.last_message_at ?? row.updated_at ?? new Date().toISOString());
 
   return {
     id: String(row.id),
     manufacturerUserId: mfgId,
     manufacturerName: resolvedMfgName,
+    manufacturerVerified:
+      String(mfgInfo?.verificationStatus ?? '').toLowerCase() === 'approved' ||
+      String(mfgInfo?.verificationStatus ?? '').toLowerCase() === 'verified',
     supplierUserId: supId,
     supplierName: resolvedSupName,
-    requestId: String(row.request_id ?? ''),
-    ingredientName: String(row.ingredient_name ?? ''),
+    supplierVerified:
+      String(supInfo?.verificationStatus ?? '').toLowerCase() === 'verified' ||
+      String(supInfo?.verificationStatus ?? '').toLowerCase() === 'approved',
+    requestId,
+    isDirectChat: requestId === 'DIRECT',
+    ingredientName: String(row.ingredient_name ?? (requestId === 'DIRECT' ? 'Direct Business Chat' : 'Raw Material')),
     requiredQuantity: Number(row.required_quantity ?? 0),
     unit: String(row.unit ?? 'kg'),
     deliveryLocation: String(row.delivery_location ?? ''),
-    ingredientListingId: row.ingredient_listing_id ? String(row.ingredient_listing_id) : undefined,
-    requirementId: row.requirement_id ? String(row.requirement_id) : undefined,
-    desiredPurchaseDate: row.desired_purchase_date ? String(row.desired_purchase_date) : undefined,
-    desiredDeliveryDate: row.desired_delivery_date ? String(row.desired_delivery_date) : undefined,
-    godownName: row.godown_name ? String(row.godown_name) : undefined,
-    supplierCity: row.supplier_city ? String(row.supplier_city) : undefined,
-    supplierState: row.supplier_state ? String(row.supplier_state) : undefined,
-    lastMessage: row.last_message ? String(row.last_message) : undefined,
-    updatedAt: String(row.updated_at ?? new Date().toISOString()),
+    ingredientListingId: row.ingredient_listing_id ? String(row.ingredient_listing_id) : null,
+    requirementId: row.requirement_id ? String(row.requirement_id) : null,
+    desiredPurchaseDate: row.desired_purchase_date ? String(row.desired_purchase_date) : null,
+    desiredDeliveryDate: row.desired_delivery_date ? String(row.desired_delivery_date) : null,
+    godownName: row.godown_name ? String(row.godown_name) : null,
+    supplierCity: row.supplier_city ? String(row.supplier_city) : null,
+    supplierState: row.supplier_state ? String(row.supplier_state) : null,
+    conversationStatus: row.conversation_status === 'archived' ? ('archived' as const) : ('active' as const),
+    lastMessageId: row.last_message_id ? String(row.last_message_id) : null,
+    lastMessage: lastPreview,
+    lastMessagePreview: lastPreview,
+    lastMessageAt: lastMsgAt,
+    updatedAt: String(row.updated_at ?? lastMsgAt),
+    createdAt: row.created_at ? String(row.created_at) : String(row.updated_at ?? lastMsgAt),
   };
 }
+
+function mapChatQuotationRow(row: any): BusinessChatRules.BusinessChatQuotation {
+  return {
+    id: String(row.id),
+    conversationId: String(row.conversation_id),
+    requirementId: row.requirement_id ? String(row.requirement_id) : null,
+    manufacturerUserId: String(row.manufacturer_user_id),
+    supplierUserId: String(row.supplier_user_id),
+    materialName: String(row.material_name ?? ''),
+    requiredQuantity: Number(row.required_quantity ?? 0),
+    unit: String(row.unit ?? 'kg'),
+    requiredGrade: String(row.required_grade ?? 'Premium'),
+    expectedPrice: row.expected_price != null ? Number(row.expected_price) : null,
+    purchaseDate: row.purchase_date ? String(row.purchase_date) : null,
+    expectedDeliveryDate: row.expected_delivery_date ? String(row.expected_delivery_date) : null,
+    additionalRequirements: row.additional_requirements ? String(row.additional_requirements) : null,
+    specAttachmentPath: row.spec_attachment_path ? String(row.spec_attachment_path) : null,
+    specAttachmentName: row.spec_attachment_name ? String(row.spec_attachment_name) : null,
+    specAttachmentMimeType: row.spec_attachment_mime_type ? String(row.spec_attachment_mime_type) : null,
+    specAttachmentSize: row.spec_attachment_size != null ? Number(row.spec_attachment_size) : null,
+    quotedPricePerUnit: row.quoted_price_per_unit != null ? Number(row.quoted_price_per_unit) : null,
+    availableQuantity: row.available_quantity != null ? Number(row.available_quantity) : null,
+    quotedGrade: row.quoted_grade ? String(row.quoted_grade) : null,
+    deliveryCommitment: row.delivery_commitment ? String(row.delivery_commitment) : null,
+    additionalTerms: row.additional_terms ? String(row.additional_terms) : null,
+    quotePdfPath: row.quote_pdf_path ? String(row.quote_pdf_path) : null,
+    quotePdfName: row.quote_pdf_name ? String(row.quote_pdf_name) : null,
+    quotePdfMimeType: row.quote_pdf_mime_type ? String(row.quote_pdf_mime_type) : null,
+    quotePdfSize: row.quote_pdf_size != null ? Number(row.quote_pdf_size) : null,
+    status: normalizeQuotationStatus(row.status),
+    linkedPurchaseOrderId: row.linked_purchase_order_id ? String(row.linked_purchase_order_id) : null,
+    expiresAt: row.expires_at ? String(row.expires_at) : null,
+    createdAt: String(row.created_at ?? new Date().toISOString()),
+    updatedAt: String(row.updated_at ?? row.created_at ?? new Date().toISOString()),
+    respondedAt: row.responded_at ? String(row.responded_at) : null,
+    decidedAt: row.decided_at ? String(row.decided_at) : null,
+  };
+}
+
+function mapBusinessMessageRow(
+  m: any,
+  quotationsById?: Map<string, BusinessChatRules.BusinessChatQuotation>
+): BusinessChatRules.BusinessChatMessageRecord {
+  const createdIso = String(m.created_at ?? m.timestamp ?? new Date().toISOString());
+  const contentText = String(m.content ?? m.text ?? '');
+  const rawMsgType = String(m.message_type ?? '');
+  const metaCardType = m.metadata && typeof m.metadata === 'object' ? String(m.metadata.cardType ?? '') : '';
+  const messageType = (
+    metaCardType === 'payment_request'
+      ? 'payment_request'
+      : ['text', 'image', 'pdf', 'quotation_request', 'quotation_response', 'payment_request', 'system'].includes(
+          rawMsgType
+        )
+      ? rawMsgType
+      : 'text'
+  ) as BusinessChatRules.ChatMessageType;
+  const qId = m.quotation_id ? String(m.quotation_id) : null;
+  const deliveryStatus = (
+    ['sent', 'delivered', 'read'].includes(String(m.delivery_status ?? ''))
+      ? String(m.delivery_status)
+      : 'sent'
+  ) as BusinessChatRules.ChatDeliveryStatus;
+
+  return {
+    id: String(m.id),
+    conversationId: String(m.conversation_id),
+    senderId: String(m.sender_id),
+    senderRole: m.sender_role === 'supplier' ? 'supplier' : 'manufacturer',
+    messageType,
+    text: contentText,
+    content: contentText,
+    attachmentPath: m.attachment_path ? String(m.attachment_path) : null,
+    attachmentName: m.attachment_name ? String(m.attachment_name) : null,
+    attachmentMimeType: m.attachment_mime_type ? String(m.attachment_mime_type) : null,
+    attachmentSize: m.attachment_size != null ? Number(m.attachment_size) : null,
+    metadata: m.metadata && typeof m.metadata === 'object' ? m.metadata : {},
+    quotationId: qId,
+    quotation: qId && quotationsById ? quotationsById.get(qId) ?? null : null,
+    deliveryStatus,
+    createdAtIso: createdIso,
+    timestamp: new Date(createdIso).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    }),
+    editedAt: m.edited_at ? String(m.edited_at) : null,
+    deletedAt: m.deleted_at ? String(m.deleted_at) : null,
+  };
+}
+
+async function ensurePrivateBusinessChatBucket(supabaseAdmin: SupabaseClient): Promise<void> {
+  try {
+    const { data } = await supabaseAdmin.storage.getBucket(BUSINESS_CHAT_BUCKET);
+    if (data) return;
+    await supabaseAdmin.storage.createBucket(BUSINESS_CHAT_BUCKET, {
+      public: false,
+      fileSizeLimit: 26214400, // 25 MB
+      allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+    });
+  } catch {
+    // Bucket may already exist or creation handled via SQL migration
+  }
+}
+
+async function insertBusinessChatMessageRow(
+  supabaseAdmin: SupabaseClient,
+  payload: {
+    id: string;
+    conversationId: string;
+    senderId: string;
+    senderRole: 'manufacturer' | 'supplier';
+    messageType: BusinessChatRules.ChatMessageType;
+    content: string;
+    attachmentPath?: string | null;
+    attachmentName?: string | null;
+    attachmentMimeType?: string | null;
+    attachmentSize?: number | null;
+    metadata?: Record<string, any>;
+    quotationId?: string | null;
+    nowIso: string;
+  }
+) {
+  const fullInsert: Record<string, any> = {
+    id: payload.id,
+    conversation_id: payload.conversationId,
+    sender_id: payload.senderId,
+    sender_role: payload.senderRole,
+    text: payload.content,
+    content: payload.content,
+    message_type: payload.messageType,
+    attachment_path: payload.attachmentPath ?? null,
+    attachment_name: payload.attachmentName ?? null,
+    attachment_mime_type: payload.attachmentMimeType ?? null,
+    attachment_size: payload.attachmentSize ?? null,
+    metadata: payload.metadata ?? {},
+    quotation_id: payload.quotationId ?? null,
+    delivery_status: 'sent',
+    timestamp: payload.nowIso,
+    created_at: payload.nowIso,
+    updated_at: payload.nowIso,
+  };
+
+  let insRes = await supabaseAdmin
+    .from('new_business_messages')
+    .insert(fullInsert)
+    .select('*')
+    .single();
+
+  if (insRes.error && isHubMissingColumnErr(insRes.error)) {
+    insRes = await supabaseAdmin
+      .from('new_business_messages')
+      .insert({
+        id: payload.id,
+        conversation_id: payload.conversationId,
+        sender_id: payload.senderId,
+        sender_role: payload.senderRole,
+        text: payload.content,
+        timestamp: payload.nowIso,
+      })
+      .select('*')
+      .single();
+  }
+
+  if (!insRes.error && insRes.data) {
+    const preview = buildConversationPreview({
+      messageType: payload.messageType,
+      content: payload.content,
+      attachmentName: payload.attachmentName,
+    });
+    const updRes = await supabaseAdmin
+      .from('new_business_conversations')
+      .update({
+        last_message_id: payload.id,
+        last_message_preview: preview,
+        last_message: preview,
+        last_message_at: payload.nowIso,
+        updated_at: payload.nowIso,
+      })
+      .eq('id', payload.conversationId);
+    if (updRes.error && isHubMissingColumnErr(updRes.error)) {
+      const fallbackUpd = await supabaseAdmin
+        .from('new_business_conversations')
+        .update({ updated_at: payload.nowIso, last_message: preview })
+        .eq('id', payload.conversationId);
+      if (fallbackUpd.error && isHubMissingColumnErr(fallbackUpd.error)) {
+        await supabaseAdmin
+          .from('new_business_conversations')
+          .update({ updated_at: payload.nowIso })
+          .eq('id', payload.conversationId);
+      }
+    }
+  }
+
+  return insRes;
+}
+
+app.get(
+  '/api/business-chat/suppliers-directory',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const search = String(req.query?.search ?? '').trim().toLowerCase();
+
+      const { data: profiles, error } = await supabaseAdmin
+        .from('supplier_profiles')
+        .select('id, org_name, contact_person, city, district, state, verification_status, supplier_type')
+        .order('org_name', { ascending: true })
+        .limit(100);
+
+      if (error) {
+        res.status(500).json({ ok: false, error: error.message });
+        return;
+      }
+
+      const items = (profiles ?? [])
+        .filter((sp: any) => String(sp.id) !== callerId)
+        .map((sp: any) => ({
+          supplierUserId: String(sp.id),
+          businessName: String(sp.org_name || sp.contact_person || 'Registered Supplier'),
+          contactPerson: String(sp.contact_person ?? ''),
+          city: String(sp.city || sp.district || ''),
+          state: String(sp.state || ''),
+          supplierType: String(sp.supplier_type || 'Supplier'),
+          verified:
+            String(sp.verification_status ?? '').toLowerCase() === 'verified' ||
+            String(sp.verification_status ?? '').toLowerCase() === 'approved',
+        }))
+        .filter((s: any) =>
+          !search
+            ? true
+            : s.businessName.toLowerCase().includes(search) ||
+              s.city.toLowerCase().includes(search) ||
+              s.state.toLowerCase().includes(search)
+        );
+
+      res.json({ ok: true, suppliers: items });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to load supplier directory.' });
+    }
+  }
+);
 
 app.get(
   '/api/business-chat/conversations',
@@ -3836,40 +3793,52 @@ app.get(
       const supabaseAdmin = req.supabaseAdmin!;
       const callerId = req.callerUser!.id;
       const roleFilter = String(req.query?.role ?? '').trim().toLowerCase();
+      const statusFilter = String(req.query?.status ?? 'active').trim().toLowerCase();
 
-      let query = supabaseAdmin
-        .from('new_business_conversations')
-        .select('*')
-        .order('updated_at', { ascending: false });
+      const buildQuery = (orderCol: string, includeStatusFilter: boolean) => {
+        let q = supabaseAdmin
+          .from('new_business_conversations')
+          .select('*')
+          .order(orderCol, { ascending: false });
+        if (roleFilter === 'manufacturer') {
+          q = q.eq('manufacturer_user_id', callerId);
+        } else if (roleFilter === 'supplier') {
+          q = q.eq('supplier_user_id', callerId);
+        } else {
+          q = q.or(`manufacturer_user_id.eq.${callerId},supplier_user_id.eq.${callerId}`);
+        }
+        if (includeStatusFilter && (statusFilter === 'active' || statusFilter === 'archived')) {
+          q = q.eq('conversation_status', statusFilter);
+        }
+        return q;
+      };
 
-      if (roleFilter === 'manufacturer') {
-        query = query.eq('manufacturer_user_id', callerId);
-      } else if (roleFilter === 'supplier') {
-        query = query.eq('supplier_user_id', callerId);
-      } else {
-        query = query.or(`manufacturer_user_id.eq.${callerId},supplier_user_id.eq.${callerId}`);
+      let convRes = await buildQuery('last_message_at', true);
+      if (convRes.error && isHubMissingColumnErr(convRes.error)) {
+        convRes = await buildQuery('updated_at', false);
       }
 
-      const { data: convRows, error } = await query;
-      if (error) {
-        res.status(500).json({ ok: false, error: error.message });
+      if (convRes.error) {
+        res.status(500).json({ ok: false, error: convRes.error.message });
         return;
       }
 
-      const rows = convRows ?? [];
+      const rows = convRes.data ?? [];
       const partyIds = rows.flatMap((r: any) => [String(r.manufacturer_user_id), String(r.supplier_user_id)]);
       const names = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, partyIds);
 
-      // Fill missing last_message from new_business_messages if column wasn't populated
-      const convIds = rows.map((r: any) => String(r.id));
+      // Only query fallback previews for threads lacking last_message_preview
+      const missingPreviewIds = rows
+        .filter((r: any) => !r.last_message_preview && !r.last_message)
+        .map((r: any) => String(r.id));
       const lastMsgByConv = new Map<string, string>();
-      if (convIds.length > 0) {
+      if (missingPreviewIds.length > 0) {
         const { data: msgRows } = await supabaseAdmin
           .from('new_business_messages')
           .select('conversation_id, text, timestamp')
-          .in('conversation_id', convIds)
+          .in('conversation_id', missingPreviewIds)
           .order('timestamp', { ascending: false })
-          .limit(200);
+          .limit(100);
         for (const m of msgRows ?? []) {
           const cid = String(m.conversation_id);
           if (!lastMsgByConv.has(cid)) {
@@ -3882,6 +3851,7 @@ app.get(
         const mapped = mapConvRowToClient(r, names);
         if (!mapped.lastMessage && lastMsgByConv.has(mapped.id)) {
           mapped.lastMessage = lastMsgByConv.get(mapped.id);
+          mapped.lastMessagePreview = mapped.lastMessage;
         }
         return mapped;
       });
@@ -3902,6 +3872,7 @@ app.post(
       const callerId = req.callerUser!.id;
       const body = req.body ?? {};
 
+      const isDirectChat = Boolean(body.isDirectChat) || String(body.requestId ?? '').trim().toUpperCase() === 'DIRECT';
       const rawListingId = String(body.ingredientListingId ?? '').trim();
       const rawRequirementId = String(body.requirementId ?? '').trim();
       const rawRequestId = String(body.requestId ?? '').trim();
@@ -3919,7 +3890,7 @@ app.post(
       let supplierState = String(body.supplierState ?? '').trim();
 
       // 1. If requirementId is supplied, verify participant membership & hydrate context authoritatively
-      if (UUID_RE.test(rawRequirementId)) {
+      if (!isDirectChat && UUID_RE.test(rawRequirementId)) {
         const { data: reqRow, error: reqErr } = await supabaseAdmin
           .from('new_manufacturer_requirements')
           .select('*')
@@ -3947,7 +3918,7 @@ app.post(
       }
 
       // 2. If ingredientListingId is supplied, resolve authoritative supplier & physical godown location
-      if (UUID_RE.test(rawListingId)) {
+      if (!isDirectChat && UUID_RE.test(rawListingId)) {
         const { data: lstRow, error: lstErr } = await supabaseAdmin
           .from('new_supplier_ingredients')
           .select('*')
@@ -3971,7 +3942,6 @@ app.post(
       // 3. Enforce strict participant binding: caller MUST be one of the two parties
       if (!manufacturerUserId) manufacturerUserId = callerId;
       if (callerId !== manufacturerUserId && callerId !== supplierUserId) {
-        // Determine which side caller belongs to if opening a direct thread with the counterparty
         if (UUID_RE.test(supplierUserId) && supplierUserId !== callerId) {
           manufacturerUserId = callerId;
         } else if (UUID_RE.test(manufacturerUserId) && manufacturerUserId !== callerId) {
@@ -3994,10 +3964,11 @@ app.post(
         return;
       }
 
-      const effectiveReqId =
-        rawRequirementId ||
-        rawRequestId ||
-        (UUID_RE.test(rawListingId) ? `hub-${rawListingId}` : `req-${manufacturerUserId.slice(0, 8)}`);
+      const effectiveReqId = isDirectChat
+        ? 'DIRECT'
+        : rawRequirementId ||
+          rawRequestId ||
+          (UUID_RE.test(rawListingId) ? `hub-${rawListingId}` : 'DIRECT');
 
       const names = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, [
         manufacturerUserId,
@@ -4008,16 +3979,16 @@ app.post(
       const manufacturerName = mfgInfo?.manufacturerName || mfgInfo?.fullName || 'Manufacturer Partner';
       const supplierName = supInfo?.supplierName || supInfo?.fullName || 'Supplier Partner';
 
-      // Look for existing strictly paired conversation
+      // Look for existing strictly paired conversation (separate per requirement + direct chat)
       let queryExisting = supabaseAdmin
         .from('new_business_conversations')
         .select('*')
         .eq('manufacturer_user_id', manufacturerUserId)
         .eq('supplier_user_id', supplierUserId);
 
-      if (UUID_RE.test(rawRequirementId)) {
+      if (!isDirectChat && UUID_RE.test(rawRequirementId)) {
         queryExisting = queryExisting.eq('requirement_id', rawRequirementId);
-      } else if (UUID_RE.test(rawListingId)) {
+      } else if (!isDirectChat && UUID_RE.test(rawListingId)) {
         queryExisting = queryExisting.eq('ingredient_listing_id', rawListingId);
       } else {
         queryExisting = queryExisting.eq('request_id', effectiveReqId);
@@ -4030,9 +4001,12 @@ app.post(
         return;
       }
 
-      const convId = UUID_RE.test(rawListingId)
-        ? `conv-hub-${rawListingId.slice(0, 12)}-${manufacturerUserId.slice(0, 8)}-${supplierUserId.slice(0, 8)}`
-        : `conv-${effectiveReqId}-${manufacturerUserId.slice(0, 8)}-${supplierUserId.slice(0, 8)}`;
+      const convId =
+        effectiveReqId === 'DIRECT'
+          ? `conv-direct-${manufacturerUserId.slice(0, 8)}-${supplierUserId.slice(0, 8)}`
+          : UUID_RE.test(rawListingId)
+          ? `conv-hub-${rawListingId.slice(0, 12)}-${manufacturerUserId.slice(0, 8)}-${supplierUserId.slice(0, 8)}`
+          : `conv-${effectiveReqId}-${manufacturerUserId.slice(0, 8)}-${supplierUserId.slice(0, 8)}`;
 
       const nowIso = new Date().toISOString();
       const baseInsert: Record<string, any> = {
@@ -4042,22 +4016,27 @@ app.post(
         supplier_user_id: supplierUserId,
         supplier_name: supplierName,
         request_id: effectiveReqId,
-        ingredient_name: ingredientName || 'Raw Ingredient',
+        ingredient_name:
+          ingredientName || (effectiveReqId === 'DIRECT' ? 'Direct Business Inquiry' : 'Raw Ingredient'),
         required_quantity: Math.max(0, Number(requiredQuantity) || 0),
         unit,
-        delivery_location: deliveryLocation || [supplierCity, supplierState].filter(Boolean).join(', ') || 'Plant Delivery',
+        delivery_location:
+          deliveryLocation || [supplierCity, supplierState].filter(Boolean).join(', ') || 'Plant Delivery',
         updated_at: nowIso,
       };
 
       const extendedFields: Record<string, any> = {
         ...baseInsert,
-        ingredient_listing_id: UUID_RE.test(rawListingId) ? rawListingId : null,
-        requirement_id: UUID_RE.test(rawRequirementId) ? rawRequirementId : null,
+        ingredient_listing_id: !isDirectChat && UUID_RE.test(rawListingId) ? rawListingId : null,
+        requirement_id: !isDirectChat && UUID_RE.test(rawRequirementId) ? rawRequirementId : null,
         desired_purchase_date: desiredPurchaseDate || null,
         desired_delivery_date: desiredDeliveryDate || null,
         godown_name: godownName || null,
         supplier_city: supplierCity || null,
         supplier_state: supplierState || null,
+        conversation_status: 'active',
+        last_message_at: nowIso,
+        created_at: nowIso,
       };
 
       let insertedRes = await supabaseAdmin
@@ -4089,6 +4068,50 @@ app.post(
   }
 );
 
+app.patch(
+  '/api/business-chat/conversations/:id/archive',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const convId = String(req.params.id ?? '').trim();
+      const targetStatus = req.body?.archived === false ? 'active' : 'archived';
+
+      const { data: conv } = await supabaseAdmin
+        .from('new_business_conversations')
+        .select('*')
+        .eq('id', convId)
+        .maybeSingle();
+
+      if (!conv) {
+        res.status(404).json({ ok: false, error: 'Conversation not found.' });
+        return;
+      }
+      if (!canParticipantAccessConversation(callerId, conv)) {
+        res.status(403).json({ ok: false, error: 'Forbidden: only conversation participants can update archival state.' });
+        return;
+      }
+
+      const upd = await supabaseAdmin
+        .from('new_business_conversations')
+        .update({ conversation_status: targetStatus, updated_at: new Date().toISOString() })
+        .eq('id', convId)
+        .select('*')
+        .single();
+
+      if (upd.error) {
+        res.status(500).json({ ok: false, error: upd.error.message });
+        return;
+      }
+
+      res.json({ ok: true, conversationStatus: targetStatus });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to update conversation archival state.' });
+    }
+  }
+);
+
 app.get(
   '/api/business-chat/messages',
   requireAuthenticatedSupabaseUser,
@@ -4097,6 +4120,13 @@ app.get(
       const supabaseAdmin = req.supabaseAdmin!;
       const callerId = req.callerUser!.id;
       const conversationId = String(req.query?.conversationId ?? '').trim();
+      const rawLimit = Number(req.query?.limit ?? DEFAULT_CHAT_PAGE_SIZE);
+      const pageSize = Math.min(
+        Math.max(Number.isFinite(rawLimit) ? Math.floor(rawLimit) : DEFAULT_CHAT_PAGE_SIZE, 1),
+        MAX_CHAT_PAGE_SIZE
+      );
+      const beforeCreatedAt = String(req.query?.beforeCreatedAt ?? '').trim();
+      const beforeId = String(req.query?.beforeId ?? '').trim();
 
       if (!conversationId) {
         res.status(400).json({ ok: false, error: 'conversationId is required.' });
@@ -4119,10 +4149,7 @@ app.get(
       }
 
       const isAdmin = await isCallerSuperAdmin(supabaseAdmin, callerId);
-      const isParticipant =
-        String(conv.manufacturer_user_id) === callerId ||
-        String(conv.supplier_user_id) === callerId;
-
+      const isParticipant = canParticipantAccessConversation(callerId, conv);
       if (!isParticipant && !isAdmin) {
         res.status(403).json({
           ok: false,
@@ -4131,37 +4158,107 @@ app.get(
         return;
       }
 
-      const { data: msgRows, error: msgErr } = await supabaseAdmin
-        .from('new_business_messages')
-        .select('*')
-        .eq('conversation_id', conversationId)
-        .order('timestamp', { ascending: true });
+      // Indexed cursor-based query (descending pageSize + 1 to detect hasMore cleanly)
+      const fetchMessagesPage = async (timeCol: 'created_at' | 'timestamp') => {
+        let q = supabaseAdmin
+          .from('new_business_messages')
+          .select('*')
+          .eq('conversation_id', conversationId)
+          .order(timeCol, { ascending: false })
+          .order('id', { ascending: false })
+          .limit(pageSize + 1);
 
-      if (msgErr) {
-        res.status(500).json({ ok: false, error: msgErr.message });
+        if (beforeCreatedAt) {
+          if (beforeId) {
+            q = q.or(
+              `${timeCol}.lt.${beforeCreatedAt},and(${timeCol}.eq.${beforeCreatedAt},id.lt.${beforeId})`
+            );
+          } else {
+            q = q.lt(timeCol, beforeCreatedAt);
+          }
+        }
+        return q;
+      };
+
+      let msgRes = await fetchMessagesPage('created_at');
+      if (msgRes.error && isHubMissingColumnErr(msgRes.error)) {
+        msgRes = await fetchMessagesPage('timestamp');
+      }
+
+      if (msgRes.error) {
+        res.status(500).json({ ok: false, error: msgRes.error.message });
         return;
       }
 
-      const names = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, [
-        String(conv.manufacturer_user_id),
-        String(conv.supplier_user_id),
+      const rawRows = msgRes.data ?? [];
+      const hasMore = rawRows.length > pageSize;
+      const pageRowsDesc = hasMore ? rawRows.slice(0, pageSize) : rawRows;
+      // Reverse to ascending chronological order for chat rendering
+      const pageRowsAsc = [...pageRowsDesc].reverse();
+
+      // Batch-fetch structured quotations linked to messages in this page
+      const quoteIds = Array.from(
+        new Set(pageRowsAsc.map((m: any) => (m.quotation_id ? String(m.quotation_id) : '')).filter(Boolean))
+      );
+      const quotationsById = new Map<string, BusinessChatRules.BusinessChatQuotation>();
+      if (quoteIds.length > 0) {
+        const qRes = await supabaseAdmin
+          .from('new_business_chat_quotations')
+          .select('*')
+          .in('id', quoteIds)
+          .eq('conversation_id', conversationId);
+        if (!qRes.error) {
+          for (const qr of qRes.data ?? []) {
+            const mappedQ = mapChatQuotationRow(qr);
+            quotationsById.set(mappedQ.id, mappedQ);
+          }
+        }
+      }
+
+      const [names, convQuotesRes, convPayReqsRes] = await Promise.all([
+        resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, [
+          String(conv.manufacturer_user_id),
+          String(conv.supplier_user_id),
+        ]),
+        supabaseAdmin
+          .from('new_business_chat_quotations')
+          .select('*')
+          .eq('conversation_id', conversationId)
+          .order('created_at', { ascending: false })
+          .limit(20),
+        supabaseAdmin
+          .from('new_supplier_payment_requests')
+          .select('*')
+          .eq('conversation_id', conversationId)
+          .order('created_at', { ascending: false })
+          .limit(30),
       ]);
+
+      const mappedMessages = pageRowsAsc.map((m: any) => mapBusinessMessageRow(m, quotationsById));
+      const oldest = mappedMessages[0];
+      const nextCursor =
+        hasMore && oldest
+          ? { beforeCreatedAt: oldest.createdAtIso, beforeId: oldest.id }
+          : null;
+
+      const quotations = convQuotesRes.error
+        ? []
+        : (convQuotesRes.data ?? []).map(mapChatQuotationRow);
+      const paymentRequests = convPayReqsRes.error
+        ? []
+        : (convPayReqsRes.data ?? []).map(mapSupplierPaymentRequestRow);
 
       res.json({
         ok: true,
         conversation: mapConvRowToClient(conv, names),
-        messages: (msgRows ?? []).map((m: any) => ({
-          id: String(m.id),
-          conversationId: String(m.conversation_id),
-          senderId: String(m.sender_id),
-          senderRole: m.sender_role === 'supplier' ? 'supplier' : 'manufacturer',
-          text: String(m.text ?? ''),
-          createdAtIso: String(m.timestamp ?? ''),
-          timestamp: new Date(m.timestamp || Date.now()).toLocaleTimeString([], {
-            hour: '2-digit',
-            minute: '2-digit',
-          }),
-        })),
+        messages: mappedMessages,
+        quotations,
+        paymentRequests,
+        pagination: {
+          pageSize,
+          hasMore,
+          nextCursor,
+        },
       });
     } catch (err: any) {
       res.status(500).json({ ok: false, error: err?.message || 'Unable to load messages.' });
@@ -4176,15 +4273,37 @@ app.post(
     try {
       const supabaseAdmin = req.supabaseAdmin!;
       const callerId = req.callerUser!.id;
-      const conversationId = String(req.body?.conversationId ?? '').trim();
-      const text = String(req.body?.text ?? '').trim();
+      const body = req.body ?? {};
+      const conversationId = String(body.conversationId ?? '').trim();
+      const text = String(body.text ?? body.content ?? '').trim();
+      const messageType = (
+        ['text', 'image', 'pdf', 'quotation_request', 'quotation_response', 'system'].includes(
+          String(body.messageType ?? 'text')
+        )
+          ? String(body.messageType)
+          : 'text'
+      ) as BusinessChatRules.ChatMessageType;
+      const attachmentPath = body.attachmentPath ? String(body.attachmentPath).trim() : null;
+      const attachmentName = body.attachmentName ? String(body.attachmentName).trim() : null;
+      const attachmentMimeType = body.attachmentMimeType ? String(body.attachmentMimeType).trim() : null;
+      const attachmentSize = body.attachmentSize != null ? Number(body.attachmentSize) : null;
+      const metadata = body.metadata && typeof body.metadata === 'object' ? body.metadata : {};
+      const clientTempId = body.clientTempId ? String(body.clientTempId).trim() : undefined;
 
       if (!conversationId) {
         res.status(400).json({ ok: false, error: 'conversationId is required.' });
         return;
       }
-      if (!text || text.length > 4000) {
+      if (messageType === 'text' && (!text || text.length > 4000)) {
         res.status(400).json({ ok: false, error: 'Message text is required (max 4000 chars).' });
+        return;
+      }
+      if ((messageType === 'image' || messageType === 'pdf') && !attachmentPath) {
+        res.status(400).json({ ok: false, error: 'Attachment storage path is required for media messages.' });
+        return;
+      }
+      if (attachmentPath && !attachmentPath.startsWith(`${conversationId}/`)) {
+        res.status(403).json({ ok: false, error: 'Forbidden: attachment path does not belong to this conversation.' });
         return;
       }
 
@@ -4203,9 +4322,9 @@ app.post(
         return;
       }
 
-      const isMfg = String(conv.manufacturer_user_id) === callerId;
-      const isSup = String(conv.supplier_user_id) === callerId;
-      if (!isMfg && !isSup) {
+      // Derive sender role strictly from authenticated session & conversation row
+      const senderRole = resolveParticipantRole(callerId, conv);
+      if (!senderRole) {
         res.status(403).json({
           ok: false,
           error: 'Forbidden: non-participants cannot post messages to this private conversation.',
@@ -4213,56 +4332,916 @@ app.post(
         return;
       }
 
-      const senderRole = isSup ? 'supplier' : 'manufacturer';
       const nowIso = new Date().toISOString();
       const msgId = `msg-${crypto.randomUUID()}`;
+      const displayContent =
+        text ||
+        (messageType === 'image'
+          ? attachmentName || 'Shared an image'
+          : messageType === 'pdf'
+          ? attachmentName || 'Shared a PDF document'
+          : '');
 
-      const { data: inserted, error: insErr } = await supabaseAdmin
-        .from('new_business_messages')
-        .insert({
-          id: msgId,
-          conversation_id: conversationId,
-          sender_id: callerId,
-          sender_role: senderRole,
-          text,
-          timestamp: nowIso,
-        })
-        .select('*')
-        .single();
+      const insRes = await insertBusinessChatMessageRow(supabaseAdmin, {
+        id: msgId,
+        conversationId,
+        senderId: callerId,
+        senderRole,
+        messageType,
+        content: displayContent,
+        attachmentPath,
+        attachmentName,
+        attachmentMimeType,
+        attachmentSize,
+        metadata,
+        nowIso,
+      });
 
-      if (insErr || !inserted) {
-        res.status(500).json({ ok: false, error: insErr?.message || 'Unable to send message.' });
+      if (insRes.error || !insRes.data) {
+        res.status(500).json({ ok: false, error: insRes.error?.message || 'Unable to send message.' });
         return;
       }
 
-      const updRes = await supabaseAdmin
-        .from('new_business_conversations')
-        .update({ updated_at: nowIso, last_message: text })
-        .eq('id', conversationId);
-      if (updRes.error && isHubMissingColumnErr(updRes.error)) {
-        await supabaseAdmin
-          .from('new_business_conversations')
-          .update({ updated_at: nowIso })
-          .eq('id', conversationId);
-      }
+      const mapped = mapBusinessMessageRow(insRes.data);
+      if (clientTempId) mapped.clientTempId = clientTempId;
 
       res.status(201).json({
         ok: true,
-        message: {
-          id: String(inserted.id),
-          conversationId: String(inserted.conversation_id),
-          senderId: String(inserted.sender_id),
-          senderRole,
-          text: String(inserted.text),
-          createdAtIso: nowIso,
-          timestamp: new Date(nowIso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        },
+        message: mapped,
       });
     } catch (err: any) {
       res.status(500).json({ ok: false, error: err?.message || 'Failed to send message.' });
     }
   }
 );
+
+// Raw binary streaming upload for private chat images (<= 10 MB) and PDFs (<= 25 MB).
+// Never stores Base64 in PostgreSQL; validates binary magic bytes + MIME + size + participant access.
+app.post(
+  '/api/business-chat/attachments/upload',
+  requireAuthenticatedSupabaseUser,
+  express.raw({ type: '*/*', limit: '26mb' }),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+
+      const conversationId = String(req.query?.conversationId ?? '').trim();
+      const rawFileName = String(req.query?.fileName ?? 'attachment').trim();
+      const declaredMime = String(req.query?.mimeType ?? req.headers['content-type'] ?? '').trim();
+      const expectedKindRaw = String(req.query?.kind ?? '').trim().toLowerCase();
+      const expectedKind =
+        expectedKindRaw === 'image' || expectedKindRaw === 'pdf'
+          ? (expectedKindRaw as 'image' | 'pdf')
+          : undefined;
+      const sendAsMessage = String(req.query?.sendAsMessage ?? 'true').toLowerCase() !== 'false';
+      const caption = String(req.query?.caption ?? '').trim().slice(0, 1000);
+      const clientTempId = String(req.query?.clientTempId ?? '').trim() || undefined;
+
+      if (!conversationId) {
+        res.status(400).json({ ok: false, error: 'conversationId query parameter is required.' });
+        return;
+      }
+
+      const { data: conv, error: convErr } = await supabaseAdmin
+        .from('new_business_conversations')
+        .select('*')
+        .eq('id', conversationId)
+        .maybeSingle();
+
+      if (convErr) {
+        res.status(500).json({ ok: false, error: convErr.message });
+        return;
+      }
+      if (!conv) {
+        res.status(404).json({ ok: false, error: 'Conversation not found.' });
+        return;
+      }
+
+      const senderRole = resolveParticipantRole(callerId, conv);
+      if (!senderRole) {
+        res.status(403).json({
+          ok: false,
+          error: 'Forbidden: only authorized conversation participants can upload attachments.',
+        });
+        return;
+      }
+
+      const rawBuffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body ?? '');
+      const validation = validateChatAttachmentUpload({
+        bytes: new Uint8Array(rawBuffer),
+        fileName: rawFileName,
+        mimeType: declaredMime,
+        expectedKind,
+      });
+
+      if (!validation.ok || !validation.kind || !validation.normalizedMime || !validation.normalizedExt) {
+        res.status(400).json({ ok: false, error: validation.error || 'Invalid attachment file.' });
+        return;
+      }
+
+      await ensurePrivateBusinessChatBucket(supabaseAdmin);
+
+      const safeDisplayName = sanitizeStorageFileName(rawFileName, validation.normalizedExt);
+      const uniqueId = crypto.randomUUID();
+      const storagePath = buildChatAttachmentStoragePath({
+        conversationId,
+        kind: validation.kind,
+        uniqueId,
+        ext: validation.normalizedExt,
+      });
+
+      const uploadRes = await supabaseAdmin.storage
+        .from(BUSINESS_CHAT_BUCKET)
+        .upload(storagePath, rawBuffer, {
+          contentType: validation.normalizedMime,
+          upsert: false,
+        });
+
+      if (uploadRes.error) {
+        res.status(500).json({
+          ok: false,
+          error: `Storage upload failed: ${uploadRes.error.message}`,
+        });
+        return;
+      }
+
+      const signedRes = await supabaseAdmin.storage
+        .from(BUSINESS_CHAT_BUCKET)
+        .createSignedUrl(storagePath, 3600);
+
+      const attachmentInfo = {
+        path: storagePath,
+        name: safeDisplayName,
+        mimeType: validation.normalizedMime,
+        size: rawBuffer.length,
+        kind: validation.kind,
+        signedUrl: signedRes.data?.signedUrl ?? null,
+      };
+
+      if (!sendAsMessage) {
+        res.status(201).json({ ok: true, attachment: attachmentInfo });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const msgId = `msg-${crypto.randomUUID()}`;
+      const insRes = await insertBusinessChatMessageRow(supabaseAdmin, {
+        id: msgId,
+        conversationId,
+        senderId: callerId,
+        senderRole,
+        messageType: validation.kind,
+        content: caption || safeDisplayName,
+        attachmentPath: storagePath,
+        attachmentName: safeDisplayName,
+        attachmentMimeType: validation.normalizedMime,
+        attachmentSize: rawBuffer.length,
+        metadata: {
+          attachment: {
+            filename: safeDisplayName,
+            mime_type: validation.normalizedMime,
+            size: rawBuffer.length,
+          },
+        },
+        nowIso,
+      });
+
+      if (insRes.error || !insRes.data) {
+        res.status(500).json({ ok: false, error: insRes.error?.message || 'Unable to save attachment message.' });
+        return;
+      }
+
+      const mapped = mapBusinessMessageRow(insRes.data);
+      if (clientTempId) mapped.clientTempId = clientTempId;
+
+      res.status(201).json({
+        ok: true,
+        attachment: attachmentInfo,
+        message: mapped,
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Attachment upload failed.' });
+    }
+  }
+);
+
+app.post(
+  '/api/business-chat/attachments/signed-url',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const conversationId = String(req.body?.conversationId ?? '').trim();
+      const attachmentPath = String(req.body?.attachmentPath ?? '').trim();
+      const downloadName = req.body?.downloadName ? String(req.body.downloadName).trim() : undefined;
+
+      if (!conversationId || !attachmentPath) {
+        res.status(400).json({ ok: false, error: 'conversationId and attachmentPath are required.' });
+        return;
+      }
+
+      // Block path traversal and cross-conversation object reads
+      if (attachmentPath.includes('..') || !attachmentPath.startsWith(`${conversationId}/`)) {
+        res.status(403).json({ ok: false, error: 'Forbidden: attachment path is outside this conversation.' });
+        return;
+      }
+
+      const { data: conv } = await supabaseAdmin
+        .from('new_business_conversations')
+        .select('id, manufacturer_user_id, supplier_user_id')
+        .eq('id', conversationId)
+        .maybeSingle();
+
+      if (!conv || !canParticipantAccessConversation(callerId, conv)) {
+        res.status(403).json({ ok: false, error: 'Forbidden: unauthorized attachment access.' });
+        return;
+      }
+
+      const signedRes = await supabaseAdmin.storage
+        .from(BUSINESS_CHAT_BUCKET)
+        .createSignedUrl(
+          attachmentPath,
+          3600,
+          downloadName ? { download: downloadName } : undefined
+        );
+
+      if (signedRes.error || !signedRes.data?.signedUrl) {
+        res.status(404).json({
+          ok: false,
+          error: signedRes.error?.message || 'Unable to generate secure attachment link.',
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        signedUrl: signedRes.data.signedUrl,
+        expiresInSeconds: 3600,
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to retrieve attachment.' });
+    }
+  }
+);
+
+app.get(
+  '/api/business-chat/quotations',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const conversationId = String(req.query?.conversationId ?? '').trim();
+
+      if (!conversationId) {
+        res.status(400).json({ ok: false, error: 'conversationId is required.' });
+        return;
+      }
+
+      const { data: conv } = await supabaseAdmin
+        .from('new_business_conversations')
+        .select('id, manufacturer_user_id, supplier_user_id')
+        .eq('id', conversationId)
+        .maybeSingle();
+
+      if (!conv || !canParticipantAccessConversation(callerId, conv)) {
+        res.status(403).json({ ok: false, error: 'Forbidden: you do not have access to these quotations.' });
+        return;
+      }
+
+      const qRes = await supabaseAdmin
+        .from('new_business_chat_quotations')
+        .select('*')
+        .eq('conversation_id', conversationId)
+        .order('created_at', { ascending: false });
+
+      if (qRes.error && isSupabaseMissingTableErr(qRes.error)) {
+        res.json({ ok: true, migrationPending: true, quotations: [] });
+        return;
+      }
+      if (qRes.error) {
+        res.status(500).json({ ok: false, error: qRes.error.message });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        quotations: (qRes.data ?? []).map(mapChatQuotationRow),
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to load quotations.' });
+    }
+  }
+);
+
+app.post(
+  '/api/business-chat/quotations',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const body = req.body ?? {};
+      const conversationId = String(body.conversationId ?? '').trim();
+      const materialName = String(body.materialName ?? '').trim();
+      const requiredQuantity = Number(body.requiredQuantity);
+      const unit = String(body.unit ?? 'kg').trim() || 'kg';
+      const requiredGrade = String(body.requiredGrade ?? 'Premium').trim() || 'Premium';
+      const expectedPrice =
+        body.expectedPrice !== undefined && body.expectedPrice !== null && String(body.expectedPrice).trim() !== ''
+          ? Number(body.expectedPrice)
+          : null;
+      const purchaseDate = String(body.purchaseDate ?? '').trim() || null;
+      const expectedDeliveryDate = String(body.expectedDeliveryDate ?? '').trim() || null;
+      const additionalRequirements = String(body.additionalRequirements ?? '').trim() || null;
+      const status = body.asDraft ? 'Draft' : 'Sent';
+
+      if (!conversationId || !materialName) {
+        res.status(400).json({ ok: false, error: 'conversationId and materialName are required.' });
+        return;
+      }
+      if (!Number.isFinite(requiredQuantity) || requiredQuantity <= 0) {
+        res.status(400).json({ ok: false, error: 'requiredQuantity must be greater than zero.' });
+        return;
+      }
+
+      const { data: conv } = await supabaseAdmin
+        .from('new_business_conversations')
+        .select('*')
+        .eq('id', conversationId)
+        .maybeSingle();
+
+      if (!conv) {
+        res.status(404).json({ ok: false, error: 'Conversation not found.' });
+        return;
+      }
+
+      const role = resolveParticipantRole(callerId, conv);
+      if (!role) {
+        res.status(403).json({ ok: false, error: 'Forbidden: only conversation participants can create quotations.' });
+        return;
+      }
+
+      // Validate optional spec attachment belongs to this conversation
+      const specPath = body.specAttachmentPath ? String(body.specAttachmentPath).trim() : null;
+      if (specPath && !specPath.startsWith(`${conversationId}/`)) {
+        res.status(403).json({ ok: false, error: 'Forbidden: specification attachment belongs to another conversation.' });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const isSupplierDirectQuote = role === 'supplier' && body.quotedPricePerUnit != null;
+      const initialStatus = isSupplierDirectQuote ? 'Quoted' : status;
+
+      const quotePayload: Record<string, any> = {
+        conversation_id: conversationId,
+        requirement_id: conv.requirement_id || conv.request_id || null,
+        manufacturer_user_id: String(conv.manufacturer_user_id),
+        supplier_user_id: String(conv.supplier_user_id),
+        material_name: materialName,
+        required_quantity: requiredQuantity,
+        unit,
+        required_grade: requiredGrade,
+        expected_price: Number.isFinite(expectedPrice as number) ? expectedPrice : null,
+        purchase_date: purchaseDate && /^\d{4}-\d{2}-\d{2}$/.test(purchaseDate) ? purchaseDate : null,
+        expected_delivery_date:
+          expectedDeliveryDate && /^\d{4}-\d{2}-\d{2}$/.test(expectedDeliveryDate)
+            ? expectedDeliveryDate
+            : null,
+        additional_requirements: additionalRequirements,
+        spec_attachment_path: specPath,
+        spec_attachment_name: body.specAttachmentName ? String(body.specAttachmentName).trim() : null,
+        spec_attachment_mime_type: body.specAttachmentMimeType ? String(body.specAttachmentMimeType).trim() : null,
+        spec_attachment_size: body.specAttachmentSize != null ? Number(body.specAttachmentSize) : null,
+        quoted_price_per_unit: isSupplierDirectQuote ? Number(body.quotedPricePerUnit) : null,
+        available_quantity: isSupplierDirectQuote
+          ? Number(body.availableQuantity ?? requiredQuantity)
+          : null,
+        quoted_grade: isSupplierDirectQuote ? String(body.quotedGrade ?? requiredGrade) : null,
+        delivery_commitment: isSupplierDirectQuote ? String(body.deliveryCommitment ?? '').trim() || null : null,
+        additional_terms: isSupplierDirectQuote ? String(body.additionalTerms ?? '').trim() || null : null,
+        quote_pdf_path: isSupplierDirectQuote && body.quotePdfPath ? String(body.quotePdfPath).trim() : null,
+        quote_pdf_name: isSupplierDirectQuote && body.quotePdfName ? String(body.quotePdfName).trim() : null,
+        quote_pdf_mime_type:
+          isSupplierDirectQuote && body.quotePdfMimeType ? String(body.quotePdfMimeType).trim() : null,
+        quote_pdf_size:
+          isSupplierDirectQuote && body.quotePdfSize != null ? Number(body.quotePdfSize) : null,
+        status: initialStatus,
+        responded_at: isSupplierDirectQuote ? nowIso : null,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+
+      const { data: createdQuote, error: qErr } = await supabaseAdmin
+        .from('new_business_chat_quotations')
+        .insert(quotePayload)
+        .select('*')
+        .single();
+
+      if (qErr) {
+        if (isSupabaseMissingTableErr(qErr)) {
+          res.status(503).json({
+            ok: false,
+            error: 'Run supabase/new_business_chat_v2_migration.sql in Supabase SQL Editor to enable structured quotations.',
+          });
+          return;
+        }
+        res.status(500).json({ ok: false, error: qErr.message });
+        return;
+      }
+
+      const mappedQuote = mapChatQuotationRow(createdQuote);
+      const msgType: BusinessChatRules.ChatMessageType = isSupplierDirectQuote
+        ? 'quotation_response'
+        : 'quotation_request';
+      const summaryLine = isSupplierDirectQuote
+        ? `${materialName} · ₹${mappedQuote.quotedPricePerUnit}/${unit} for ${mappedQuote.availableQuantity} ${unit}`
+        : `${materialName} · ${requiredQuantity.toLocaleString('en-IN')} ${unit} (${requiredGrade})`;
+
+      const msgId = `msg-${crypto.randomUUID()}`;
+      const insMsg = await insertBusinessChatMessageRow(supabaseAdmin, {
+        id: msgId,
+        conversationId,
+        senderId: callerId,
+        senderRole: role,
+        messageType: msgType,
+        content: summaryLine,
+        attachmentPath: isSupplierDirectQuote ? mappedQuote.quotePdfPath : mappedQuote.specAttachmentPath,
+        attachmentName: isSupplierDirectQuote ? mappedQuote.quotePdfName : mappedQuote.specAttachmentName,
+        attachmentMimeType: isSupplierDirectQuote
+          ? mappedQuote.quotePdfMimeType
+          : mappedQuote.specAttachmentMimeType,
+        attachmentSize: isSupplierDirectQuote ? mappedQuote.quotePdfSize : mappedQuote.specAttachmentSize,
+        quotationId: mappedQuote.id,
+        metadata: {
+          quotation: {
+            material: materialName,
+            quantity: requiredQuantity,
+            unit,
+            grade: requiredGrade,
+            status: mappedQuote.status,
+          },
+        },
+        nowIso,
+      });
+
+      // Notify counterparty privately
+      const recipientId = role === 'manufacturer' ? String(conv.supplier_user_id) : String(conv.manufacturer_user_id);
+      const recipientRole = role === 'manufacturer' ? 'supplier' : 'manufacturer';
+      const targetRoute =
+        recipientRole === 'supplier'
+          ? `/supplier/newDirectManufacturerChat?conversationId=${encodeURIComponent(conversationId)}`
+          : `/manufacturer/newManufacturerChatConversation?conversationId=${encodeURIComponent(conversationId)}`;
+      await supabaseAdmin.from('notifications').upsert(
+        {
+          id: `biz-quote-${mappedQuote.id}-${initialStatus}`,
+          user_id: recipientId,
+          role: recipientRole,
+          icon: 'document-text-outline',
+          title: isSupplierDirectQuote
+            ? `Quotation Received: ${materialName}`
+            : `New Quotation Request: ${materialName}`,
+          body: `${summaryLine} in Business Chat.`,
+          time_label: 'Just now',
+          target_route: targetRoute,
+          unread: true,
+        },
+        { onConflict: 'id' }
+      );
+
+      const message = insMsg.data
+        ? mapBusinessMessageRow(insMsg.data, new Map([[mappedQuote.id, mappedQuote]]))
+        : undefined;
+
+      res.status(201).json({
+        ok: true,
+        quotation: mappedQuote,
+        message,
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to create quotation request.' });
+    }
+  }
+);
+
+app.post(
+  '/api/business-chat/quotations/:id/respond',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const quoteId = String(req.params.id ?? '').trim();
+      const body = req.body ?? {};
+
+      const quotedPricePerUnit = Number(body.quotedPricePerUnit);
+      const availableQuantity = Number(body.availableQuantity);
+      const quotedGrade = String(body.quotedGrade ?? '').trim();
+      const deliveryCommitment = String(body.deliveryCommitment ?? '').trim();
+      const additionalTerms = String(body.additionalTerms ?? '').trim() || null;
+      const quotePdfPath = body.quotePdfPath ? String(body.quotePdfPath).trim() : null;
+
+      if (!Number.isFinite(quotedPricePerUnit) || quotedPricePerUnit <= 0) {
+        res.status(400).json({ ok: false, error: 'quotedPricePerUnit must be greater than zero.' });
+        return;
+      }
+      if (!Number.isFinite(availableQuantity) || availableQuantity <= 0) {
+        res.status(400).json({ ok: false, error: 'availableQuantity must be greater than zero.' });
+        return;
+      }
+
+      const { data: existing, error: fetchErr } = await supabaseAdmin
+        .from('new_business_chat_quotations')
+        .select('*')
+        .eq('id', quoteId)
+        .maybeSingle();
+
+      if (fetchErr) {
+        res.status(500).json({ ok: false, error: fetchErr.message });
+        return;
+      }
+      if (!existing) {
+        res.status(404).json({ ok: false, error: 'Quotation not found.' });
+        return;
+      }
+      if (String(existing.supplier_user_id) !== callerId) {
+        res.status(403).json({ ok: false, error: 'Forbidden: only the assigned supplier can submit a quotation.' });
+        return;
+      }
+      if (quotePdfPath && !quotePdfPath.startsWith(`${existing.conversation_id}/`)) {
+        res.status(403).json({ ok: false, error: 'Forbidden: quotation PDF path does not match this conversation.' });
+        return;
+      }
+
+      const curStatus = normalizeQuotationStatus(existing.status);
+      const nextStatus: BusinessChatRules.QuotationStatus =
+        curStatus === 'Quoted' || curStatus === 'Negotiating' ? 'Negotiating' : 'Quoted';
+      const check = validateQuotationTransition({
+        currentStatus: curStatus,
+        targetStatus: nextStatus,
+        actorRole: 'supplier',
+      });
+      if (!check.ok) {
+        res.status(check.httpStatus).json({ ok: false, error: check.error });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const { data: updated, error: updErr } = await supabaseAdmin
+        .from('new_business_chat_quotations')
+        .update({
+          quoted_price_per_unit: quotedPricePerUnit,
+          available_quantity: availableQuantity,
+          quoted_grade: quotedGrade || existing.required_grade,
+          delivery_commitment: deliveryCommitment || existing.delivery_commitment,
+          additional_terms: additionalTerms,
+          quote_pdf_path: quotePdfPath ?? existing.quote_pdf_path,
+          quote_pdf_name: body.quotePdfName ? String(body.quotePdfName).trim() : existing.quote_pdf_name,
+          quote_pdf_mime_type: body.quotePdfMimeType
+            ? String(body.quotePdfMimeType).trim()
+            : existing.quote_pdf_mime_type,
+          quote_pdf_size: body.quotePdfSize != null ? Number(body.quotePdfSize) : existing.quote_pdf_size,
+          status: nextStatus,
+          responded_at: nowIso,
+          updated_at: nowIso,
+        })
+        .eq('id', quoteId)
+        .eq('supplier_user_id', callerId)
+        .select('*')
+        .single();
+
+      if (updErr || !updated) {
+        res.status(500).json({ ok: false, error: updErr?.message || 'Unable to save quotation response.' });
+        return;
+      }
+
+      const mappedQuote = mapChatQuotationRow(updated);
+      const summaryLine = `${mappedQuote.materialName} · ₹${quotedPricePerUnit}/${mappedQuote.unit} · ${availableQuantity.toLocaleString('en-IN')} ${mappedQuote.unit} (${nextStatus})`;
+      const msgId = `msg-${crypto.randomUUID()}`;
+      const insMsg = await insertBusinessChatMessageRow(supabaseAdmin, {
+        id: msgId,
+        conversationId: String(existing.conversation_id),
+        senderId: callerId,
+        senderRole: 'supplier',
+        messageType: 'quotation_response',
+        content: summaryLine,
+        attachmentPath: mappedQuote.quotePdfPath,
+        attachmentName: mappedQuote.quotePdfName,
+        attachmentMimeType: mappedQuote.quotePdfMimeType,
+        attachmentSize: mappedQuote.quotePdfSize,
+        quotationId: mappedQuote.id,
+        metadata: {
+          quotation: {
+            material: mappedQuote.materialName,
+            quotedPricePerUnit,
+            availableQuantity,
+            unit: mappedQuote.unit,
+            status: nextStatus,
+          },
+        },
+        nowIso,
+      });
+
+      await supabaseAdmin.from('notifications').upsert(
+        {
+          id: `biz-quote-resp-${mappedQuote.id}-${Date.now()}`,
+          user_id: String(existing.manufacturer_user_id),
+          role: 'manufacturer',
+          icon: 'pricetag-outline',
+          title: `Supplier Quoted: ${mappedQuote.materialName}`,
+          body: `${summaryLine}. Review and accept or negotiate inside Business Chat.`,
+          time_label: 'Just now',
+          target_route: `/manufacturer/newManufacturerChatConversation?conversationId=${encodeURIComponent(String(existing.conversation_id))}`,
+          unread: true,
+        },
+        { onConflict: 'id' }
+      );
+
+      res.json({
+        ok: true,
+        quotation: mappedQuote,
+        message: insMsg.data
+          ? mapBusinessMessageRow(insMsg.data, new Map([[mappedQuote.id, mappedQuote]]))
+          : undefined,
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to submit supplier quotation.' });
+    }
+  }
+);
+
+app.patch(
+  '/api/business-chat/quotations/:id/status',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const quoteId = String(req.params.id ?? '').trim();
+      const targetStatus = normalizeQuotationStatus(req.body?.status);
+      const createPurchaseOrder = Boolean(req.body?.createPurchaseOrder);
+      const note = String(req.body?.note ?? '').trim();
+
+      const { data: existing, error: fetchErr } = await supabaseAdmin
+        .from('new_business_chat_quotations')
+        .select('*')
+        .eq('id', quoteId)
+        .maybeSingle();
+
+      if (fetchErr) {
+        res.status(500).json({ ok: false, error: fetchErr.message });
+        return;
+      }
+      if (!existing) {
+        res.status(404).json({ ok: false, error: 'Quotation not found.' });
+        return;
+      }
+
+      const actorRole = resolveParticipantRole(callerId, existing);
+      if (!actorRole) {
+        res.status(403).json({ ok: false, error: 'Forbidden: only participants can update quotation status.' });
+        return;
+      }
+
+      const curStatus = normalizeQuotationStatus(existing.status);
+      const check = validateQuotationTransition({
+        currentStatus: curStatus,
+        targetStatus,
+        actorRole,
+      });
+      if (!check.ok) {
+        res.status(check.httpStatus).json({ ok: false, error: check.error });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      let createdPoId: string | null = existing.linked_purchase_order_id
+        ? String(existing.linked_purchase_order_id)
+        : null;
+
+      // Confirmed Decision 1: Manufacturer confirms acceptance -> create Purchase Order + Live Delivery Shipment
+      if (targetStatus === 'Accepted' && createPurchaseOrder && !createdPoId) {
+        const mfgId = String(existing.manufacturer_user_id);
+        const supId = String(existing.supplier_user_id);
+        const partyMap = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, [
+          mfgId,
+          supId,
+        ]);
+        const mfgName = partyMap.get(mfgId)?.manufacturerName || 'Manufacturer Partner';
+        const supName = partyMap.get(supId)?.supplierName || 'Verified Supplier';
+        const { data: convRow } = await supabaseAdmin
+          .from('new_business_conversations')
+          .select('delivery_location')
+          .eq('id', String(existing.conversation_id))
+          .maybeSingle();
+
+        const qty = Number(existing.available_quantity ?? existing.required_quantity ?? 1);
+        const unitPrice = Number(existing.quoted_price_per_unit ?? existing.expected_price ?? 0);
+        const totalValue = Math.round(qty * unitPrice * 100) / 100;
+        const poId = `PO-${nowIso.slice(0, 10).replace(/-/g, '')}-${crypto
+          .randomBytes(3)
+          .toString('hex')
+          .toUpperCase()}`;
+        const expectedDate =
+          existing.expected_delivery_date || new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+
+        const poPayload: Record<string, any> = {
+          id: poId,
+          manufacturer_id: mfgId,
+          manufacturer_name: mfgName,
+          supplier_user_id: supId,
+          fpo_id: supId,
+          fpo_name: supName,
+          ingredient_name: String(existing.material_name),
+          raw_material: String(existing.material_name),
+          quality_grade: String(existing.quoted_grade || existing.required_grade || 'Premium'),
+          quantity_ordered: qty,
+          quantity: qty,
+          unit: String(existing.unit || 'kg'),
+          agreed_price_per_unit: unitPrice,
+          price_per_unit: unitPrice,
+          delivery_charge: 0,
+          total_value: totalValue,
+          delivery_by: String(expectedDate),
+          expected_delivery_date: String(expectedDate),
+          delivery_address: String(convRow?.delivery_location || 'Manufacturer Plant Warehouse'),
+          payment_terms: String(existing.additional_terms || 'Agreed in Business Chat'),
+          status: 'CONFIRMED',
+          quantity_received: 0,
+          quantity_accepted: 0,
+          quantity_rejected: 0,
+          received_quantity: 0,
+          accepted_quantity: 0,
+          rejected_quantity: 0,
+        };
+
+        let poIns = await supabaseAdmin.from('purchase_orders').insert(poPayload).select('*').single();
+        if (poIns.error && isHubMissingColumnErr(poIns.error)) {
+          poIns = await supabaseAdmin
+            .from('purchase_orders')
+            .insert({
+              id: poId,
+              manufacturer_id: mfgId,
+              fpo_id: supId,
+              fpo_name: supName,
+              ingredient_name: String(existing.material_name),
+              quality_grade: String(existing.quoted_grade || existing.required_grade || 'Premium'),
+              quantity_ordered: qty,
+              unit: String(existing.unit || 'kg'),
+              agreed_price_per_unit: unitPrice,
+              total_value: totalValue,
+              status: 'CONFIRMED',
+            })
+            .select('*')
+            .single();
+        }
+        if (!poIns.error && poIns.data) {
+          createdPoId = String(poIns.data.id);
+          await ensureDeliveryShipmentForPurchaseOrder(
+            supabaseAdmin,
+            req.userClient,
+            callerId,
+            poIns.data,
+            partyMap
+          );
+        }
+      }
+
+      const patch: Record<string, any> = {
+        status: targetStatus,
+        updated_at: nowIso,
+      };
+      if (['Accepted', 'Rejected', 'Expired'].includes(targetStatus)) {
+        patch.decided_at = nowIso;
+      }
+      if (createdPoId) {
+        patch.linked_purchase_order_id = createdPoId;
+      }
+
+      const { data: updated, error: updErr } = await supabaseAdmin
+        .from('new_business_chat_quotations')
+        .update(patch)
+        .eq('id', quoteId)
+        .select('*')
+        .single();
+
+      if (updErr || !updated) {
+        res.status(500).json({ ok: false, error: updErr?.message || 'Unable to update quotation status.' });
+        return;
+      }
+
+      const mappedQuote = mapChatQuotationRow(updated);
+      let systemMessage: BusinessChatRules.BusinessChatMessageRecord | undefined;
+
+      if (targetStatus !== 'Viewed') {
+        const statusSummary =
+          targetStatus === 'Accepted'
+            ? `Quotation Accepted for ${mappedQuote.materialName}${createdPoId ? ` — Purchase Order ${createdPoId} created & Live Delivery Tracker started.` : '.'}`
+            : targetStatus === 'Rejected'
+            ? `Quotation Rejected for ${mappedQuote.materialName}${note ? ` (${note})` : '.'}`
+            : targetStatus === 'Negotiating'
+            ? `Negotiation requested on ${mappedQuote.materialName}${note ? `: ${note}` : '.'}`
+            : `Quotation status updated to ${targetStatus} for ${mappedQuote.materialName}.`;
+
+        const insMsg = await insertBusinessChatMessageRow(supabaseAdmin, {
+          id: `msg-${crypto.randomUUID()}`,
+          conversationId: String(existing.conversation_id),
+          senderId: callerId,
+          senderRole: actorRole,
+          messageType: 'system',
+          content: statusSummary,
+          quotationId: mappedQuote.id,
+          metadata: {
+            quotationStatus: targetStatus,
+            linkedPurchaseOrderId: createdPoId,
+          },
+          nowIso,
+        });
+        if (insMsg.data) {
+          systemMessage = mapBusinessMessageRow(insMsg.data, new Map([[mappedQuote.id, mappedQuote]]));
+        }
+
+        const recipientId =
+          actorRole === 'manufacturer'
+            ? String(existing.supplier_user_id)
+            : String(existing.manufacturer_user_id);
+        const recipientRole = actorRole === 'manufacturer' ? 'supplier' : 'manufacturer';
+        await supabaseAdmin.from('notifications').upsert(
+          {
+            id: `biz-quote-status-${mappedQuote.id}-${targetStatus}`,
+            user_id: recipientId,
+            role: recipientRole,
+            icon: targetStatus === 'Accepted' ? 'checkmark-circle-outline' : 'chatbubble-ellipses-outline',
+            title: `Quotation ${targetStatus}: ${mappedQuote.materialName}`,
+            body: statusSummary,
+            time_label: 'Just now',
+            target_route:
+              recipientRole === 'supplier'
+                ? `/supplier/newDirectManufacturerChat?conversationId=${encodeURIComponent(String(existing.conversation_id))}`
+                : `/manufacturer/newManufacturerChatConversation?conversationId=${encodeURIComponent(String(existing.conversation_id))}`,
+            unread: true,
+          },
+          { onConflict: 'id' }
+        );
+      }
+
+      res.json({
+        ok: true,
+        quotation: mappedQuote,
+        purchaseOrderId: createdPoId,
+        message: systemMessage,
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to update quotation status.' });
+    }
+  }
+);
+
+// ----------------------------------------------------------------------------
+// SUPPLIER-TO-MANUFACTURER RAZORPAY PAYMENT REQUESTS (IN BUSINESS CHAT)
+// ----------------------------------------------------------------------------
+
+function mapSupplierPaymentRequestRow(row: any): SupplierPaymentRules.SupplierPaymentRequestRecord {
+  return {
+    id: String(row.id),
+    conversationId: String(row.conversation_id),
+    purchaseOrderId: String(row.purchase_order_id),
+    supplierUserId: String(row.supplier_user_id),
+    supplierName: String(row.supplier_name || 'Verified Supplier'),
+    manufacturerUserId: String(row.manufacturer_user_id),
+    manufacturerName: String(row.manufacturer_name || 'Manufacturer Partner'),
+    productName: String(row.product_name || 'Raw Material'),
+    quantity: Number(row.quantity ?? 0),
+    unit: String(row.unit || 'kg'),
+    agreedAmountInr: Number(row.agreed_amount_inr ?? 0),
+    amountPaise: Number(row.amount_paise ?? 0),
+    currency: 'INR',
+    description: String(row.description || ''),
+    remarks: row.remarks ? String(row.remarks) : null,
+    razorpayMode: row.razorpay_mode === 'live' ? 'live' : 'test',
+    razorpayOrderId: String(row.razorpay_order_id || ''),
+    razorpayPaymentId: row.razorpay_payment_id ? String(row.razorpay_payment_id) : null,
+    razorpaySignatureVerified: Boolean(row.razorpay_signature_verified),
+    razorpayQrCodeId: row.razorpay_qr_code_id ? String(row.razorpay_qr_code_id) : null,
+    razorpayQrImageUrl: row.razorpay_qr_image_url ? String(row.razorpay_qr_image_url) : null,
+    paymentMethod: row.payment_method ? String(row.payment_method) : null,
+    status: normalizeSupplierPaymentStatus(row.status),
+    failureReason: row.failure_reason ? String(row.failure_reason) : null,
+    chatMessageId: row.chat_message_id ? String(row.chat_message_id) : null,
+    expiresAt: row.expires_at ? String(row.expires_at) : null,
+    paidAt: row.paid_at ? String(row.paid_at) : null,
+    cancelledAt: row.cancelled_at ? String(row.cancelled_at) : null,
+    createdAt: String(row.created_at || new Date().toISOString()),
+    updatedAt: String(row.updated_at || new Date().toISOString()),
+  };
+}
+
+// B2B Supplier-to-Manufacturer Razorpay payment request endpoints
+// (get-b2b-payment-data, create-b2b-payment-request, get-b2b-checkout-config,
+//  verify-b2b-payment, cancel-b2b-payment-request, mark-b2b-payment-failed, check-payment-status)
+// have migrated exclusively to Supabase Edge Functions.
 
 // ----------------------------------------------------------------------------
 // SUPPLIER HUB ROUTES: GODOWNS, INGREDIENTS, STOCK, REQUIREMENTS
@@ -5550,10 +6529,19 @@ async function createOrGetPurchaseOrderForHubRequirement(
       title: `Purchase Order Confirmed: ${insertRes.data.id}`,
       body: `${mfgName} confirmed PO ${insertRes.data.id} for ${qty} kg ${reqRow.ingredient_name}. Prepare dispatch.`,
       time_label: 'Just now',
-      target_route: '/supplier/(tabs)/orders',
+      target_route: '/supplier/(tabs)/deliveries',
       unread: true,
     },
     { onConflict: 'id', ignoreDuplicates: true }
+  );
+
+  // Auto-provision independent delivery tracking shipment for this Purchase Order
+  await ensureDeliveryShipmentForPurchaseOrder(
+    supabaseAdmin,
+    userClient,
+    callerId,
+    insertRes.data,
+    partyMap
   );
 
   return { ok: true, alreadyExisted: false, purchaseOrder: insertRes.data };
@@ -6496,6 +7484,62 @@ app.post(
         String(updRes.data.manufacturer_id),
         String(updRes.data.supplier_user_id ?? updRes.data.fpo_id ?? ''),
       ]);
+
+      // Keep new_delivery_shipments in sync if supplier used the legacy PO dispatch route
+      if (isSup && ['PREPARING', 'DISPATCHED', 'DELIVERED'].includes(nextStatus)) {
+        try {
+          const ensured = await ensureDeliveryShipmentForPurchaseOrder(
+            supabaseAdmin,
+            req.userClient,
+            callerId,
+            updRes.data,
+            partyMap
+          );
+          if (ensured.row) {
+            const targetStage = normalizeDeliveryStage(nextStatus);
+            const curStage = normalizeDeliveryStage(ensured.row.current_status);
+            const orderList: DeliveryTrackingRules.DeliveryStage[] = [
+              'ORDER_CONFIRMED',
+              'PREPARING',
+              'READY_FOR_DISPATCH',
+              'IN_TRANSIT',
+              'DELIVERED',
+            ];
+            let stepIdx = orderList.indexOf(curStage);
+            const targetIdx = orderList.indexOf(targetStage);
+            while (stepIdx >= 0 && stepIdx < targetIdx) {
+              const prevSt = orderList[stepIdx];
+              const nextSt = orderList[stepIdx + 1];
+              const stDef = getStageDefinition(nextSt);
+              const patch: Record<string, any> = {
+                current_status: nextSt,
+                [stDef.dbTimestampColumn]: nowIso,
+                updated_at: nowIso,
+              };
+              if (vehicleRef) patch.vehicle_details = vehicleRef;
+              if (notes) patch.notes = notes;
+              await supabaseAdmin
+                .from('new_delivery_shipments')
+                .update(patch)
+                .eq('id', String(ensured.row.id))
+                .eq('supplier_user_id', callerId);
+              await supabaseAdmin.from('new_delivery_status_history').insert({
+                shipment_id: String(ensured.row.id),
+                previous_status: prevSt,
+                new_status: nextSt,
+                updated_by: callerId,
+                updated_by_name: String(updRes.data.fpo_name ?? 'Supplier'),
+                notes: notes || `${stDef.label} synced from Purchase Order dispatch.`,
+                vehicle_details: vehicleRef || ensured.row.vehicle_details || null,
+                updated_at: nowIso,
+              });
+              stepIdx += 1;
+            }
+          }
+        } catch {
+          // Best-effort sync
+        }
+      }
 
       res.json({
         ok: true,
@@ -7638,6 +8682,456 @@ async function releaseOrderStockAtomic(supabaseAdmin: SupabaseClient, orderId: s
   }
 }
 
+const fifoAllocationMutex = new FifoAllocationMutex();
+let fallbackBatchSequenceCounter = 0;
+
+function isMissingFifoSchemaError(err: any): boolean {
+  const code = String(err?.code ?? '');
+  const msg = String(err?.message ?? '');
+  return (
+    code === '42883' ||
+    code === '42P01' ||
+    code === '42703' ||
+    code === 'PGRST204' ||
+    code === 'PGRST205' ||
+    /could not find the (function|table)|does not exist|schema cache/i.test(msg)
+  );
+}
+
+function mapPreservationDbRowToRecord(row: any): FifoBatchRules.PreservationBatchRecord {
+  const startIso = normalizeIsoDate(row.preservation_start_date ?? row.created_at ?? new Date());
+  const configuredDuration = Number(row.preservation_duration_days ?? 0);
+  const expectedIso = row.expected_completion_date
+    ? normalizeIsoDate(row.expected_completion_date)
+    : computeExpectedReleaseDate(startIso, configuredDuration > 0 ? configuredDuration : 14);
+  const originalKg = roundKg(Math.max(0, Number(row.original_quantity_kg ?? row.actual_quantity_kg ?? 0)));
+  const allocatedKg = roundKg(Math.max(0, Number(row.allocated_quantity_kg ?? 0)));
+  const hasExplicitAvail = row.available_quantity_kg !== null && row.available_quantity_kg !== undefined;
+  const availableKg = roundKg(
+    Math.max(0, hasExplicitAvail ? Number(row.available_quantity_kg) : Math.max(0, originalKg - allocatedKg))
+  );
+  const fifoStatus = normalizeFifoStatus(
+    row.fifo_status,
+    row.maturation_status,
+    availableKg,
+    allocatedKg
+  );
+  const seqNum = Math.max(1, Number(row.batch_sequence ?? 1));
+  const productName = String(row.product_name ?? 'Pickle Batch');
+  const batchCode =
+    row.preservation_batch_code && String(row.preservation_batch_code).trim()
+      ? String(row.preservation_batch_code).trim()
+      : formatPreservationBatchCode(productName, startIso, seqNum);
+  const actualReleaseDate = row.actual_release_date
+    ? normalizeIsoDate(row.actual_release_date)
+    : fifoStatus === 'RELEASED' || fifoStatus === 'EXHAUSTED'
+    ? normalizeIsoDate(row.released_at ?? row.updated_at ?? startIso)
+    : null;
+
+  return {
+    id: String(row.id),
+    batchCode,
+    batchSequence: seqNum,
+    manufacturerId: String(row.manufacturer_id ?? ''),
+    productionBatchId: row.batch_id ? String(row.batch_id) : null,
+    productId: String(row.product_id ?? ''),
+    productName,
+    recipeVersion: String(row.recipe_version ?? '1.0'),
+    storageLocation: String(row.storage_location ?? 'Traditional Oil Seal Vat #3'),
+    processDetails: String(row.process_details ?? 'Ceramic Barni Oil Immersion Curing'),
+    remarks: String(row.remarks ?? ''),
+    preservationStartDate: startIso,
+    expectedReleaseDate: expectedIso,
+    actualReleaseDate,
+    releasedAt: row.released_at ? String(row.released_at) : null,
+    preservationDurationDays:
+      Number.isFinite(configuredDuration) && configuredDuration > 0
+        ? Math.round(configuredDuration)
+        : calculatePreservationDuration({
+            preservationStartDate: startIso,
+            expectedReleaseDate: expectedIso,
+            actualReleaseDate,
+            fifoStatus,
+          }).totalPreservationDays,
+    originalQuantityKg: originalKg,
+    allocatedQuantityKg: allocatedKg,
+    availableQuantityKg: availableKg,
+    unitLabel: String(row.unit_label ?? 'kg'),
+    fifoStatus,
+    maturationStatus: String(row.maturation_status ?? mapFifoStatusToLegacyMaturationStatus(fifoStatus)),
+    holdOrCancelReason: String(row.hold_or_cancel_reason ?? ''),
+    createdAt: String(row.created_at ?? new Date().toISOString()),
+    updatedAt: String(row.updated_at ?? row.created_at ?? new Date().toISOString()),
+  };
+}
+
+function mapBatchAllocationDbRow(row: any): CustomerOrderRules.OrderBatchAllocationSummary {
+  const statusRaw = String(row.allocation_status ?? 'ALLOCATED').toUpperCase();
+  const allocationStatus = (
+    ['ALLOCATED', 'DISPATCHED', 'RESTORED', 'CANCELLED'].includes(statusRaw)
+      ? statusRaw
+      : 'ALLOCATED'
+  ) as CustomerOrderRules.OrderBatchAllocationSummary['allocationStatus'];
+
+  return {
+    id: String(row.id),
+    orderId: String(row.order_id),
+    orderNumber: String(row.order_number || row.order_id),
+    preservationRecordId: String(row.preservation_record_id),
+    batchCode: String(row.preservation_batch_code || row.preservation_record_id),
+    productionBatchId: row.production_batch_id ? String(row.production_batch_id) : null,
+    productId: String(row.product_id ?? ''),
+    productName: String(row.product_name ?? 'Pickle'),
+    preservationStartDate: normalizeIsoDate(row.preservation_start_date ?? row.allocated_at),
+    allocatedQuantityKg: roundKg(Number(row.allocated_quantity_kg ?? 0)),
+    unit: String(row.unit ?? 'kg'),
+    allocationStatus,
+    dispatchReference: String(row.dispatch_reference ?? ''),
+    allocatedAt: String(row.allocated_at ?? new Date().toISOString()),
+    dispatchedAt: row.dispatched_at ? String(row.dispatched_at) : null,
+    restoredAt: row.restored_at ? String(row.restored_at) : null,
+  };
+}
+
+async function generateNextUniqueBatchCode(
+  supabaseAdmin: SupabaseClient,
+  productName: string,
+  startDateIso: string
+): Promise<{ batchCode: string; batchSequence: number }> {
+  // Primary path: atomic PostgreSQL sequence RPC (safe under multi-instance concurrency)
+  const rpcRes = await supabaseAdmin.rpc('new_generate_preservation_batch_code', {
+    p_product_name: productName,
+    p_start_date: startDateIso,
+  });
+  if (!rpcRes.error && rpcRes.data && typeof rpcRes.data === 'object') {
+    const code = String((rpcRes.data as any).batch_code ?? '').trim();
+    const seq = Number((rpcRes.data as any).batch_sequence ?? 0);
+    if (code && Number.isFinite(seq) && seq > 0) {
+      return { batchCode: code, batchSequence: seq };
+    }
+  }
+
+  // Serialized fallback when SQL migration has not yet been applied
+  return fifoAllocationMutex.runExclusive(async () => {
+    const { data: maxRow } = await supabaseAdmin
+      .from('new_preservation_records')
+      .select('batch_sequence')
+      .order('batch_sequence', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    const dbMax = Number(maxRow?.batch_sequence ?? 0);
+    fallbackBatchSequenceCounter = Math.max(fallbackBatchSequenceCounter, Number.isFinite(dbMax) ? dbMax : 0) + 1;
+    const seq = fallbackBatchSequenceCounter;
+    return {
+      batchCode: formatPreservationBatchCode(productName, startDateIso, seq),
+      batchSequence: seq,
+    };
+  });
+}
+
+async function allocateOrderFifoBatchesAtomic(
+  supabaseAdmin: SupabaseClient,
+  params: {
+    orderId: string;
+    orderNumber: string;
+    manufacturerId: string | null;
+    items: CustomerOrderRules.OrderItemSnapshot[];
+  }
+): Promise<{ ok: boolean; allocations: CustomerOrderRules.OrderBatchAllocationSummary[]; error?: string }> {
+  const fifoItems = params.items
+    .map((item) => ({
+      productId: item.productId,
+      productName: item.name,
+      requestedKg: roundKg((item.weightGrams * item.quantity) / 1000),
+    }))
+    .filter((i) => i.requestedKg > 0);
+
+  if (fifoItems.length === 0) {
+    return { ok: true, allocations: [] };
+  }
+
+  // 1. Primary path: atomic PostgreSQL RPC with SELECT ... FOR UPDATE locking
+  try {
+    const { data, error } = await supabaseAdmin.rpc('new_allocate_fifo_preservation_batches', {
+      p_order_id: params.orderId,
+      p_order_number: params.orderNumber,
+      p_manufacturer_id: params.manufacturerId,
+      p_items: fifoItems,
+    });
+
+    if (!error) {
+      const rawAllocs = Array.isArray((data as any)?.allocations) ? (data as any).allocations : [];
+      return {
+        ok: true,
+        allocations: rawAllocs.map((a: any) => ({
+          id: String(a.id ?? `${params.orderId}-${a.batchCode}`),
+          orderId: String(a.orderId ?? params.orderId),
+          orderNumber: String(a.orderNumber ?? params.orderNumber),
+          preservationRecordId: String(a.preservationRecordId ?? ''),
+          batchCode: String(a.batchCode ?? ''),
+          productionBatchId: a.productionBatchId ? String(a.productionBatchId) : null,
+          productId: String(a.productId ?? ''),
+          productName: String(a.productName ?? ''),
+          preservationStartDate: normalizeIsoDate(a.preservationStartDate),
+          allocatedQuantityKg: roundKg(Number(a.allocatedQuantityKg ?? 0)),
+          unit: 'kg',
+          allocationStatus: (a.allocationStatus || 'ALLOCATED') as CustomerOrderRules.OrderBatchAllocationSummary['allocationStatus'],
+          dispatchReference: '',
+          allocatedAt: String(a.allocatedAt ?? new Date().toISOString()),
+          dispatchedAt: null,
+          restoredAt: null,
+        })),
+      };
+    }
+
+    if (/INSUFFICIENT_FIFO_STOCK/i.test(String(error.message ?? ''))) {
+      return {
+        ok: false,
+        allocations: [],
+        error: String(error.message).replace(/^.*INSUFFICIENT_FIFO_STOCK:\s*/i, ''),
+      };
+    }
+
+    if (!isMissingFifoSchemaError(error)) {
+      return { ok: false, allocations: [], error: error.message };
+    }
+  } catch (err: any) {
+    if (/INSUFFICIENT_FIFO_STOCK/i.test(String(err?.message ?? ''))) {
+      return {
+        ok: false,
+        allocations: [],
+        error: String(err.message).replace(/^.*INSUFFICIENT_FIFO_STOCK:\s*/i, ''),
+      };
+    }
+  }
+
+  // 2. Serialized mutex fallback if SQL RPC is not yet applied on the Supabase project
+  return fifoAllocationMutex.runExclusive(async () => {
+    let query = supabaseAdmin.from('new_preservation_records').select('*');
+    if (params.manufacturerId) {
+      query = query.eq('manufacturer_id', params.manufacturerId);
+    }
+    const { data: rows, error: rowsErr } = await query;
+    if (rowsErr) {
+      return { ok: true, allocations: [] };
+    }
+
+    const mappedBatches = (rows ?? []).map(mapPreservationDbRowToRecord);
+    const plan = planFifoBatchAllocation(mappedBatches, fifoItems, { requireTrackedBatches: false });
+
+    if (!plan.ok) {
+      return { ok: false, allocations: [], error: plan.error };
+    }
+    if (plan.allocations.length === 0) {
+      return { ok: true, allocations: [] };
+    }
+
+    const nowIso = new Date().toISOString();
+    const updatedRollback: Array<{
+      id: string;
+      prevAlloc: number;
+      prevAvail: number;
+      prevStatus: string;
+    }> = [];
+    const createdAllocs: CustomerOrderRules.OrderBatchAllocationSummary[] = [];
+
+    for (const step of plan.allocations) {
+      const target = mappedBatches.find((b) => b.id === step.preservationRecordId);
+      if (!target) continue;
+
+      const { data: updRows, error: updErr } = await supabaseAdmin
+        .from('new_preservation_records')
+        .update({
+          allocated_quantity_kg: step.nextAllocatedKg,
+          available_quantity_kg: step.remainingAvailableKg,
+          fifo_status: step.nextFifoStatus,
+          maturation_status: mapFifoStatusToLegacyMaturationStatus(step.nextFifoStatus),
+          updated_at: nowIso,
+        })
+        .eq('id', step.preservationRecordId)
+        .eq('available_quantity_kg', step.previousAvailableKg)
+        .select('id');
+
+      if (updErr || !Array.isArray(updRows) || updRows.length === 0) {
+        // Roll back previously mutated rows so partial commits never occur
+        for (const rb of updatedRollback) {
+          await supabaseAdmin
+            .from('new_preservation_records')
+            .update({
+              allocated_quantity_kg: rb.prevAlloc,
+              available_quantity_kg: rb.prevAvail,
+              fifo_status: rb.prevStatus,
+              updated_at: nowIso,
+            })
+            .eq('id', rb.id);
+        }
+        if (updErr && isMissingFifoSchemaError(updErr)) {
+          return { ok: true, allocations: [] };
+        }
+        return { ok: false, allocations: [], error: 'Concurrent FIFO stock update detected. Please retry.' };
+      }
+
+      updatedRollback.push({
+        id: step.preservationRecordId,
+        prevAlloc: target.allocatedQuantityKg,
+        prevAvail: step.previousAvailableKg,
+        prevStatus: target.fifoStatus,
+      });
+
+      const { data: allocRow } = await supabaseAdmin
+        .from('new_batch_allocations')
+        .upsert(
+          {
+            order_id: params.orderId,
+            order_number: params.orderNumber,
+            manufacturer_id: target.manufacturerId || params.manufacturerId,
+            preservation_record_id: step.preservationRecordId,
+            preservation_batch_code: step.batchCode,
+            production_batch_id: step.productionBatchId,
+            product_id: step.productId,
+            product_name: step.productName,
+            preservation_start_date: step.preservationStartDate,
+            allocated_quantity_kg: step.allocatedQuantityKg,
+            unit: target.unitLabel || 'kg',
+            allocation_status: 'ALLOCATED',
+            allocated_at: nowIso,
+            updated_at: nowIso,
+          },
+          { onConflict: 'order_id,preservation_record_id,product_id' }
+        )
+        .select('*')
+        .maybeSingle();
+
+      if (allocRow) {
+        createdAllocs.push(mapBatchAllocationDbRow(allocRow));
+      }
+    }
+
+    return { ok: true, allocations: createdAllocs };
+  });
+}
+
+async function markOrderFifoAllocationsDispatchedAtomic(
+  supabaseAdmin: SupabaseClient,
+  orderId: string,
+  dispatchRef = ''
+): Promise<void> {
+  try {
+    const { error } = await supabaseAdmin.rpc('new_mark_fifo_allocations_dispatched', {
+      p_order_id: orderId,
+      p_dispatch_ref: dispatchRef,
+    });
+    if (!error) return;
+    if (!isMissingFifoSchemaError(error)) {
+      console.warn('[fifo] mark dispatched warning:', error.message);
+      return;
+    }
+    await supabaseAdmin
+      .from('new_batch_allocations')
+      .update({
+        allocation_status: 'DISPATCHED',
+        dispatch_reference: dispatchRef || '',
+        dispatched_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('order_id', orderId)
+      .eq('allocation_status', 'ALLOCATED');
+  } catch {
+    // non-fatal pre-migration
+  }
+}
+
+async function restoreOrderFifoAllocationsAtomic(
+  supabaseAdmin: SupabaseClient,
+  orderId: string
+): Promise<void> {
+  try {
+    const { error } = await supabaseAdmin.rpc('new_restore_fifo_allocations_on_cancel', {
+      p_order_id: orderId,
+    });
+    if (!error) return;
+    if (!isMissingFifoSchemaError(error)) {
+      console.warn('[fifo] restore on cancel warning:', error.message);
+      return;
+    }
+
+    await fifoAllocationMutex.runExclusive(async () => {
+      const { data: allocs } = await supabaseAdmin
+        .from('new_batch_allocations')
+        .select('*')
+        .eq('order_id', orderId)
+        .eq('allocation_status', 'ALLOCATED');
+
+      const nowIso = new Date().toISOString();
+      for (const alloc of allocs ?? []) {
+        const qty = roundKg(Number(alloc.allocated_quantity_kg ?? 0));
+        if (qty <= 0) continue;
+        const { data: batch } = await supabaseAdmin
+          .from('new_preservation_records')
+          .select('*')
+          .eq('id', alloc.preservation_record_id)
+          .maybeSingle();
+
+        if (batch) {
+          const orig = roundKg(Number(batch.original_quantity_kg ?? batch.actual_quantity_kg ?? 0));
+          const nextAlloc = roundKg(Math.max(0, Number(batch.allocated_quantity_kg ?? 0) - qty));
+          const nextAvail = roundKg(Math.min(orig || Number(batch.available_quantity_kg ?? 0) + qty, Number(batch.available_quantity_kg ?? 0) + qty));
+          const nextStatus =
+            String(batch.fifo_status) === 'EXHAUSTED' && nextAvail > 0
+              ? 'RELEASED'
+              : batch.fifo_status;
+          await supabaseAdmin
+            .from('new_preservation_records')
+            .update({
+              allocated_quantity_kg: nextAlloc,
+              available_quantity_kg: nextAvail,
+              fifo_status: nextStatus,
+              updated_at: nowIso,
+            })
+            .eq('id', batch.id);
+        }
+
+        await supabaseAdmin
+          .from('new_batch_allocations')
+          .update({
+            allocation_status: 'RESTORED',
+            restored_at: nowIso,
+            updated_at: nowIso,
+          })
+          .eq('id', alloc.id);
+      }
+    });
+  } catch {
+    // non-fatal pre-migration
+  }
+}
+
+async function loadBatchAllocationsForOrders(
+  supabaseAdmin: SupabaseClient,
+  orderIds: string[]
+): Promise<Map<string, CustomerOrderRules.OrderBatchAllocationSummary[]>> {
+  const map = new Map<string, CustomerOrderRules.OrderBatchAllocationSummary[]>();
+  const cleanIds = Array.from(new Set(orderIds.filter(Boolean)));
+  if (cleanIds.length === 0) return map;
+
+  const { data, error } = await supabaseAdmin
+    .from('new_batch_allocations')
+    .select('*')
+    .in('order_id', cleanIds)
+    .order('preservation_start_date', { ascending: true })
+    .order('allocated_at', { ascending: true });
+
+  if (error || !Array.isArray(data)) return map;
+  for (const row of data) {
+    const mapped = mapBatchAllocationDbRow(row);
+    const list = map.get(mapped.orderId) ?? [];
+    list.push(mapped);
+    map.set(mapped.orderId, list);
+  }
+  return map;
+}
+
 async function persistAuthoritativeInvoiceRow(
   supabaseAdmin: SupabaseClient,
   orderRow: {
@@ -7776,127 +9270,7 @@ function hydrateManagedOrderRow(
   };
 }
 
-async function enrichVerifiedRazorpayOrder(
-  supabaseAdmin: SupabaseClient,
-  params: {
-    orderId: string;
-    customerUser: User;
-    address: string;
-    items: any[];
-    subtotal: number;
-    discount: number;
-    tax: number;
-    total: number;
-    razorpayPaymentId: string;
-    nowIso: string;
-  }
-): Promise<void> {
-  const customerSnap = await resolveCustomerProfileSnapshot(supabaseAdmin, params.customerUser);
-  const productIds = params.items.map((i: any) => String(i.productId || i.product_id || '')).filter(Boolean);
-  const { productToMfg, primaryMfg } = await resolveProductManufacturerAssignments(supabaseAdmin, productIds);
-  const firstMfg = (productIds[0] && productToMfg.get(productIds[0])) || primaryMfg;
-
-  const orderNumber = params.orderId;
-  const invoiceNumber = generateInvoiceNumber(orderNumber);
-
-  const normalizedItems: CustomerOrderRules.OrderItemSnapshot[] = params.items.map((i: any) => {
-    const qty = Math.max(1, Math.floor(Number(i.quantity ?? 1)));
-    const unitPrice = Math.max(0, Math.round(Number(i.unitPrice ?? 0)));
-    const sizeLabel = String(i.sizeLabel || '500 g');
-    return {
-      productId: String(i.productId || ''),
-      name: String(i.name || 'Pickle'),
-      maker: String(i.maker || firstMfg?.businessName || 'MA INTI PACHALLU'),
-      sizeLabel,
-      weightGrams: parseSizeWeightGrams(sizeLabel),
-      unitPrice,
-      quantity: qty,
-      lineTotal: unitPrice * qty,
-      image: String(i.image || ''),
-      manufacturerId: firstMfg?.userId ?? null,
-    };
-  });
-
-  // Update customer_orders with manufacturer & customer snapshot fields (ignore missing columns pre-migration)
-  const { error: enrichUpdateErr } = await supabaseAdmin
-    .from('customer_orders')
-    .update({
-      order_number: orderNumber,
-      manufacturer_id: firstMfg?.userId ?? null,
-      manufacturer_profile_id: firstMfg?.profileId ?? null,
-      customer_profile_id: params.customerUser.id,
-      customer_name: customerSnap.name,
-      customer_phone: customerSnap.phone,
-      customer_email: customerSnap.email,
-      invoice_number: invoiceNumber,
-      confirmed_at: params.nowIso,
-    })
-    .eq('id', params.orderId);
-
-  if (enrichUpdateErr && !isOrderSchemaMissingColumnOrTableError(enrichUpdateErr)) {
-    console.warn('[razorpay/verify-payment] Order metadata update warning:', enrichUpdateErr.message);
-  }
-
-  await reserveOrderStockAtomic(supabaseAdmin, params.orderId, normalizedItems);
-
-  const invoiceSnapshot = buildAuthoritativeInvoiceSnapshot({
-    invoiceNumber,
-    orderId: params.orderId,
-    orderNumber,
-    invoiceDate: params.nowIso,
-    manufacturer: firstMfg ?? {},
-    customer: {
-      name: customerSnap.name,
-      phone: customerSnap.phone,
-      email: customerSnap.email,
-      deliveryAddress: params.address,
-    },
-    items: normalizedItems,
-    subtotal: params.subtotal,
-    taxAmount: params.tax,
-    deliveryCharge: 0,
-    discountAmount: params.discount,
-    grandTotal: params.total,
-    paymentMethod: 'Razorpay (Online)',
-    paymentStatus: 'SUCCESS',
-    transactionRef: params.razorpayPaymentId,
-  });
-
-  await persistAuthoritativeInvoiceRow(
-    supabaseAdmin,
-    {
-      orderId: params.orderId,
-      orderNumber,
-      customerId: params.customerUser.id,
-      manufacturerId: firstMfg?.userId ?? null,
-      invoiceNumber,
-    },
-    invoiceSnapshot
-  );
-
-  // Deduplicated notifications for Customer + responsible Manufacturer
-  await upsertOrderNotification(supabaseAdmin, {
-    userId: params.customerUser.id,
-    role: 'customer',
-    icon: 'checkmark-circle-outline',
-    title: `Order ${orderNumber} Confirmed`,
-    body: `Payment received (Rs. ${params.total}). Your order is routed to ${firstMfg?.businessName || 'your manufacturer'}.`,
-    targetRoute: `/customer/order/${params.orderId}`,
-    eventKey: `order:${params.orderId}:customer:CONFIRMED`,
-  });
-
-  if (firstMfg?.userId) {
-    await upsertOrderNotification(supabaseAdmin, {
-      userId: firstMfg.userId,
-      role: 'manufacturer',
-      icon: 'receipt-outline',
-      title: `New Paid Customer Order ${orderNumber}`,
-      body: `${customerSnap.name} ordered ${normalizedItems.map((i) => `${i.name} x${i.quantity}`).join(', ')} (Rs. ${params.total}).`,
-      targetRoute: `/manufacturer/newCustomerOrderDetails?orderId=${encodeURIComponent(params.orderId)}`,
-      eventKey: `order:${params.orderId}:manufacturer:NEW_ORDER`,
-    });
-  }
-}
+// Customer Razorpay post-verification enrichment is handled inside supabase/functions/verify-payment & check-payment-status.
 
 // 1. POST /api/customer-orders/place — Authoritative COD / direct Customer Order Placement
 app.post(
@@ -8142,6 +9516,30 @@ app.post(
         } else if (primaryInsert.error) {
           await releaseOrderStockAtomic(supabaseAdmin, orderId);
           res.status(500).json({ ok: false, error: primaryInsert.error.message });
+          return;
+        }
+
+        // Atomic FIFO preservation batch allocation (oldest RELEASED batch first; multi-batch split; all-or-nothing)
+        const fifoRes = await allocateOrderFifoBatchesAtomic(supabaseAdmin, {
+          orderId,
+          orderNumber,
+          manufacturerId: mfgInfo?.userId ?? null,
+          items: bucket.items,
+        });
+        if (!fifoRes.ok) {
+          // Roll back this order and any earlier bucket orders cleanly so no partial unallocated order commits
+          await supabaseAdmin.from('customer_orders').delete().eq('id', orderId);
+          await releaseOrderStockAtomic(supabaseAdmin, orderId);
+          for (const prev of createdOrders) {
+            await restoreOrderFifoAllocationsAtomic(supabaseAdmin, prev.id);
+            await releaseOrderStockAtomic(supabaseAdmin, prev.id);
+            await supabaseAdmin.from('customer_orders').delete().eq('id', prev.id);
+          }
+          res.status(409).json({
+            ok: false,
+            code: 'INSUFFICIENT_STOCK',
+            error: fifoRes.error || 'Insufficient released FIFO preservation batch stock for this order.',
+          });
           return;
         }
 
@@ -8445,9 +9843,19 @@ app.get(
         delivered: allHydrated.filter((o) => o.status === 'DELIVERED').length,
       };
 
+      // Attach FIFO batch allocation traceability for Manufacturer visibility
+      const allocMap = await loadBatchAllocationsForOrders(
+        supabaseAdmin,
+        filteredOrders.map((o) => o.id)
+      );
+      const enrichedOrders = filteredOrders.map((o) => ({
+        ...o,
+        batchAllocations: allocMap.get(o.id) ?? [],
+      }));
+
       res.json({
         ok: true,
-        orders: filteredOrders,
+        orders: enrichedOrders,
         pickleOptions,
         customerOptions,
         summary,
@@ -8628,14 +10036,22 @@ app.patch(
         return;
       }
 
-      // Atomic stock finalization or release
+      // Atomic stock finalization or release (including FIFO preservation batch ledger)
       if (validation.shouldFinalizeStock) {
         await finalizeOrderStockAtomic(supabaseAdmin, orderId);
+        await markOrderFifoAllocationsDispatchedAtomic(
+          supabaseAdmin,
+          orderId,
+          [courierPartner, trackingId].filter(Boolean).join(' · ')
+        );
       } else if (validation.shouldReleaseStock) {
         await releaseOrderStockAtomic(supabaseAdmin, orderId);
+        await restoreOrderFifoAllocationsAtomic(supabaseAdmin, orderId);
       }
 
       const hydrated = hydrateManagedOrderRow(savedRow, byUserId, byUserId.get(callerId) || primary);
+      const orderAllocs = await loadBatchAllocationsForOrders(supabaseAdmin, [hydrated.id]);
+      hydrated.batchAllocations = orderAllocs.get(hydrated.id) ?? [];
 
       // Update persisted invoice payment status if COD was collected on delivery
       if (toStatus === 'DELIVERED' && isCod) {
@@ -8814,6 +10230,7 @@ app.post(
       }
 
       await releaseOrderStockAtomic(supabaseAdmin, orderId);
+      await restoreOrderFifoAllocationsAtomic(supabaseAdmin, orderId);
 
       const { byUserId, primary } = await loadApprovedManufacturerDirectory(supabaseAdmin);
       const hydrated = hydrateManagedOrderRow(savedRow || existingRow, byUserId, primary);
@@ -8881,6 +10298,12 @@ async function loadAuthorizedOrderAndInvoice(
   }
 
   const order = hydrateManagedOrderRow(patchedRow, byUserId, primary);
+
+  // Attach internal FIFO batch allocation traceability strictly for Manufacturer & Admin viewers
+  if (isAssignedMfg || actor.isAdmin) {
+    const allocMap = await loadBatchAllocationsForOrders(supabaseAdmin, [order.id]);
+    order.batchAllocations = allocMap.get(order.id) ?? [];
+  }
 
   // Check single persisted authoritative invoice snapshot first
   const { data: invRow, error: invErr } = await supabaseAdmin
@@ -9079,6 +10502,1737 @@ app.patch(
       res.json({ ok: true });
     } catch (err: any) {
       res.status(500).json({ ok: false, error: err?.message || 'Unable to update notification.' });
+    }
+  }
+);
+
+// ============================================================================
+// CUSTOMER ORDER-BASED RETURN & REFUND TICKETS
+// Reuses existing public.customer_returns table with strict ownership &
+// delivered-eligibility enforcement.
+// ============================================================================
+
+app.get(
+  '/api/customer-returns',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+
+      const { data, error } = await supabaseAdmin
+        .from('customer_returns')
+        .select('*')
+        .eq('user_id', callerId)
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        res.status(500).json({ ok: false, error: error.message });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        returns: (data ?? []).map((row: any) => ({
+          id: String(row.id),
+          orderId: String(row.order_id),
+          productName: String(row.product_name),
+          reason: String(row.reason),
+          notes: String(row.notes),
+          status: row.status,
+          image: row.image ?? undefined,
+          createdAt: String(row.created_at_label || row.created_at || ''),
+        })),
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to load return requests.' });
+    }
+  }
+);
+
+app.post(
+  '/api/customer-returns',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const body = (req.body ?? {}) as Record<string, unknown>;
+
+      const rawOrderId = String(body.orderId ?? '').trim();
+      const productName = String(body.productName ?? '').trim();
+      const reason = String(body.reason ?? '').trim();
+      const notes = String(body.notes ?? '').trim();
+      const image = typeof body.image === 'string' && body.image.trim() ? body.image.trim() : null;
+
+      if (!rawOrderId) {
+        res.status(400).json({ ok: false, error: 'Please select a valid order for your return request.' });
+        return;
+      }
+      if (!productName) {
+        res.status(400).json({ ok: false, error: 'Please select the item from your order.' });
+        return;
+      }
+      if (!reason) {
+        res.status(400).json({ ok: false, error: 'Please select a return reason.' });
+        return;
+      }
+      if (!notes) {
+        res.status(400).json({ ok: false, error: 'Please add brief details about the issue.' });
+        return;
+      }
+
+      // Strictly verify the order exists and belongs to the authenticated customer
+      const { data: ownedOrders, error: orderErr } = await supabaseAdmin
+        .from('customer_orders')
+        .select('id, user_id, order_number, status')
+        .eq('user_id', callerId);
+
+      if (orderErr) {
+        res.status(500).json({ ok: false, error: orderErr.message });
+        return;
+      }
+
+      const matchedOrder = (ownedOrders ?? []).find((row: any) => {
+        const idVal = String(row.id ?? '').trim().toLowerCase();
+        const numVal = String(row.order_number ?? '').trim().toLowerCase();
+        const target = rawOrderId.toLowerCase();
+        return idVal === target || (Boolean(numVal) && numVal === target);
+      });
+
+      if (!matchedOrder) {
+        res.status(403).json({
+          ok: false,
+          error: 'Order not found in your account. You can only raise return tickets for your own orders.',
+        });
+        return;
+      }
+
+      const normalizedStatus = normalizeOrderStatus(matchedOrder.status);
+      if (normalizedStatus !== 'DELIVERED') {
+        res.status(400).json({
+          ok: false,
+          error: `Return & refund tickets can only be raised for delivered orders (current status: ${getOrderStatusLabel(normalizedStatus)}).`,
+        });
+        return;
+      }
+
+      const canonicalOrderId = String(matchedOrder.id);
+      const canonicalOrderNumber = String(matchedOrder.order_number || matchedOrder.id);
+
+      // Prevent duplicate return submissions for the same order & item
+      const { data: existingReturns, error: existingErr } = await supabaseAdmin
+        .from('customer_returns')
+        .select('id, order_id, product_name, status')
+        .eq('user_id', callerId);
+
+      if (!existingErr && Array.isArray(existingReturns)) {
+        const duplicate = existingReturns.find((r: any) => {
+          const ref = String(r.order_id ?? '').trim().toLowerCase();
+          const sameOrder =
+            ref === canonicalOrderId.toLowerCase() || ref === canonicalOrderNumber.toLowerCase();
+          const sameProduct =
+            String(r.product_name ?? '').trim().toLowerCase() === productName.toLowerCase();
+          return sameOrder && sameProduct;
+        });
+
+        if (duplicate) {
+          res.status(409).json({
+            ok: false,
+            duplicate: true,
+            error: `A return ticket (${duplicate.id}) has already been raised for this item in Order #${canonicalOrderNumber}.`,
+          });
+          return;
+        }
+      }
+
+      const now = new Date();
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const createdAtLabel = `${String(now.getDate()).padStart(2, '0')} ${months[now.getMonth()]} ${now.getFullYear()}`;
+      const returnId = `RET-${now.getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+      const { data: inserted, error: insertErr } = await supabaseAdmin
+        .from('customer_returns')
+        .insert({
+          id: returnId,
+          user_id: callerId,
+          order_id: canonicalOrderNumber,
+          product_name: productName,
+          reason,
+          notes,
+          status: 'UNDER REVIEW',
+          image,
+          created_at_label: createdAtLabel,
+        })
+        .select('*')
+        .single();
+
+      if (insertErr) {
+        res.status(500).json({ ok: false, error: insertErr.message });
+        return;
+      }
+
+      res.status(201).json({
+        ok: true,
+        returnRequest: {
+          id: String(inserted.id),
+          orderId: String(inserted.order_id),
+          productName: String(inserted.product_name),
+          reason: String(inserted.reason),
+          notes: String(inserted.notes),
+          status: inserted.status,
+          image: inserted.image ?? undefined,
+          createdAt: String(inserted.created_at_label || createdAtLabel),
+        },
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to submit return request.' });
+    }
+  }
+);
+
+// ============================================================================
+// SUPPLIER <-> MANUFACTURER LIVE DELIVERY TRACKING SYSTEM
+// Strict multi-manufacturer isolation, 5-stage sequential validation,
+// audit history, Purchase Order status sync, and targeted notifications.
+// ============================================================================
+
+const DELIVERY_STAGE_MARKER_RE = /\[DELIVERY_STAGE:(ORDER_CONFIRMED|PREPARING|READY_FOR_DISPATCH|IN_TRANSIT|DELIVERED)\]/;
+
+function mapDeliveryHistoryRow(row: any) {
+  return {
+    id: String(row.id),
+    shipmentId: String(row.shipment_id),
+    previousStatus: row.previous_status ? normalizeDeliveryStage(row.previous_status) : null,
+    newStatus: normalizeDeliveryStage(row.new_status),
+    updatedBy: String(row.updated_by),
+    updatedByName: row.updated_by_name ? String(row.updated_by_name) : null,
+    notes: row.notes ? String(row.notes) : null,
+    vehicleDetails: row.vehicle_details ? String(row.vehicle_details) : null,
+    updatedAt: String(row.updated_at ?? new Date().toISOString()),
+  };
+}
+
+function mapDeliveryShipmentRow(
+  row: any,
+  partyMap?: Map<string, any>,
+  history?: any[]
+) {
+  const supId = String(row.supplier_user_id ?? '');
+  const mfgId = String(row.manufacturer_user_id ?? '');
+  const supInfo = partyMap?.get(supId);
+  const mfgInfo = partyMap?.get(mfgId);
+
+  return {
+    id: String(row.id),
+    purchaseOrderId: String(row.purchase_order_id),
+    purchaseOrderItemId: row.purchase_order_item_id ? String(row.purchase_order_item_id) : null,
+    supplierUserId: supId,
+    manufacturerUserId: mfgId,
+    supplierBusinessName:
+      String(row.supplier_business_name ?? '').trim() ||
+      supInfo?.supplierName ||
+      supInfo?.fullName ||
+      'Verified Supplier',
+    manufacturerBusinessName:
+      String(row.manufacturer_business_name ?? '').trim() ||
+      mfgInfo?.manufacturerName ||
+      mfgInfo?.fullName ||
+      'Manufacturer Partner',
+    productId: row.product_id ? String(row.product_id) : null,
+    productName: String(row.product_name ?? 'Raw Material'),
+    qualityGrade: row.quality_grade ? String(row.quality_grade) : 'Grade A',
+    orderedQuantity: Number(row.ordered_quantity ?? 0),
+    unit: String(row.unit ?? 'kg'),
+    currentStatus: normalizeDeliveryStage(row.current_status),
+    vehicleDetails: row.vehicle_details ? String(row.vehicle_details) : null,
+    transporterName: row.transporter_name ? String(row.transporter_name) : null,
+    driverContact: row.driver_contact ? String(row.driver_contact) : null,
+    packagesInfo: row.packages_info ? String(row.packages_info) : null,
+    originAddress: row.origin_address ? String(row.origin_address) : null,
+    deliveryAddress: row.delivery_address ? String(row.delivery_address) : null,
+    orderDate: row.order_date ? String(row.order_date) : null,
+    expectedDeliveryDate: row.expected_delivery_date ? String(row.expected_delivery_date) : null,
+    notes: row.notes ? String(row.notes) : null,
+    createdAt: String(row.created_at ?? new Date().toISOString()),
+    updatedAt: String(row.updated_at ?? row.created_at ?? new Date().toISOString()),
+    confirmedAt: row.confirmed_at ? String(row.confirmed_at) : String(row.created_at ?? ''),
+    preparingAt: row.preparing_at ? String(row.preparing_at) : null,
+    readyForDispatchAt: row.ready_for_dispatch_at ? String(row.ready_for_dispatch_at) : null,
+    inTransitAt: row.in_transit_at ? String(row.in_transit_at) : null,
+    deliveredAt: row.delivered_at ? String(row.delivered_at) : null,
+    history: Array.isArray(history) ? history.map(mapDeliveryHistoryRow) : undefined,
+    isFallbackMode: false,
+  };
+}
+
+function mapPurchaseOrderToFallbackShipment(po: any, partyMap?: Map<string, any>) {
+  const supId = String(po.supplier_user_id ?? po.fpo_id ?? '');
+  const mfgId = String(po.manufacturer_id ?? '');
+  const supInfo = partyMap?.get(supId);
+  const mfgInfo = partyMap?.get(mfgId);
+  const notesRaw = String(po.dispatch_notes ?? '');
+  const markerMatch = notesRaw.match(DELIVERY_STAGE_MARKER_RE);
+  const stage = markerMatch
+    ? normalizeDeliveryStage(markerMatch[1])
+    : mapPurchaseOrderStatusToInitialDeliveryStage(po.status);
+  const cleanNotes = notesRaw.replace(DELIVERY_STAGE_MARKER_RE, '').trim() || null;
+  const createdIso = String(po.created_at ?? new Date().toISOString());
+  const updatedIso = String(po.updated_at ?? createdIso);
+  const stageIdx = ['ORDER_CONFIRMED', 'PREPARING', 'READY_FOR_DISPATCH', 'IN_TRANSIT', 'DELIVERED'].indexOf(stage);
+
+  return {
+    id: buildShipmentIdFromPo(String(po.id)),
+    purchaseOrderId: String(po.id),
+    purchaseOrderItemId: null,
+    supplierUserId: supId,
+    manufacturerUserId: mfgId,
+    supplierBusinessName:
+      String(po.fpo_name ?? '').trim() ||
+      supInfo?.supplierName ||
+      supInfo?.fullName ||
+      'Verified Supplier',
+    manufacturerBusinessName:
+      String(po.manufacturer_name ?? '').trim() ||
+      mfgInfo?.manufacturerName ||
+      mfgInfo?.fullName ||
+      'Manufacturer Partner',
+    productId: po.ingredient_id ? String(po.ingredient_id) : null,
+    productName: String(po.ingredient_name ?? po.raw_material ?? 'Raw Material'),
+    qualityGrade: String(po.quality_grade ?? 'Grade A'),
+    orderedQuantity: Number(po.quantity_ordered ?? po.quantity ?? 0),
+    unit: String(po.unit ?? 'kg'),
+    currentStatus: stage,
+    vehicleDetails: po.dispatch_vehicle_ref ? String(po.dispatch_vehicle_ref) : null,
+    transporterName: null,
+    driverContact: null,
+    packagesInfo: null,
+    originAddress: supInfo?.location || 'Supplier Dispatch Warehouse',
+    deliveryAddress: String(po.delivery_address ?? '').trim() || 'Manufacturer Plant Warehouse',
+    orderDate: createdIso.slice(0, 10),
+    expectedDeliveryDate: String(po.expected_delivery_date ?? po.delivery_by ?? '') || null,
+    notes: cleanNotes,
+    createdAt: createdIso,
+    updatedAt: updatedIso,
+    confirmedAt: createdIso,
+    preparingAt: stageIdx >= 1 ? updatedIso : null,
+    readyForDispatchAt: stageIdx >= 2 ? updatedIso : null,
+    inTransitAt: stageIdx >= 3 ? String(po.dispatched_at ?? updatedIso) : null,
+    deliveredAt: stageIdx >= 4 ? String(po.delivered_at ?? updatedIso) : null,
+    history: [
+      {
+        id: `fallback-${po.id}-${stage}`,
+        shipmentId: buildShipmentIdFromPo(String(po.id)),
+        previousStatus: null,
+        newStatus: stage,
+        updatedBy: supId || mfgId,
+        updatedByName: String(po.fpo_name ?? supInfo?.supplierName ?? 'Supplier'),
+        notes: cleanNotes || `Synced from Purchase Order ${po.id}`,
+        vehicleDetails: po.dispatch_vehicle_ref ? String(po.dispatch_vehicle_ref) : null,
+        updatedAt: updatedIso,
+      },
+    ],
+    isFallbackMode: true,
+  };
+}
+
+async function sendTargetedDeliveryNotification(
+  supabaseAdmin: SupabaseClient,
+  shipment: ReturnType<typeof mapDeliveryShipmentRow>,
+  stage: DeliveryTrackingRules.DeliveryStage
+): Promise<void> {
+  const notif = buildDeliveryStageNotification(shipment, stage);
+  try {
+    await supabaseAdmin.from('notifications').upsert(
+      {
+        id: `delivery-${shipment.id}-${stage}`,
+        user_id: notif.recipientUserId,
+        role: notif.recipientRole,
+        icon: notif.icon,
+        title: notif.title,
+        body: notif.body,
+        time_label: 'Just now',
+        target_route: notif.targetRoute,
+        unread: true,
+      },
+      { onConflict: 'id' }
+    );
+  } catch {
+    // Non-blocking notification insert
+  }
+  try {
+    await supabaseAdmin.from('procurement_notifications').insert({
+      recipient_user_id: notif.recipientUserId,
+      recipient_role: notif.recipientRole,
+      event_type: notif.eventType,
+      title: notif.title,
+      body: notif.body,
+      target_route: notif.targetRoute,
+      reference_id: notif.referenceId,
+    });
+  } catch {
+    // Table may not exist in older schemas
+  }
+}
+
+async function ensureDeliveryShipmentForPurchaseOrder(
+  supabaseAdmin: SupabaseClient,
+  _userClient: SupabaseClient | null | undefined,
+  actorId: string,
+  po: any,
+  partyMap?: Map<string, any>
+): Promise<{ row: any | null; tableMissing: boolean }> {
+  const supId = String(po.supplier_user_id ?? po.fpo_id ?? '').trim();
+  const mfgId = String(po.manufacturer_id ?? '').trim();
+  if (!UUID_RE.test(supId) || !UUID_RE.test(mfgId)) {
+    return { row: null, tableMissing: false };
+  }
+  const poStatusUpper = String(po.status ?? '').toUpperCase();
+  if (['CANCELLED', 'REJECTED'].includes(poStatusUpper)) {
+    return { row: null, tableMissing: false };
+  }
+
+  const existingRes = await supabaseAdmin
+    .from('new_delivery_shipments')
+    .select('*')
+    .eq('purchase_order_id', String(po.id))
+    .is('purchase_order_item_id', null)
+    .maybeSingle();
+
+  if (existingRes.error) {
+    if (isSupabaseMissingTableErr(existingRes.error)) {
+      return { row: null, tableMissing: true };
+    }
+    return { row: null, tableMissing: false };
+  }
+  if (existingRes.data) {
+    return { row: existingRes.data, tableMissing: false };
+  }
+
+  const supInfo = partyMap?.get(supId);
+  const mfgInfo = partyMap?.get(mfgId);
+  const initialStage = mapPurchaseOrderStatusToInitialDeliveryStage(po.status);
+  const nowIso = new Date().toISOString();
+  const createdIso = String(po.created_at ?? nowIso);
+  const stageIdx = ['ORDER_CONFIRMED', 'PREPARING', 'READY_FOR_DISPATCH', 'IN_TRANSIT', 'DELIVERED'].indexOf(initialStage);
+  const shipmentId = buildShipmentIdFromPo(String(po.id));
+
+  const payload = {
+    id: shipmentId,
+    purchase_order_id: String(po.id),
+    purchase_order_item_id: null,
+    supplier_user_id: supId,
+    manufacturer_user_id: mfgId,
+    supplier_business_name:
+      String(po.fpo_name ?? '').trim() ||
+      supInfo?.supplierName ||
+      supInfo?.fullName ||
+      'Verified Supplier',
+    manufacturer_business_name:
+      String(po.manufacturer_name ?? '').trim() ||
+      mfgInfo?.manufacturerName ||
+      mfgInfo?.fullName ||
+      'Manufacturer Partner',
+    product_id: po.ingredient_id ? String(po.ingredient_id) : null,
+    product_name: String(po.ingredient_name ?? po.raw_material ?? 'Raw Material'),
+    quality_grade: String(po.quality_grade ?? 'Grade A'),
+    ordered_quantity: Math.max(Number(po.quantity_ordered ?? po.quantity ?? 1), 0.001),
+    unit: String(po.unit ?? 'kg'),
+    current_status: initialStage,
+    vehicle_details: po.dispatch_vehicle_ref ? String(po.dispatch_vehicle_ref) : null,
+    origin_address: supInfo?.location || 'Supplier Warehouse',
+    delivery_address: String(po.delivery_address ?? '').trim() || 'Manufacturer Plant Warehouse',
+    order_date: createdIso.slice(0, 10),
+    expected_delivery_date:
+      po.expected_delivery_date && /^\d{4}-\d{2}-\d{2}/.test(String(po.expected_delivery_date))
+        ? String(po.expected_delivery_date).slice(0, 10)
+        : null,
+    notes: po.dispatch_notes ? String(po.dispatch_notes).replace(DELIVERY_STAGE_MARKER_RE, '').trim() : null,
+    created_at: createdIso,
+    updated_at: String(po.updated_at ?? createdIso),
+    confirmed_at: createdIso,
+    preparing_at: stageIdx >= 1 ? String(po.updated_at ?? nowIso) : null,
+    ready_for_dispatch_at: stageIdx >= 2 ? String(po.dispatched_at ?? po.updated_at ?? nowIso) : null,
+    in_transit_at: stageIdx >= 3 ? String(po.dispatched_at ?? po.updated_at ?? nowIso) : null,
+    delivered_at: stageIdx >= 4 ? String(po.delivered_at ?? po.updated_at ?? nowIso) : null,
+  };
+
+  let insRes = await supabaseAdmin
+    .from('new_delivery_shipments')
+    .insert(payload)
+    .select('*')
+    .maybeSingle();
+
+  // Handle possible shipment ID collision with unique suffix
+  if (insRes.error && String(insRes.error.code ?? '') === '23505') {
+    const retryExisting = await supabaseAdmin
+      .from('new_delivery_shipments')
+      .select('*')
+      .eq('purchase_order_id', String(po.id))
+      .is('purchase_order_item_id', null)
+      .maybeSingle();
+    if (retryExisting.data) {
+      return { row: retryExisting.data, tableMissing: false };
+    }
+    const uniqueId = `${shipmentId}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+    insRes = await supabaseAdmin
+      .from('new_delivery_shipments')
+      .insert({ ...payload, id: uniqueId })
+      .select('*')
+      .maybeSingle();
+  }
+
+  if (insRes.error) {
+    if (isSupabaseMissingTableErr(insRes.error)) {
+      return { row: null, tableMissing: true };
+    }
+    return { row: null, tableMissing: false };
+  }
+
+  if (insRes.data) {
+    await supabaseAdmin.from('new_delivery_status_history').insert({
+      shipment_id: String(insRes.data.id),
+      previous_status: null,
+      new_status: initialStage,
+      updated_by: UUID_RE.test(actorId) ? actorId : supId,
+      updated_by_name: payload.supplier_business_name,
+      notes: `Purchase Order ${po.id} confirmed for delivery tracking.`,
+      vehicle_details: payload.vehicle_details,
+      updated_at: createdIso,
+    });
+  }
+
+  return { row: insRes.data ?? null, tableMissing: false };
+}
+
+app.get(
+  '/api/deliveries',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const role = String(req.query?.role ?? '').trim().toLowerCase();
+
+      if (role !== 'supplier' && role !== 'manufacturer') {
+        res.status(400).json({ ok: false, error: 'Query parameter role must be "supplier" or "manufacturer".' });
+        return;
+      }
+
+      // 1. Load caller's real Purchase Orders so any newly confirmed PO is automatically provisioned
+      let poQuery = supabaseAdmin
+        .from('purchase_orders')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (role === 'supplier') {
+        poQuery = poQuery.or(`supplier_user_id.eq.${callerId},fpo_id.eq.${callerId}`);
+      } else {
+        poQuery = poQuery.eq('manufacturer_id', callerId);
+      }
+
+      let poRes = await poQuery;
+      if (poRes.error && isHubMissingColumnErr(poRes.error)) {
+        let fallbackPoQuery = supabaseAdmin
+          .from('purchase_orders')
+          .select('*')
+          .order('created_at', { ascending: false });
+        fallbackPoQuery =
+          role === 'supplier'
+            ? fallbackPoQuery.eq('fpo_id', callerId)
+            : fallbackPoQuery.eq('manufacturer_id', callerId);
+        poRes = await fallbackPoQuery;
+      }
+
+      const poRows = poRes.error ? [] : (poRes.data ?? []);
+      const partyIds = poRows.flatMap((p: any) => [
+        String(p.manufacturer_id ?? ''),
+        String(p.supplier_user_id ?? p.fpo_id ?? ''),
+      ]);
+      const partyMap = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, partyIds);
+
+      // 2. Query strictly scoped new_delivery_shipments for this role + user
+      const shipRes = await supabaseAdmin
+        .from('new_delivery_shipments')
+        .select('*')
+        .eq(role === 'supplier' ? 'supplier_user_id' : 'manufacturer_user_id', callerId)
+        .order('updated_at', { ascending: false });
+
+      if (shipRes.error && isSupabaseMissingTableErr(shipRes.error)) {
+        // Migration not applied yet: serve live PO-backed records without any mock data
+        const fallbackShipments = poRows
+          .filter((p: any) => !['CANCELLED', 'REJECTED'].includes(String(p.status ?? '').toUpperCase()))
+          .map((p: any) => mapPurchaseOrderToFallbackShipment(p, partyMap));
+
+        res.json({
+          ok: true,
+          migrationPending: true,
+          shipments: fallbackShipments,
+        });
+        return;
+      }
+
+      if (shipRes.error) {
+        res.status(500).json({ ok: false, error: shipRes.error.message });
+        return;
+      }
+
+      const existingRows = shipRes.data ?? [];
+      const existingPoIds = new Set(existingRows.map((r: any) => String(r.purchase_order_id)));
+
+      // Provision missing shipments for active POs that do not have a delivery record yet
+      const provisionedRows: any[] = [];
+      for (const po of poRows) {
+        const pid = String(po.id);
+        if (existingPoIds.has(pid)) continue;
+        const created = await ensureDeliveryShipmentForPurchaseOrder(
+          supabaseAdmin,
+          req.userClient,
+          callerId,
+          po,
+          partyMap
+        );
+        if (created.row) {
+          provisionedRows.push(created.row);
+        }
+      }
+
+      const allRows = [...provisionedRows, ...existingRows].sort(
+        (a, b) =>
+          new Date(String(b.updated_at ?? b.created_at ?? 0)).getTime() -
+          new Date(String(a.updated_at ?? a.created_at ?? 0)).getTime()
+      );
+
+      // Resolve any party names missing from the PO list
+      const allPartyIds = allRows.flatMap((r: any) => [
+        String(r.supplier_user_id ?? ''),
+        String(r.manufacturer_user_id ?? ''),
+      ]);
+      const fullPartyMap = await resolvePartyDisplayNames(
+        supabaseAdmin,
+        req.userClient,
+        callerId,
+        allPartyIds
+      );
+
+      const shipments = allRows.map((row: any) => mapDeliveryShipmentRow(row, fullPartyMap));
+
+      res.json({
+        ok: true,
+        migrationPending: false,
+        shipments,
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to load deliveries.' });
+    }
+  }
+);
+
+app.get(
+  '/api/deliveries/:shipmentId',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const shipmentId = String(req.params.shipmentId ?? '').trim();
+
+      if (!shipmentId) {
+        res.status(400).json({ ok: false, error: 'Shipment ID is required.' });
+        return;
+      }
+
+      // Try primary table by shipment id OR purchase_order_id
+      let shipRes = await supabaseAdmin
+        .from('new_delivery_shipments')
+        .select('*')
+        .or(`id.eq.${shipmentId},purchase_order_id.eq.${shipmentId}`)
+        .limit(1)
+        .maybeSingle();
+
+      if (shipRes.error && isSupabaseMissingTableErr(shipRes.error)) {
+        // Fallback lookup against real purchase_orders
+        const poListRes = await supabaseAdmin
+          .from('purchase_orders')
+          .select('*')
+          .or(`manufacturer_id.eq.${callerId},supplier_user_id.eq.${callerId},fpo_id.eq.${callerId}`);
+        const matchPo = (poListRes.data ?? []).find(
+          (p: any) => String(p.id) === shipmentId || buildShipmentIdFromPo(String(p.id)) === shipmentId
+        );
+        if (!matchPo) {
+          res.status(404).json({ ok: false, error: 'Delivery shipment not found.' });
+          return;
+        }
+        const partyMap = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, [
+          String(matchPo.manufacturer_id ?? ''),
+          String(matchPo.supplier_user_id ?? matchPo.fpo_id ?? ''),
+        ]);
+        const mapped = mapPurchaseOrderToFallbackShipment(matchPo, partyMap);
+        res.json({
+          ok: true,
+          migrationPending: true,
+          shipment: mapped,
+          history: mapped.history ?? [],
+          canAdvance: mapped.supplierUserId === callerId && mapped.currentStatus !== 'DELIVERED',
+        });
+        return;
+      }
+
+      if (shipRes.error) {
+        res.status(500).json({ ok: false, error: shipRes.error.message });
+        return;
+      }
+
+      // If caller passed a purchaseOrderId that hasn't been provisioned yet, provision it on demand
+      if (!shipRes.data && shipmentId.startsWith('PO-')) {
+        const { data: poRow } = await supabaseAdmin
+          .from('purchase_orders')
+          .select('*')
+          .eq('id', shipmentId)
+          .maybeSingle();
+        if (poRow) {
+          const isParticipant =
+            String(poRow.manufacturer_id ?? '') === callerId ||
+            String(poRow.supplier_user_id ?? '') === callerId ||
+            String(poRow.fpo_id ?? '') === callerId;
+          if (!isParticipant) {
+            res.status(403).json({ ok: false, error: 'Forbidden: you do not have access to this delivery.' });
+            return;
+          }
+          const partyMap = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, [
+            String(poRow.manufacturer_id ?? ''),
+            String(poRow.supplier_user_id ?? poRow.fpo_id ?? ''),
+          ]);
+          const created = await ensureDeliveryShipmentForPurchaseOrder(
+            supabaseAdmin,
+            req.userClient,
+            callerId,
+            poRow,
+            partyMap
+          );
+          if (created.row) {
+            shipRes = { data: created.row, error: null, count: null, status: 200, statusText: 'OK' } as any;
+          }
+        }
+      }
+
+      const row = shipRes.data;
+      if (!row) {
+        res.status(404).json({ ok: false, error: 'Delivery shipment not found.' });
+        return;
+      }
+
+      if (
+        !canActorViewDelivery({
+          actorUserId: callerId,
+          supplierUserId: String(row.supplier_user_id),
+          manufacturerUserId: String(row.manufacturer_user_id),
+        })
+      ) {
+        res.status(403).json({
+          ok: false,
+          error: 'Forbidden: you are not authorized to view this delivery shipment.',
+        });
+        return;
+      }
+
+      const [partyMap, histRes] = await Promise.all([
+        resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, [
+          String(row.supplier_user_id),
+          String(row.manufacturer_user_id),
+        ]),
+        supabaseAdmin
+          .from('new_delivery_status_history')
+          .select('*')
+          .eq('shipment_id', String(row.id))
+          .order('updated_at', { ascending: false }),
+      ]);
+
+      const historyRows = histRes.error ? [] : (histRes.data ?? []);
+      const mapped = mapDeliveryShipmentRow(row, partyMap, historyRows);
+
+      res.json({
+        ok: true,
+        migrationPending: false,
+        shipment: mapped,
+        history: mapped.history ?? [],
+        canAdvance: mapped.supplierUserId === callerId && mapped.currentStatus !== 'DELIVERED',
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to load delivery details.' });
+    }
+  }
+);
+
+app.post(
+  '/api/deliveries',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const body = req.body ?? {};
+      const purchaseOrderId = String(body.purchaseOrderId ?? '').trim();
+      const purchaseOrderItemId = body.purchaseOrderItemId
+        ? String(body.purchaseOrderItemId).trim()
+        : null;
+
+      if (!purchaseOrderId) {
+        res.status(400).json({ ok: false, error: 'purchaseOrderId is required.' });
+        return;
+      }
+
+      const { data: po, error: poErr } = await supabaseAdmin
+        .from('purchase_orders')
+        .select('*')
+        .eq('id', purchaseOrderId)
+        .maybeSingle();
+
+      if (poErr) {
+        res.status(500).json({ ok: false, error: poErr.message });
+        return;
+      }
+      if (!po) {
+        res.status(404).json({ ok: false, error: 'Purchase Order not found.' });
+        return;
+      }
+
+      const supId = String(po.supplier_user_id ?? po.fpo_id ?? '').trim();
+      const mfgId = String(po.manufacturer_id ?? '').trim();
+      if (callerId !== supId && callerId !== mfgId) {
+        res.status(403).json({ ok: false, error: 'Forbidden: you are not a participant of this Purchase Order.' });
+        return;
+      }
+
+      const partyMap = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, [
+        supId,
+        mfgId,
+      ]);
+
+      if (!purchaseOrderItemId) {
+        const ensured = await ensureDeliveryShipmentForPurchaseOrder(
+          supabaseAdmin,
+          req.userClient,
+          callerId,
+          po,
+          partyMap
+        );
+        if (ensured.tableMissing) {
+          res.status(200).json({
+            ok: true,
+            migrationPending: true,
+            shipment: mapPurchaseOrderToFallbackShipment(po, partyMap),
+          });
+          return;
+        }
+        if (!ensured.row) {
+          res.status(500).json({ ok: false, error: 'Unable to create delivery shipment for this Purchase Order.' });
+          return;
+        }
+        res.status(201).json({
+          ok: true,
+          shipment: mapDeliveryShipmentRow(ensured.row, partyMap),
+        });
+        return;
+      }
+
+      // Multi-item Purchase Order: create independent shipment per item
+      const shipmentId = buildShipmentIdFromPo(purchaseOrderId, purchaseOrderItemId);
+      const nowIso = new Date().toISOString();
+      const productName =
+        String(body.productName ?? po.ingredient_name ?? po.raw_material ?? 'Raw Material').trim();
+      const orderedQuantity = Number(body.orderedQuantity ?? po.quantity_ordered ?? po.quantity ?? 1);
+      if (!Number.isFinite(orderedQuantity) || orderedQuantity <= 0) {
+        res.status(400).json({ ok: false, error: 'orderedQuantity must be greater than zero.' });
+        return;
+      }
+
+      const insertPayload = {
+        id: shipmentId,
+        purchase_order_id: purchaseOrderId,
+        purchase_order_item_id: purchaseOrderItemId,
+        supplier_user_id: supId,
+        manufacturer_user_id: mfgId,
+        supplier_business_name:
+          String(po.fpo_name ?? '').trim() ||
+          partyMap.get(supId)?.supplierName ||
+          'Verified Supplier',
+        manufacturer_business_name:
+          String(po.manufacturer_name ?? '').trim() ||
+          partyMap.get(mfgId)?.manufacturerName ||
+          'Manufacturer Partner',
+        product_id: body.productId ? String(body.productId) : null,
+        product_name: productName,
+        quality_grade: String(body.qualityGrade ?? po.quality_grade ?? 'Grade A'),
+        ordered_quantity: orderedQuantity,
+        unit: String(body.unit ?? po.unit ?? 'kg'),
+        current_status: 'ORDER_CONFIRMED',
+        delivery_address: String(body.deliveryAddress ?? po.delivery_address ?? 'Manufacturer Warehouse'),
+        origin_address: String(body.originAddress ?? partyMap.get(supId)?.supplierName ?? 'Supplier Warehouse'),
+        order_date: nowIso.slice(0, 10),
+        confirmed_at: nowIso,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+
+      const { data: created, error: createErr } = await supabaseAdmin
+        .from('new_delivery_shipments')
+        .insert(insertPayload)
+        .select('*')
+        .single();
+
+      if (createErr) {
+        res.status(409).json({ ok: false, error: createErr.message });
+        return;
+      }
+
+      await supabaseAdmin.from('new_delivery_status_history').insert({
+        shipment_id: created.id,
+        previous_status: null,
+        new_status: 'ORDER_CONFIRMED',
+        updated_by: callerId,
+        updated_by_name: insertPayload.supplier_business_name,
+        notes: `Item-level shipment created for PO ${purchaseOrderId} (${productName}).`,
+        updated_at: nowIso,
+      });
+
+      const mapped = mapDeliveryShipmentRow(created, partyMap);
+      await sendTargetedDeliveryNotification(supabaseAdmin, mapped, 'ORDER_CONFIRMED');
+
+      res.status(201).json({ ok: true, shipment: mapped });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to create delivery shipment.' });
+    }
+  }
+);
+
+app.post(
+  '/api/deliveries/:shipmentId/advance',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const shipmentId = String(req.params.shipmentId ?? '').trim();
+      const body = req.body ?? {};
+
+      const expectedNextStatus = body.expectedNextStatus
+        ? normalizeDeliveryStage(body.expectedNextStatus)
+        : null;
+      const vehicleDetails = String(body.vehicleDetails ?? '').trim();
+      const transporterName = String(body.transporterName ?? '').trim();
+      const driverContact = String(body.driverContact ?? '').trim();
+      const packagesInfo = String(body.packagesInfo ?? '').trim();
+      const notes = String(body.notes ?? '').trim();
+
+      if (!shipmentId) {
+        res.status(400).json({ ok: false, error: 'Shipment ID is required.' });
+        return;
+      }
+
+      const shipRes = await supabaseAdmin
+        .from('new_delivery_shipments')
+        .select('*')
+        .eq('id', shipmentId)
+        .maybeSingle();
+
+      // Fallback mode if migration SQL hasn't been executed yet:
+      // still enforces identical strict ownership & 5-stage sequential validation against real purchase_orders
+      if (shipRes.error && isSupabaseMissingTableErr(shipRes.error)) {
+        const poListRes = await supabaseAdmin
+          .from('purchase_orders')
+          .select('*')
+          .or(`supplier_user_id.eq.${callerId},fpo_id.eq.${callerId},manufacturer_id.eq.${callerId}`);
+        const matchPo = (poListRes.data ?? []).find(
+          (p: any) => buildShipmentIdFromPo(String(p.id)) === shipmentId || String(p.id) === shipmentId
+        );
+        if (!matchPo) {
+          res.status(404).json({ ok: false, error: 'Delivery shipment not found.' });
+          return;
+        }
+
+        const supId = String(matchPo.supplier_user_id ?? matchPo.fpo_id ?? '');
+        const mfgId = String(matchPo.manufacturer_id ?? '');
+        const fallbackMapped = mapPurchaseOrderToFallbackShipment(matchPo);
+        const validation = validateDeliveryTransition({
+          currentStatus: fallbackMapped.currentStatus,
+          targetStatus: expectedNextStatus,
+          actorRole: callerId === supId ? 'supplier' : 'manufacturer',
+          actorUserId: callerId,
+          supplierUserId: supId,
+          manufacturerUserId: mfgId,
+        });
+
+        if (!validation.ok || !validation.nextStatus) {
+          res.status(validation.httpStatus).json({ ok: false, error: validation.error });
+          return;
+        }
+
+        const nextStage = validation.nextStatus;
+        const poNextStatus = mapDeliveryStageToPurchaseOrderStatus(nextStage);
+        const nowIso = new Date().toISOString();
+        const combinedNotes = `[DELIVERY_STAGE:${nextStage}]${notes ? ` ${notes}` : ''}`.trim();
+        const extPatch: Record<string, any> = {
+          status: poNextStatus,
+          dispatch_notes: combinedNotes,
+          updated_at: nowIso,
+        };
+        if (vehicleDetails) extPatch.dispatch_vehicle_ref = vehicleDetails;
+        if (nextStage === 'IN_TRANSIT') extPatch.dispatched_at = nowIso;
+        if (nextStage === 'DELIVERED') extPatch.delivered_at = nowIso;
+
+        let updPo = await supabaseAdmin
+          .from('purchase_orders')
+          .update(extPatch)
+          .eq('id', matchPo.id)
+          .select('*')
+          .single();
+        if (updPo.error && isHubMissingColumnErr(updPo.error)) {
+          updPo = await supabaseAdmin
+            .from('purchase_orders')
+            .update({ status: poNextStatus, updated_at: nowIso })
+            .eq('id', matchPo.id)
+            .select('*')
+            .single();
+        }
+        if (updPo.error || !updPo.data) {
+          res.status(500).json({ ok: false, error: updPo.error?.message || 'Unable to advance delivery stage.' });
+          return;
+        }
+
+        const partyMap = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, [
+          supId,
+          mfgId,
+        ]);
+        const updatedFallback = mapPurchaseOrderToFallbackShipment(updPo.data, partyMap);
+        await sendTargetedDeliveryNotification(supabaseAdmin, updatedFallback, nextStage);
+
+        res.json({
+          ok: true,
+          migrationPending: true,
+          shipment: updatedFallback,
+          history: updatedFallback.history ?? [],
+        });
+        return;
+      }
+
+      if (shipRes.error) {
+        res.status(500).json({ ok: false, error: shipRes.error.message });
+        return;
+      }
+      if (!shipRes.data) {
+        res.status(404).json({ ok: false, error: 'Delivery shipment not found.' });
+        return;
+      }
+
+      const row = shipRes.data;
+      const currentStatus = normalizeDeliveryStage(row.current_status);
+      const supplierUserId = String(row.supplier_user_id);
+      const manufacturerUserId = String(row.manufacturer_user_id);
+
+      const validation = validateDeliveryTransition({
+        currentStatus,
+        targetStatus: expectedNextStatus,
+        actorRole: callerId === supplierUserId ? 'supplier' : 'manufacturer',
+        actorUserId: callerId,
+        supplierUserId,
+        manufacturerUserId,
+      });
+
+      if (!validation.ok || !validation.nextStatus) {
+        res.status(validation.httpStatus).json({ ok: false, error: validation.error });
+        return;
+      }
+
+      const nextStage = validation.nextStatus;
+      const stageDef = getStageDefinition(nextStage);
+      const nowIso = new Date().toISOString();
+
+      const updatePayload: Record<string, any> = {
+        current_status: nextStage,
+        [stageDef.dbTimestampColumn]: nowIso,
+        updated_at: nowIso,
+      };
+      if (vehicleDetails) updatePayload.vehicle_details = vehicleDetails;
+      if (transporterName) updatePayload.transporter_name = transporterName;
+      if (driverContact) updatePayload.driver_contact = driverContact;
+      if (packagesInfo) updatePayload.packages_info = packagesInfo;
+      if (notes) updatePayload.notes = notes;
+
+      // Update ONLY this single shipment scoped to the owning supplier
+      const { data: updatedRow, error: updErr } = await supabaseAdmin
+        .from('new_delivery_shipments')
+        .update(updatePayload)
+        .eq('id', shipmentId)
+        .eq('supplier_user_id', callerId)
+        .select('*')
+        .single();
+
+      if (updErr || !updatedRow) {
+        res.status(500).json({ ok: false, error: updErr?.message || 'Failed to update delivery status.' });
+        return;
+      }
+
+      const partyMap = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, [
+        supplierUserId,
+        manufacturerUserId,
+      ]);
+      const actorName =
+        partyMap.get(callerId)?.supplierName ||
+        partyMap.get(callerId)?.fullName ||
+        String(updatedRow.supplier_business_name ?? 'Supplier');
+
+      // Record immutable status transition in delivery_status_history
+      await supabaseAdmin.from('new_delivery_status_history').insert({
+        shipment_id: shipmentId,
+        previous_status: currentStatus,
+        new_status: nextStage,
+        updated_by: callerId,
+        updated_by_name: actorName,
+        notes: notes || `${stageDef.label} recorded by supplier.`,
+        vehicle_details: updatedRow.vehicle_details ?? null,
+        updated_at: nowIso,
+      });
+
+      // Sync linked Purchase Order status (never regresses already RECEIVED/COMPLETED POs)
+      const { data: linkedPo } = await supabaseAdmin
+        .from('purchase_orders')
+        .select('id, status')
+        .eq('id', String(updatedRow.purchase_order_id))
+        .maybeSingle();
+
+      if (
+        linkedPo &&
+        !['PARTIALLY_RECEIVED', 'RECEIVED', 'COMPLETED', 'CANCELLED', 'REJECTED'].includes(
+          String(linkedPo.status ?? '').toUpperCase()
+        )
+      ) {
+        const poStatusSync = mapDeliveryStageToPurchaseOrderStatus(nextStage);
+        const poPatch: Record<string, any> = {
+          status: poStatusSync,
+          updated_at: nowIso,
+        };
+        if (updatedRow.vehicle_details) poPatch.dispatch_vehicle_ref = updatedRow.vehicle_details;
+        if (notes) poPatch.dispatch_notes = notes;
+        if (nextStage === 'IN_TRANSIT') poPatch.dispatched_at = nowIso;
+        if (nextStage === 'DELIVERED') poPatch.delivered_at = nowIso;
+
+        const poUpd = await supabaseAdmin
+          .from('purchase_orders')
+          .update(poPatch)
+          .eq('id', String(updatedRow.purchase_order_id));
+        if (poUpd.error && isHubMissingColumnErr(poUpd.error)) {
+          await supabaseAdmin
+            .from('purchase_orders')
+            .update({ status: poStatusSync, updated_at: nowIso })
+            .eq('id', String(updatedRow.purchase_order_id));
+        }
+      }
+
+      // Fetch updated history & send targeted Manufacturer notification
+      const { data: histRows } = await supabaseAdmin
+        .from('new_delivery_status_history')
+        .select('*')
+        .eq('shipment_id', shipmentId)
+        .order('updated_at', { ascending: false });
+
+      const mapped = mapDeliveryShipmentRow(updatedRow, partyMap, histRows ?? []);
+      await sendTargetedDeliveryNotification(supabaseAdmin, mapped, nextStage);
+
+      res.json({
+        ok: true,
+        migrationPending: false,
+        shipment: mapped,
+        history: mapped.history ?? [],
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to advance delivery status.' });
+    }
+  }
+);
+
+app.patch(
+  '/api/deliveries/:shipmentId/details',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const shipmentId = String(req.params.shipmentId ?? '').trim();
+      const body = req.body ?? {};
+
+      const { data: row, error: fetchErr } = await supabaseAdmin
+        .from('new_delivery_shipments')
+        .select('*')
+        .eq('id', shipmentId)
+        .maybeSingle();
+
+      if (fetchErr && isSupabaseMissingTableErr(fetchErr)) {
+        res.status(503).json({
+          ok: false,
+          error: 'Run supabase/new_live_delivery_tracking_migration.sql to edit extended vehicle details.',
+        });
+        return;
+      }
+      if (fetchErr) {
+        res.status(500).json({ ok: false, error: fetchErr.message });
+        return;
+      }
+      if (!row) {
+        res.status(404).json({ ok: false, error: 'Delivery shipment not found.' });
+        return;
+      }
+      if (String(row.supplier_user_id) !== callerId) {
+        res.status(403).json({
+          ok: false,
+          error: 'Forbidden: only the assigned Supplier can update transport details.',
+        });
+        return;
+      }
+
+      const patch: Record<string, any> = { updated_at: new Date().toISOString() };
+      if (body.vehicleDetails !== undefined) patch.vehicle_details = String(body.vehicleDetails).trim() || null;
+      if (body.transporterName !== undefined) patch.transporter_name = String(body.transporterName).trim() || null;
+      if (body.driverContact !== undefined) patch.driver_contact = String(body.driverContact).trim() || null;
+      if (body.packagesInfo !== undefined) patch.packages_info = String(body.packagesInfo).trim() || null;
+      if (body.originAddress !== undefined) patch.origin_address = String(body.originAddress).trim() || null;
+      if (body.deliveryAddress !== undefined) patch.delivery_address = String(body.deliveryAddress).trim() || null;
+      if (body.notes !== undefined) patch.notes = String(body.notes).trim() || null;
+
+      const { data: updated, error: updErr } = await supabaseAdmin
+        .from('new_delivery_shipments')
+        .update(patch)
+        .eq('id', shipmentId)
+        .eq('supplier_user_id', callerId)
+        .select('*')
+        .single();
+
+      if (updErr || !updated) {
+        res.status(500).json({ ok: false, error: updErr?.message || 'Unable to update shipment details.' });
+        return;
+      }
+
+      if (patch.vehicle_details) {
+        await supabaseAdmin
+          .from('purchase_orders')
+          .update({ dispatch_vehicle_ref: patch.vehicle_details, updated_at: patch.updated_at })
+          .eq('id', String(updated.purchase_order_id));
+      }
+
+      const partyMap = await resolvePartyDisplayNames(supabaseAdmin, req.userClient, callerId, [
+        String(updated.supplier_user_id),
+        String(updated.manufacturer_user_id),
+      ]);
+
+      res.json({
+        ok: true,
+        shipment: mapDeliveryShipmentRow(updated, partyMap),
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to update shipment details.' });
+    }
+  }
+);
+
+// ============================================================================
+// MANUFACTURER PRESERVATION & MATURATION — FIFO BATCH MANAGEMENT & TRACEABILITY
+// ============================================================================
+
+app.get(
+  '/api/manufacturer/preservation/batches',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+
+      const actor = await resolveProcurementActorContext(supabaseAdmin, callerId);
+      if (!actor.isManufacturer && !actor.isAdmin) {
+        res.status(403).json({
+          ok: false,
+          error: 'Only approved Manufacturers and Admins can access Preservation & Maturation batches.',
+        });
+        return;
+      }
+
+      const [presRes, prodBatchRes, allocRes, productsRes] = await Promise.all([
+        supabaseAdmin
+          .from('new_preservation_records')
+          .select('*')
+          .eq('manufacturer_id', callerId)
+          .order('preservation_start_date', { ascending: true })
+          .order('created_at', { ascending: true }),
+        supabaseAdmin
+          .from('production_batches')
+          .select('*')
+          .eq('owner_id', callerId)
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('new_batch_allocations')
+          .select('*')
+          .eq('manufacturer_id', callerId)
+          .order('allocated_at', { ascending: false })
+          .limit(200),
+        supabaseAdmin
+          .from('customer_products')
+          .select('id, name')
+          .order('name', { ascending: true }),
+      ]);
+
+      const rawPres = presRes.error ? [] : (presRes.data ?? []);
+      const records = rawPres.map(mapPreservationDbRowToRecord).sort(compareBatchesFifo);
+      const allocations = allocRes.error ? [] : (allocRes.data ?? []).map(mapBatchAllocationDbRow);
+      const rankMap = computeFifoQueueRanks(records);
+
+      const allocsByRecordId = new Map<string, CustomerOrderRules.OrderBatchAllocationSummary[]>();
+      for (const a of allocations) {
+        const list = allocsByRecordId.get(a.preservationRecordId) ?? [];
+        list.push(a);
+        allocsByRecordId.set(a.preservationRecordId, list);
+      }
+
+      const todayIso = normalizeIsoDate(new Date());
+      const enrichedBatches = records.map((b) => ({
+        ...b,
+        duration: calculatePreservationDuration(
+          {
+            preservationStartDate: b.preservationStartDate,
+            expectedReleaseDate: b.expectedReleaseDate,
+            actualReleaseDate: b.actualReleaseDate,
+            configuredDurationDays: b.preservationDurationDays,
+            fifoStatus: b.fifoStatus,
+          },
+          todayIso
+        ),
+        fifoQueueRank: rankMap.get(b.id) ?? null,
+        allocations: allocsByRecordId.get(b.id) ?? [],
+      }));
+
+      const linkedProductionIds = new Set(
+        records.map((r) => r.productionBatchId).filter((v): v is string => Boolean(v))
+      );
+      const pendingProductionBatches = (prodBatchRes.error ? [] : (prodBatchRes.data ?? [])).filter(
+        (b: any) => !linkedProductionIds.has(String(b.id))
+      );
+
+      res.json({
+        ok: true,
+        batches: enrichedBatches,
+        pendingProductionBatches,
+        allocations,
+        summary: computePreservationDashboardSummary(records),
+        catalogProducts: (productsRes.error ? [] : (productsRes.data ?? [])).map((p: any) => ({
+          id: String(p.id),
+          name: String(p.name),
+        })),
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to load preservation batches.' });
+    }
+  }
+);
+
+app.post(
+  '/api/manufacturer/preservation/batches',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+
+      const actor = await resolveProcurementActorContext(supabaseAdmin, callerId);
+      if (!actor.isManufacturer && !actor.isAdmin) {
+        res.status(403).json({
+          ok: false,
+          error: 'Only approved Manufacturers and Admins can create preservation batches.',
+        });
+        return;
+      }
+
+      const productionBatchId = req.body?.productionBatchId ? String(req.body.productionBatchId).trim() : null;
+      const productIdInput = typeof req.body?.productId === 'string' ? req.body.productId.trim() : '';
+      const productNameInput = typeof req.body?.productName === 'string' ? req.body.productName.trim() : '';
+      const recipeVersion = typeof req.body?.recipeVersion === 'string' ? req.body.recipeVersion.trim() || '1.0' : '1.0';
+      const quantityKg = roundKg(Number(req.body?.quantityKg ?? 0));
+      const durationDays = Math.max(1, Math.min(365, Math.round(Number(req.body?.durationDays ?? 14))));
+      const startDateIso = normalizeIsoDate(req.body?.preservationStartDate || new Date());
+      const expectedDateIso = computeExpectedReleaseDate(startDateIso, durationDays);
+      const storageLocation =
+        typeof req.body?.storageLocation === 'string' && req.body.storageLocation.trim()
+          ? req.body.storageLocation.trim()
+          : 'Traditional Oil Seal Vat #3';
+      const processDetails =
+        typeof req.body?.processDetails === 'string' && req.body.processDetails.trim()
+          ? req.body.processDetails.trim()
+          : `Ceramic Barni Oil Immersion Curing (${durationDays} days)`;
+      const remarks = typeof req.body?.remarks === 'string' ? req.body.remarks.trim() : '';
+
+      if (!productNameInput) {
+        res.status(400).json({ ok: false, error: 'Pickle product name is required.' });
+        return;
+      }
+      if (!Number.isFinite(quantityKg) || quantityKg <= 0) {
+        res.status(400).json({ ok: false, error: 'Preservation batch quantity must be greater than 0 kg.' });
+        return;
+      }
+
+      // Resolve canonical product_id from production_batches or customer_products if omitted
+      let resolvedProductId = productIdInput;
+      if (productionBatchId) {
+        const { data: prodBatch } = await supabaseAdmin
+          .from('production_batches')
+          .select('id, owner_id, product_id, product_name')
+          .eq('id', productionBatchId)
+          .maybeSingle();
+
+        if (!prodBatch || (String(prodBatch.owner_id) !== callerId && !actor.isAdmin)) {
+          res.status(404).json({ ok: false, error: 'Production batch not found for your account.' });
+          return;
+        }
+        if (!resolvedProductId && prodBatch.product_id) {
+          resolvedProductId = String(prodBatch.product_id);
+        }
+      }
+
+      if (!resolvedProductId) {
+        const { data: catMatch } = await supabaseAdmin
+          .from('customer_products')
+          .select('id')
+          .ilike('name', productNameInput)
+          .limit(1)
+          .maybeSingle();
+        if (catMatch?.id) {
+          resolvedProductId = String(catMatch.id);
+        }
+      }
+
+      const { batchCode, batchSequence } = await generateNextUniqueBatchCode(
+        supabaseAdmin,
+        productNameInput,
+        startDateIso
+      );
+      const recordId = `PRES-${batchSequence}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+      const nowIso = new Date().toISOString();
+
+      const fullPayload: Record<string, any> = {
+        id: recordId,
+        manufacturer_id: callerId,
+        batch_id: productionBatchId,
+        preservation_batch_code: batchCode,
+        batch_sequence: batchSequence,
+        product_id: resolvedProductId || null,
+        product_name: productNameInput,
+        recipe_version: recipeVersion,
+        actual_quantity_kg: quantityKg,
+        original_quantity_kg: quantityKg,
+        allocated_quantity_kg: 0,
+        available_quantity_kg: quantityKg,
+        unit_label: 'kg',
+        storage_location: storageLocation,
+        process_details: processDetails,
+        remarks,
+        preservation_start_date: startDateIso,
+        expected_completion_date: expectedDateIso,
+        preservation_duration_days: durationDays,
+        actual_release_date: null,
+        released_at: null,
+        fifo_status: 'PRESERVING',
+        maturation_status: 'In Progress',
+        hold_or_cancel_reason: '',
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+
+      let insertedRow: any = null;
+      const primaryIns = await supabaseAdmin
+        .from('new_preservation_records')
+        .insert(fullPayload)
+        .select('*')
+        .maybeSingle();
+
+      if (!primaryIns.error && primaryIns.data) {
+        insertedRow = primaryIns.data;
+      } else if (primaryIns.error && isMissingFifoSchemaError(primaryIns.error)) {
+        // Legacy pre-migration fallback if new FIFO columns haven't been migrated yet
+        if (!productionBatchId) {
+          res.status(400).json({
+            ok: false,
+            error: 'Please apply supabase/new_fifo_batch_allocation.sql to create standalone preservation batches.',
+          });
+          return;
+        }
+        const legacyIns = await supabaseAdmin
+          .from('new_preservation_records')
+          .insert({
+            id: recordId,
+            manufacturer_id: callerId,
+            batch_id: productionBatchId,
+            product_name: productNameInput,
+            recipe_version: recipeVersion,
+            actual_quantity_kg: quantityKg,
+            storage_location: storageLocation,
+            process_details: processDetails,
+            remarks,
+            preservation_start_date: startDateIso,
+            expected_completion_date: expectedDateIso,
+            maturation_status: 'In Progress',
+          })
+          .select('*')
+          .maybeSingle();
+        if (legacyIns.error) {
+          res.status(500).json({ ok: false, error: legacyIns.error.message });
+          return;
+        }
+        insertedRow = { ...fullPayload, ...legacyIns.data };
+      } else {
+        res.status(500).json({ ok: false, error: primaryIns.error?.message || 'Unable to create preservation batch.' });
+        return;
+      }
+
+      if (productionBatchId) {
+        await supabaseAdmin
+          .from('production_batches')
+          .update({ status: 'PRESERVING', updated_at: nowIso })
+          .eq('id', productionBatchId)
+          .eq('owner_id', callerId);
+      }
+
+      const mapped = mapPreservationDbRowToRecord(insertedRow);
+      res.status(201).json({
+        ok: true,
+        batch: {
+          ...mapped,
+          duration: calculatePreservationDuration({
+            preservationStartDate: mapped.preservationStartDate,
+            expectedReleaseDate: mapped.expectedReleaseDate,
+            actualReleaseDate: mapped.actualReleaseDate,
+            configuredDurationDays: mapped.preservationDurationDays,
+            fifoStatus: mapped.fifoStatus,
+          }),
+          fifoQueueRank: null,
+          allocations: [],
+        },
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to create preservation batch.' });
+    }
+  }
+);
+
+app.patch(
+  '/api/manufacturer/preservation/batches/:id/status',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+      const recordId = String(req.params.id ?? '').trim();
+
+      const actor = await resolveProcurementActorContext(supabaseAdmin, callerId);
+      if (!actor.isManufacturer && !actor.isAdmin) {
+        res.status(403).json({
+          ok: false,
+          error: 'Only approved Manufacturers and Admins can update preservation batch status.',
+        });
+        return;
+      }
+
+      const { data: existing, error: fetchErr } = await supabaseAdmin
+        .from('new_preservation_records')
+        .select('*')
+        .eq('id', recordId)
+        .maybeSingle();
+
+      if (fetchErr || !existing) {
+        res.status(404).json({ ok: false, error: 'Preservation batch not found.' });
+        return;
+      }
+
+      if (!actor.isAdmin && String(existing.manufacturer_id) !== callerId) {
+        res.status(403).json({ ok: false, error: 'You can only manage your own preservation batches.' });
+        return;
+      }
+
+      const targetStatus = normalizeFifoStatus(req.body?.fifoStatus);
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+      const current = mapPreservationDbRowToRecord(existing);
+
+      if (current.fifoStatus === 'CANCELLED' && targetStatus !== 'CANCELLED') {
+        res.status(400).json({ ok: false, error: 'A cancelled batch cannot be reactivated or allocated.' });
+        return;
+      }
+      if (targetStatus === 'CANCELLED' && current.allocatedQuantityKg > 0) {
+        res.status(400).json({
+          ok: false,
+          error: 'Cannot cancel a batch that already has allocated orders. Put it On Hold instead.',
+        });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const todayIso = normalizeIsoDate(nowIso);
+      const nextLegacyStatus = mapFifoStatusToLegacyMaturationStatus(targetStatus);
+      const patch: Record<string, any> = {
+        fifo_status: targetStatus,
+        maturation_status: nextLegacyStatus,
+        updated_at: nowIso,
+      };
+      if (reason) {
+        patch.hold_or_cancel_reason = reason;
+      }
+
+      if (targetStatus === 'RELEASED') {
+        const approvedKg =
+          req.body?.approvedQuantityKg !== undefined && Number(req.body.approvedQuantityKg) > 0
+            ? roundKg(Number(req.body.approvedQuantityKg))
+            : current.originalQuantityKg;
+        if (approvedKg < current.allocatedQuantityKg) {
+          res.status(400).json({
+            ok: false,
+            error: 'Approved quantity cannot be less than already allocated quantity.',
+          });
+          return;
+        }
+        const availKg = roundKg(Math.max(0, approvedKg - current.allocatedQuantityKg));
+        patch.original_quantity_kg = approvedKg;
+        patch.available_quantity_kg = availKg;
+        patch.actual_release_date = current.actualReleaseDate ?? todayIso;
+        patch.released_at = current.releasedAt ?? nowIso;
+        patch.fifo_status = availKg <= 0 ? 'EXHAUSTED' : 'RELEASED';
+      } else if (targetStatus === 'CANCELLED') {
+        patch.available_quantity_kg = 0;
+      }
+
+      let updatedRow: any = null;
+      const updRes = await supabaseAdmin
+        .from('new_preservation_records')
+        .update(patch)
+        .eq('id', recordId)
+        .select('*')
+        .maybeSingle();
+
+      if (!updRes.error && updRes.data) {
+        updatedRow = updRes.data;
+      } else if (updRes.error && isMissingFifoSchemaError(updRes.error)) {
+        const legacyUpd = await supabaseAdmin
+          .from('new_preservation_records')
+          .update({ maturation_status: nextLegacyStatus, updated_at: nowIso })
+          .eq('id', recordId)
+          .select('*')
+          .maybeSingle();
+        if (legacyUpd.error) {
+          res.status(500).json({ ok: false, error: legacyUpd.error.message });
+          return;
+        }
+        updatedRow = { ...existing, ...patch, ...legacyUpd.data };
+      } else {
+        res.status(500).json({ ok: false, error: updRes.error?.message || 'Unable to update preservation batch.' });
+        return;
+      }
+
+      // Sync linked production_batches status & finished stock availability seamlessly
+      if (current.productionBatchId) {
+        if (targetStatus === 'READY_FOR_RELEASE') {
+          await supabaseAdmin
+            .from('production_batches')
+            .update({ status: 'READY_FOR_QA', updated_at: nowIso })
+            .eq('id', current.productionBatchId)
+            .eq('owner_id', callerId);
+        } else if (targetStatus === 'RELEASED') {
+          await supabaseAdmin
+            .from('production_batches')
+            .update({
+              status: 'RELEASED',
+              approved_quantity: patch.original_quantity_kg ?? current.originalQuantityKg,
+              qa_approved_at: nowIso,
+              updated_at: nowIso,
+            })
+            .eq('id', current.productionBatchId)
+            .eq('owner_id', callerId);
+        }
+      }
+
+      // Ensure product availability stays synced when releasing a batch
+      if (targetStatus === 'RELEASED' && current.productId) {
+        await supabaseAdmin
+          .from('customer_products')
+          .update({ is_available: true })
+          .eq('id', current.productId);
+      }
+
+      const mapped = mapPreservationDbRowToRecord(updatedRow);
+      res.json({
+        ok: true,
+        batch: {
+          ...mapped,
+          duration: calculatePreservationDuration({
+            preservationStartDate: mapped.preservationStartDate,
+            expectedReleaseDate: mapped.expectedReleaseDate,
+            actualReleaseDate: mapped.actualReleaseDate,
+            configuredDurationDays: mapped.preservationDurationDays,
+            fifoStatus: mapped.fifoStatus,
+          }),
+          fifoQueueRank: null,
+          allocations: [],
+        },
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to update preservation status.' });
+    }
+  }
+);
+
+app.get(
+  '/api/manufacturer/preservation/allocations',
+  requireAuthenticatedSupabaseUser,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const supabaseAdmin = req.supabaseAdmin!;
+      const callerId = req.callerUser!.id;
+
+      const actor = await resolveProcurementActorContext(supabaseAdmin, callerId);
+      if (!actor.isManufacturer && !actor.isAdmin) {
+        res.status(403).json({
+          ok: false,
+          error: 'Only approved Manufacturers and Admins can inspect batch allocation history.',
+        });
+        return;
+      }
+
+      const orderIdFilter = typeof req.query?.orderId === 'string' ? req.query.orderId.trim() : '';
+      const batchCodeFilter = typeof req.query?.batchCode === 'string' ? req.query.batchCode.trim() : '';
+
+      let query = supabaseAdmin
+        .from('new_batch_allocations')
+        .select('*')
+        .order('allocated_at', { ascending: false })
+        .limit(200);
+
+      if (!actor.isAdmin) {
+        query = query.eq('manufacturer_id', callerId);
+      }
+      if (orderIdFilter) {
+        query = query.eq('order_id', orderIdFilter);
+      }
+      if (batchCodeFilter) {
+        query = query.eq('preservation_batch_code', batchCodeFilter);
+      }
+
+      const { data, error } = await query;
+      if (error) {
+        if (isMissingFifoSchemaError(error)) {
+          res.json({ ok: true, allocations: [] });
+          return;
+        }
+        res.status(500).json({ ok: false, error: error.message });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        allocations: (data ?? []).map(mapBatchAllocationDbRow),
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Unable to load batch allocation history.' });
     }
   }
 );

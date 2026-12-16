@@ -193,7 +193,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     position: 'relative',
   },
-  thumb: { width: 58, height: 58, borderRadius: 12, backgroundColor: '#FFF2D9' },
+  thumb: { width: 58, height: 58, borderRadius: 12, backgroundColor: '#ECFDF5' },
   copy: { flex: 1, gap: 3 },
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
   name: { fontFamily: Fonts.serif, fontSize: 15.5, color: Burgundy.cream, flex: 1 },

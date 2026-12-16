@@ -3,7 +3,12 @@ import { StyleSheet, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BrandPalette, Fonts, Radii, Shadows } from '@/constants/theme';
+import {
+  BrandPalette,
+  Fonts,
+  Radii,
+  Shadows,
+} from '@/constants/theme';
 import { useAppStore } from '@/store/useAppStore';
 
 export function ToastBanner() {
@@ -31,7 +36,7 @@ export function ToastBanner() {
       ]}
       pointerEvents="none"
     >
-      <Ionicons name="checkmark-circle" size={18} color={BrandPalette.emeraldTint} />
+      <Ionicons name="checkmark-circle" size={18} color="#34D399" />
       <Text style={styles.text} numberOfLines={2}>
         {toastMessage}
       </Text>
@@ -48,9 +53,9 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     minHeight: 46,
     borderRadius: Radii.pill,
-    backgroundColor: BrandPalette.purpleDeep,
+    backgroundColor: '#111827',
     borderWidth: 1,
-    borderColor: BrandPalette.purpleBorder,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
     paddingHorizontal: 16,
     paddingVertical: 10,
     flexDirection: 'row',
@@ -64,6 +69,6 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: Fonts.sansMedium,
     fontSize: 12,
-    color: BrandPalette.white,
+    color: '#FFFFFF',
   },
 });

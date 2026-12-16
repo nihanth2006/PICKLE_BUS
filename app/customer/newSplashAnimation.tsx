@@ -27,6 +27,8 @@ import {
   progressToElapsedMs,
   shouldFinishOnScrubRelease,
 } from '@/services/newSplashTimeline';
+import { resolveAuthenticatedHomeRoute } from '@/services/newAuthSessionHelper';
+import { useAppStore } from '@/store/useAppStore';
 
 // Exact unmodified official MA INTI PACHALLU logo asset (2172 x 724, exact 3:1 aspect ratio)
 const OFFICIAL_BRAND_LOGO = require('@/assets/new_ma_inti_pachallu_logo.png');
@@ -61,7 +63,15 @@ export default function NewSplashAnimationScreen() {
 
   const navigatorRef = useRef(
     createSingleFireNavigator((targetRoute) => {
-      router.replace(targetRoute);
+      const store = useAppStore.getState();
+      const restoredDashboard = resolveAuthenticatedHomeRoute({
+        isAuthenticated: store.isAuthenticated,
+        hasUser: Boolean(store.customerUser),
+        role: store.role,
+        authorizedRoles: store.authorizedRoles,
+        manufacturerApprovalStatus: store.manufacturerProfile?.status ?? null,
+      });
+      router.replace((restoredDashboard ?? targetRoute) as any);
     })
   );
 

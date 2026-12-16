@@ -221,10 +221,10 @@ export function ProductTile({ product, width }: ProductTileProps) {
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: BrandPalette.white,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: BrandPalette.creamBorder,
-    borderRadius: 18,
+    borderColor: '#E5E7EB',
+    borderRadius: 20,
     overflow: 'hidden',
     position: 'relative',
     ...Shadows.card,
@@ -239,7 +239,7 @@ const styles = StyleSheet.create({
   imageBox: {
     height: 132,
     position: 'relative',
-    backgroundColor: BrandPalette.warmCream,
+    backgroundColor: '#F3F4F6',
     overflow: 'hidden',
   },
   image: {
@@ -250,12 +250,12 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 8,
     top: 8,
-    borderRadius: 8,
-    paddingHorizontal: 7,
+    borderRadius: 999,
+    paddingHorizontal: 8,
     paddingVertical: 3,
-    backgroundColor: 'rgba(255, 255, 255, 0.94)',
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
     borderWidth: 1,
-    borderColor: BrandPalette.emeraldBorder,
+    borderColor: '#E5E7EB',
   },
   stockTagOut: {
     backgroundColor: BrandPalette.danger,
@@ -280,11 +280,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: BrandPalette.borderLight,
+    borderColor: '#E5E7EB',
   },
   body: {
     padding: 11,
-    backgroundColor: BrandPalette.white,
+    backgroundColor: '#FFFFFF',
   },
   name: {
     fontFamily: Fonts.serif,
@@ -319,7 +319,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,
-    paddingHorizontal: 10,
+    paddingHorizontal: 11,
     height: 30,
     borderRadius: 999,
     backgroundColor: BrandPalette.emerald,
@@ -327,7 +327,7 @@ const styles = StyleSheet.create({
   addBtnText: {
     fontFamily: Fonts.sansBold,
     fontSize: 11,
-    color: BrandPalette.white,
+    color: '#FFFFFF',
   },
   notifyPillBtn: {
     flexDirection: 'row',
@@ -361,7 +361,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     borderRadius: 999,
     backgroundColor: BrandPalette.emeraldSoft,
-    borderWidth: 1.2,
+    borderWidth: 1,
     borderColor: BrandPalette.emeraldBorder,
   },
   stepperBtn: {
@@ -372,12 +372,12 @@ const styles = StyleSheet.create({
     borderRadius: 13,
   },
   stepperBtnPressed: {
-    backgroundColor: 'rgba(16, 185, 129, 0.18)',
+    backgroundColor: BrandPalette.emeraldTint,
   },
   stepperQtyText: {
     fontFamily: Fonts.sansBold,
     fontSize: 13,
-    color: BrandPalette.darkText,
+    color: BrandPalette.emeraldDeep,
     minWidth: 18,
     textAlign: 'center',
     paddingHorizontal: 2,

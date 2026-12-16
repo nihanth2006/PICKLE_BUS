@@ -1,7 +1,13 @@
 import React from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { BrandPalette, Fonts, Radii, ZoneGradients } from '@/constants/theme';
+import {
+  BrandPalette,
+  Fonts,
+  GLASS_GRADIENTS,
+  Radii,
+  UltraGlass,
+} from '@/constants/theme';
 
 interface FilterChipsProps {
   options: string[];
@@ -27,19 +33,16 @@ export function FilterChips({ options, selected, onSelect, getLabel }: FilterChi
             accessibilityState={{ selected: isSelected }}
             style={({ pressed }) => [
               styles.chip,
-              isSelected && styles.chipSelected,
-              isSelected &&
-                Platform.OS === 'web' &&
-                ({
-                  boxShadow: '0 4px 12px rgba(37, 99, 235, 0.25)',
-                } as any),
+              isSelected
+                ? [styles.chipSelected, UltraGlass.buttonPrimary(Radii.pill)]
+                : UltraGlass.pill(),
               pressed && styles.pressed,
             ]}
           >
             {isSelected && (
               <LinearGradient
                 pointerEvents="none"
-                colors={ZoneGradients.blueMiddle}
+                colors={GLASS_GRADIENTS.primaryButton}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
                 style={StyleSheet.absoluteFill}
@@ -66,16 +69,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     borderRadius: Radii.pill,
     borderWidth: 1,
-    borderColor: BrandPalette.borderMedium,
-    backgroundColor: BrandPalette.white,
+    borderColor: '#E5E7EB',
+    backgroundColor: 'rgba(255, 255, 255, 0.90)',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
     position: 'relative',
   },
   chipSelected: {
-    backgroundColor: BrandPalette.blue,
-    borderColor: BrandPalette.blueDark,
+    backgroundColor: BrandPalette.emerald,
+    borderColor: BrandPalette.emeraldDark,
   },
   pressed: {
     opacity: 0.88,
@@ -84,10 +87,10 @@ const styles = StyleSheet.create({
   text: {
     fontFamily: Fonts.sansMedium,
     fontSize: 12,
-    color: BrandPalette.textSecondary,
+    color: BrandPalette.darkText,
   },
   textSelected: {
-    color: BrandPalette.white,
+    color: '#FFFFFF',
     fontFamily: Fonts.sansBold,
   },
 });

@@ -265,7 +265,7 @@ export default function CustomerTasteFeedbackScreen() {
           <View style={styles.successCard}>
             <FrostedBackdrop variant="elevated" intensity={30} />
             <View style={styles.successIconCircle}>
-              <Ionicons name="checkmark-sharp" size={32} color={Burgundy.cream} />
+              <Ionicons name="checkmark-sharp" size={32} color="#FFFFFF" />
             </View>
             <Text style={styles.successTitle}>Taste Feedback Submitted!</Text>
             <Text style={styles.successSub}>
@@ -637,9 +637,9 @@ const styles = StyleSheet.create({
     ...WebGlassStyle.capsule(20),
   },
   tabBtn: { flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: Radii.pill },
-  tabBtnActive: { backgroundColor: Burgundy.chilliRed },
+  tabBtnActive: { backgroundColor: '#059669' },
   tabText: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.creamSoft },
-  tabTextActive: { color: Burgundy.cream },
+  tabTextActive: { color: '#FFFFFF' },
   sectionHeaderPill: {
     alignSelf: 'flex-start',
     backgroundColor: CustomerThemePalette.elevatedSurface,
@@ -687,9 +687,9 @@ const styles = StyleSheet.create({
     borderColor: Burgundy.glassBorder,
     backgroundColor: Burgundy.glassDark,
   },
-  chipBoxActive: { backgroundColor: Burgundy.chilliRed, borderColor: Burgundy.goldLight },
+  chipBoxActive: { backgroundColor: '#059669', borderColor: '#047857' },
   chipText: { fontFamily: Fonts.sansSemiBold, fontSize: 11, color: Burgundy.creamSoft },
-  chipTextActive: { color: Burgundy.cream },
+  chipTextActive: { color: '#FFFFFF' },
   ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   ratingLabel: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.goldLight, marginLeft: 10 },
   imgPreviewBox: {
@@ -813,16 +813,16 @@ const styles = StyleSheet.create({
   },
   emptyTitle: { fontFamily: Fonts.serif, fontSize: 16, color: Burgundy.cream },
   emptySub: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft, textAlign: 'center' },
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.56)', justifyContent: 'flex-end', alignItems: 'center' },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.52)', justifyContent: 'flex-end', alignItems: 'center' },
   modalSheet: {
     width: '100%',
     maxWidth: 460,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#FFFDF7',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     borderWidth: 1,
     borderTopWidth: 2,
-    borderColor: '#2563EB',
+    borderColor: '#E5E7EB',
     padding: 20,
     maxHeight: '85%',
     gap: 12,

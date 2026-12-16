@@ -449,6 +449,17 @@ export default function ManufacturerCustomerOrdersScreen() {
                       • {item.name} ({item.sizeLabel}) × {item.quantity}
                     </Text>
                   ))}
+                  {Array.isArray(order.batchAllocations) && order.batchAllocations.length > 0 && (
+                    <View style={styles.fifoChipRow}>
+                      {order.batchAllocations.map((alloc) => (
+                        <View key={alloc.id} style={styles.fifoChip}>
+                          <Text style={styles.fifoChipText}>
+                            {alloc.batchCode} ({alloc.allocatedQuantityKg} {alloc.unit || 'kg'})
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  )}
                 </View>
 
                 <View style={styles.orderFootRow}>
@@ -772,6 +783,28 @@ const styles = StyleSheet.create({
     borderColor: BrandPalette.borderCream,
   },
   itemLine: { fontFamily: Fonts.sansMedium, fontSize: 12.5, color: BrandPalette.textDark },
+  fifoChipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 5,
+    marginTop: 5,
+    paddingTop: 5,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(15, 23, 42, 0.08)',
+  },
+  fifoChip: {
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    borderRadius: Radii.pill,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  fifoChipText: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 10,
+    color: '#065F46',
+  },
   orderFootRow: {
     flexDirection: 'row',
     alignItems: 'center',

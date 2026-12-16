@@ -304,9 +304,9 @@ export function NewProductImageGallery({
                   <LinearGradient
                     pointerEvents="none"
                     colors={[
-                      'rgba(16, 185, 129, 0.88)',
-                      'rgba(37, 99, 235, 0.82)',
-                      'rgba(124, 58, 237, 0.86)',
+                      'rgba(22, 75, 59, 0.90)',
+                      'rgba(30, 94, 75, 0.84)',
+                      'rgba(16, 57, 45, 0.90)',
                     ]}
                     style={StyleSheet.absoluteFill}
                   />
@@ -524,11 +524,11 @@ const styles = StyleSheet.create({
     backgroundColor: BrandPalette.white,
   },
   thumbItemActive: {
-    borderColor: BrandPalette.emerald,
+    borderColor: BrandPalette.mint,
     borderWidth: 2,
     ...(Platform.OS === 'web'
       ? ({
-          boxShadow: '0 2px 8px rgba(16, 185, 129, 0.45)',
+          boxShadow: '0 2px 8px rgba(22, 75, 59, 0.40)',
         } as any)
       : {}),
   },

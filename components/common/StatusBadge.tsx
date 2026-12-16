@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Fonts, Radii, StatusColors, StatusTone } from '@/constants/theme';
+import { Fonts, Radii, StatusColors, StatusTone, UltraGlass } from '@/constants/theme';
 
 interface StatusBadgeProps {
   label: string;
@@ -13,6 +13,7 @@ export function StatusBadge({ label, tone = 'green' }: StatusBadgeProps) {
     <View
       style={[
         styles.badge,
+        UltraGlass.pill(),
         { backgroundColor: palette.bg, borderColor: palette.border },
       ]}
     >
@@ -26,10 +27,10 @@ export function StatusBadge({ label, tone = 'green' }: StatusBadgeProps) {
 const styles = StyleSheet.create({
   badge: {
     minHeight: 22,
-    paddingHorizontal: 9,
+    paddingHorizontal: 10,
     paddingVertical: 3,
     borderRadius: Radii.pill,
-    borderWidth: 1,
+    borderWidth: 1.2,
     alignItems: 'center',
     justifyContent: 'center',
     alignSelf: 'flex-start',

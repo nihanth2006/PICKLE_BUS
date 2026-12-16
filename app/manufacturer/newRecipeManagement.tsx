@@ -10,6 +10,10 @@ import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { SectionTitle } from '@/components/common/SectionTitle';
 import { Button } from '@/components/common/Button';
+import {
+  NewWorkflowStepFooter,
+  NewWorkflowStepTopBanner,
+} from '@/components/manufacturer/newWorkflowStepChrome';
 import { newRecipeService } from '@/services/newRecipeService';
 import { newPhase1InventoryService } from '@/services/newPhase1InventoryService';
 import { evaluateRecipeStockReadiness } from '@/services/newProcurementChainRules';
@@ -56,8 +60,9 @@ export default function NewRecipeManagementScreen() {
 
   return (
     <BurgundyCanvas style={styles.root}>
-      <TopBar title="Recipe Management (56 Pickles)" showBack />
+      <TopBar title="4. Select Pickle Recipe" showBack />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <NewWorkflowStepTopBanner stepNumber={4} />
         {/* Summary Metric Cards */}
         <View style={styles.metricsGrid}>
           <View style={[styles.metricCard, WebGlassStyle.card(20)]}>
@@ -215,6 +220,7 @@ export default function NewRecipeManagementScreen() {
             );
           })}
         </View>
+        <NewWorkflowStepFooter stepNumber={4} continueLabel="Next: Production & Verification" />
       </ScrollView>
     </BurgundyCanvas>
   );

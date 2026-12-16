@@ -11,13 +11,33 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { BrandPalette, Burgundy, Fonts, Radii, Shadows, WebGlassStyle, ZoneGradients } from '@/constants/theme';
 import {
-  CustomerThemePalette,
+  BrandPalette,
+  Fonts,
+  Radii,
+  Shadows,
+  WebGlassStyle,
+  ZoneGradients,
+} from '@/constants/theme';
+import {
   NewCustomerThemeCanvas,
 } from '@/components/common/newCustomerThemeCanvas';
 import { TopBar } from '@/components/common/TopBar';
 import { SearchBar } from '@/components/common/SearchBar';
+
+const EXPLORE_PALETTE = {
+  emerald: '#0E6626',
+  emeraldDark: '#0A4B1C',
+  blue: BrandPalette.blue,
+  darkText: BrandPalette.darkText,
+  textMuted: BrandPalette.textMuted,
+  lightMint: '#ECFDF5',
+  mintBorder: '#D4AF37',
+  cream: '#FFFFFF',
+  white: '#FFFFFF',
+  headerGradient: ['#0E6626', '#0E6626'] as const,
+  goldBorder: '#D4AF37',
+} as const;
 import { HangingRopeCarousel } from '@/components/explore/HangingRopeCarousel';
 import {
   orderCatalogToExact56,
@@ -265,7 +285,7 @@ export default function CustomerExploreScreen() {
 
   return (
     <NewCustomerThemeCanvas variant="explore">
-      {/* Brand Header: MA INTI PACHALLU + Notifications + Live Cart Count (Emerald Green #10B981) */}
+      {/* Brand Header: MA INTI PACHALLU + Notifications + Live Cart Count (Seamless Emerald Header) */}
       <TopBar showCart />
 
       <ScrollView
@@ -274,9 +294,9 @@ export default function CustomerExploreScreen() {
         keyboardShouldPersistTaps="handled"
         bounces={false}
       >
-        {/* TOP SECTION — EMERALD GREEN (#10B981): Heading & Search */}
+        {/* TOP SECTION — SEAMLESS EMERALD HEADER */}
         <LinearGradient
-          colors={ZoneGradients.emeraldTop}
+          colors={EXPLORE_PALETTE.headerGradient}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={styles.emeraldTopZone}
@@ -340,14 +360,14 @@ export default function CustomerExploreScreen() {
           )}
         </LinearGradient>
 
-        {/* MIDDLE SECTION — BLUE (#2563EB) + WARM CREAM (#FFF2D9) CAROUSEL STAGE */}
+        {/* MIDDLE SECTION — RED PICKLE JAR CAROUSEL STAGE (100% PRESERVED ORIGINAL RED BACKGROUND) */}
         {searchResult.noMatch ? (
           <View
-            style={styles.noMatchCard}
+            style={[styles.noMatchCard, WebGlassStyle.elevated(24)]}
             testID="explore-no-products"
           >
             <View style={styles.noMatchIconWrap}>
-              <Ionicons name="search-outline" size={28} color={BrandPalette.blue} />
+              <Ionicons name="search-outline" size={28} color={EXPLORE_PALETTE.emerald} />
             </View>
             <Text style={styles.noMatchTitle}>
               {t('customer.explore.noProductsFound', 'No Products Found')}
@@ -396,10 +416,10 @@ export default function CustomerExploreScreen() {
               />
             </View>
 
-            {/* SELECTED PICKLE DETAILS & CTA — CRISP FROSTED CARD OVER VEGETABLE CANVAS */}
+            {/* SELECTED PICKLE DETAILS & CTA — FROSTED WHITE CARD */}
             {activeProduct && (
               <View
-                style={styles.selectedPanel}
+                style={[styles.selectedPanel, WebGlassStyle.elevated(24)]}
                 testID="explore-selected-panel"
               >
                 <View style={styles.positionRow}>
@@ -465,7 +485,7 @@ export default function CustomerExploreScreen() {
                       <Ionicons
                         name={isActiveSubscribed ? 'checkmark-circle' : 'notifications-outline'}
                         size={16}
-                        color={isActiveSubscribed ? BrandPalette.emeraldDeep : BrandPalette.white}
+                        color={isActiveSubscribed ? EXPLORE_PALETTE.emerald : EXPLORE_PALETTE.white}
                       />
                       <Text
                         style={[
@@ -491,7 +511,7 @@ export default function CustomerExploreScreen() {
                     <Text style={styles.viewDetailsText}>
                       {t('customer.explore.viewDetails', 'View Details')}
                     </Text>
-                    <Ionicons name="arrow-forward" size={16} color={BrandPalette.white} />
+                    <Ionicons name="arrow-forward" size={16} color={EXPLORE_PALETTE.white} />
                   </Pressable>
 
                   {isPaused && !query.trim() && (
@@ -511,7 +531,7 @@ export default function CustomerExploreScreen() {
                         pressed && styles.btnPressed,
                       ]}
                     >
-                      <Ionicons name="play" size={14} color={BrandPalette.purple} />
+                      <Ionicons name="play" size={14} color={EXPLORE_PALETTE.emerald} />
                     </Pressable>
                   )}
                 </View>
@@ -520,7 +540,7 @@ export default function CustomerExploreScreen() {
                   <Ionicons
                     name="hand-left-outline"
                     size={13}
-                    color={CustomerThemePalette.inkMuted}
+                    color={EXPLORE_PALETTE.textMuted}
                   />
                   <Text style={styles.footerHintText}>
                     {t(
@@ -552,14 +572,20 @@ export default function CustomerExploreScreen() {
 
 const styles = StyleSheet.create({
   scrollContent: {
-    paddingBottom: 112,
+    paddingBottom: 136,
     flexGrow: 1,
   },
   emeraldTopZone: {
-    paddingBottom: 16,
-    borderBottomLeftRadius: 26,
-    borderBottomRightRadius: 26,
-    ...Shadows.card,
+    backgroundColor: '#0E6626',
+    paddingBottom: 18,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
+    borderBottomWidth: 1.5,
+    borderBottomColor: '#D4AF37',
+    borderLeftWidth: 1,
+    borderLeftColor: '#D4AF37',
+    borderRightWidth: 1,
+    borderRightColor: '#D4AF37',
   },
   headerBlock: {
     paddingHorizontal: 22,
@@ -571,12 +597,12 @@ const styles = StyleSheet.create({
     fontSize: 25,
     lineHeight: 30,
     textAlign: 'center',
-    color: BrandPalette.white,
+    color: '#FFFFFF',
     letterSpacing: 0.2,
   },
   searchWrap: {
     paddingHorizontal: 18,
-    marginTop: 4,
+    marginTop: 6,
   },
   matchStrip: {
     gap: 8,
@@ -587,29 +613,29 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: Radii.pill,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.35)',
   },
   matchChipActive: {
-    backgroundColor: BrandPalette.white,
-    borderColor: BrandPalette.white,
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
   },
   matchChipText: {
     fontFamily: Fonts.sansMedium,
     fontSize: 11,
-    color: BrandPalette.white,
+    color: '#FFFFFF',
     maxWidth: 140,
   },
   matchChipTextActive: {
     fontFamily: Fonts.sansBold,
-    color: BrandPalette.emeraldDeep,
+    color: EXPLORE_PALETTE.emeraldDark,
   },
   swipeSubtitle: {
     fontFamily: Fonts.sans,
     fontSize: 12,
     lineHeight: 17,
-    color: 'rgba(255, 255, 255, 0.9)',
+    color: 'rgba(255, 255, 255, 0.88)',
     textAlign: 'center',
     paddingHorizontal: 28,
     marginTop: 2,
@@ -639,13 +665,14 @@ const styles = StyleSheet.create({
     marginHorizontal: 14,
     marginTop: 12,
     borderRadius: 24,
-    backgroundColor: CustomerThemePalette.elevatedSurface,
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
     borderWidth: 1,
-    borderColor: CustomerThemePalette.warmBorder,
+    borderColor: 'rgba(229, 231, 235, 0.92)',
     alignItems: 'center',
     paddingHorizontal: 20,
     paddingVertical: 18,
-    ...Shadows.elevated,
+    overflow: 'hidden',
+    position: 'relative',
   },
   positionRow: {
     flexDirection: 'row',
@@ -655,8 +682,8 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   positionBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 3,
+    paddingHorizontal: 11,
+    paddingVertical: 4,
     borderRadius: Radii.pill,
     backgroundColor: '#ECFDF5',
     borderWidth: 1,
@@ -665,7 +692,7 @@ const styles = StyleSheet.create({
   positionText: {
     fontFamily: Fonts.sansBold,
     fontSize: 11,
-    color: CustomerThemePalette.leafGreen,
+    color: EXPLORE_PALETTE.emeraldDark,
     letterSpacing: 0.3,
   },
   ratingRow: {
@@ -676,13 +703,13 @@ const styles = StyleSheet.create({
   ratingText: {
     fontFamily: Fonts.sansMedium,
     fontSize: 12,
-    color: CustomerThemePalette.inkMuted,
+    color: EXPLORE_PALETTE.textMuted,
   },
   selectedTitle: {
     fontFamily: Fonts.serif,
     fontSize: 24,
     lineHeight: 29,
-    color: CustomerThemePalette.ink,
+    color: EXPLORE_PALETTE.darkText,
     textAlign: 'center',
     marginTop: 2,
   },
@@ -695,20 +722,20 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   metaText: {
-    fontFamily: Fonts.sansMedium,
+    fontFamily: Fonts.sansBold,
     fontSize: 12,
-    color: CustomerThemePalette.carrotOrange,
+    color: EXPLORE_PALETTE.emerald,
   },
   metaDot: {
-    width: 3.5,
-    height: 3.5,
+    width: 4,
+    height: 4,
     borderRadius: 2,
-    backgroundColor: CustomerThemePalette.warmBorderStrong,
+    backgroundColor: '#D1D5DB',
   },
   metaPrice: {
     fontFamily: Fonts.sansBold,
     fontSize: 13,
-    color: CustomerThemePalette.ink,
+    color: EXPLORE_PALETTE.darkText,
   },
   outOfStockPill: {
     flexDirection: 'row',
@@ -749,8 +776,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
   },
   notifyMeBtnSubscribed: {
-    backgroundColor: BrandPalette.emeraldSoft,
-    borderColor: '#6EE7B7',
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
   },
   notifyMeText: {
     fontFamily: Fonts.sansBold,
@@ -759,35 +786,33 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   notifyMeTextSubscribed: {
-    color: BrandPalette.emeraldDeep,
+    color: EXPLORE_PALETTE.emeraldDark,
   },
   viewDetailsBtn: {
     minWidth: 196,
     height: 44,
     borderRadius: Radii.pill,
-    backgroundColor: BrandPalette.emerald,
+    backgroundColor: EXPLORE_PALETTE.emerald,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
     paddingHorizontal: 24,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.3)',
     ...Shadows.card,
   },
   viewDetailsText: {
     fontFamily: Fonts.sansBold,
     fontSize: 14,
-    color: BrandPalette.white,
+    color: '#FFFFFF',
     letterSpacing: 0.2,
   },
   resumeBtn: {
     width: 42,
     height: 42,
     borderRadius: 21,
-    backgroundColor: '#F3E8FF',
+    backgroundColor: '#ECFDF5',
     borderWidth: 1,
-    borderColor: '#D8B4FE',
+    borderColor: '#A7F3D0',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -805,7 +830,7 @@ const styles = StyleSheet.create({
   footerHintText: {
     fontFamily: Fonts.sans,
     fontSize: 11,
-    color: CustomerThemePalette.inkMuted,
+    color: EXPLORE_PALETTE.textMuted,
     textAlign: 'center',
   },
   dotsRow: {
@@ -819,32 +844,33 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: 'rgba(180, 142, 98, 0.35)',
+    backgroundColor: '#E5E7EB',
   },
   progressDotActive: {
     width: 18,
     borderRadius: 3,
-    backgroundColor: BrandPalette.emerald,
+    backgroundColor: EXPLORE_PALETTE.emerald,
   },
   noMatchCard: {
     marginHorizontal: 18,
     marginTop: 22,
-    borderRadius: Radii.xl,
+    borderRadius: 24,
     borderWidth: 1,
-    borderColor: BrandPalette.borderBlue,
-    backgroundColor: BrandPalette.white,
+    borderColor: '#E5E7EB',
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
     paddingVertical: 30,
     paddingHorizontal: 22,
     alignItems: 'center',
-    ...Shadows.card,
+    overflow: 'hidden',
+    position: 'relative',
   },
   noMatchIconWrap: {
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: BrandPalette.blueSoft,
+    backgroundColor: '#ECFDF5',
     borderWidth: 1,
-    borderColor: BrandPalette.borderBlue,
+    borderColor: '#A7F3D0',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 14,
@@ -852,14 +878,14 @@ const styles = StyleSheet.create({
   noMatchTitle: {
     fontFamily: Fonts.serif,
     fontSize: 21,
-    color: BrandPalette.darkText,
+    color: EXPLORE_PALETTE.darkText,
     textAlign: 'center',
   },
   noMatchDesc: {
     fontFamily: Fonts.sans,
     fontSize: 12.5,
     lineHeight: 19,
-    color: BrandPalette.textSecondary,
+    color: EXPLORE_PALETTE.textMuted,
     textAlign: 'center',
     marginTop: 6,
     marginBottom: 18,
@@ -868,13 +894,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 22,
     height: 40,
     borderRadius: Radii.pill,
-    backgroundColor: BrandPalette.emerald,
+    backgroundColor: EXPLORE_PALETTE.emerald,
     alignItems: 'center',
     justifyContent: 'center',
   },
   clearSearchText: {
     fontFamily: Fonts.sansBold,
     fontSize: 13,
-    color: BrandPalette.white,
+    color: '#FFFFFF',
   },
 });

@@ -20,6 +20,10 @@ import { Button } from '@/components/common/Button';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { EmptyState } from '@/components/common/EmptyState';
 import { SectionTitle } from '@/components/common/SectionTitle';
+import {
+  NewWorkflowStepFooter,
+  NewWorkflowStepTopBanner,
+} from '@/components/manufacturer/newWorkflowStepChrome';
 import { newSupplierHubService } from '@/services/newSupplierHubService';
 import {
   computeStockLeft,
@@ -133,8 +137,9 @@ export default function NewManufacturerSupplierHubScreen() {
 
   return (
     <BurgundyCanvas style={styles.root}>
-      <TopBar title="Supplier Hub Marketplace" showBack />
+      <TopBar title="1. Supplier Request" showBack />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <NewWorkflowStepTopBanner stepNumber={1} />
         <View style={[styles.heroCard, WebGlassStyle.elevated(24)]}>
           <FrostedBackdrop intensity={30} variant="elevated" highlightOpacity={0.26} />
           <Text style={styles.heroKicker}>VERIFIED SUPPLIER & FPO RAW MATERIALS</Text>
@@ -423,6 +428,7 @@ export default function NewManufacturerSupplierHubScreen() {
             })}
           </View>
         )}
+        <NewWorkflowStepFooter stepNumber={1} continueLabel="Next: Material Receiving" />
       </ScrollView>
     </BurgundyCanvas>
   );

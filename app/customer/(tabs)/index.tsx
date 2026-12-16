@@ -51,50 +51,50 @@ const CATEGORIES: {
     icon: 'grid-outline',
     label: 'All Pickles',
     filterKey: 'All',
-    accentBg: BrandPalette.emeraldSoft,
-    accentColor: BrandPalette.emeraldDeep,
+    accentBg: '#ECFDF5',
+    accentColor: '#059669',
   },
   {
     icon: 'leaf-outline',
     label: 'Mango',
     filterKey: 'Mango',
     accentBg: '#FEF3C7',
-    accentColor: '#B45309',
+    accentColor: '#D97706',
   },
   {
     icon: 'flame-outline',
     label: 'Chilli',
     filterKey: 'Chilli',
     accentBg: '#FEE2E2',
-    accentColor: '#B91C1C',
+    accentColor: '#DC2626',
   },
   {
     icon: 'sunny-outline',
     label: 'Lemon',
     filterKey: 'Lemon',
     accentBg: '#FEF9C3',
-    accentColor: '#A16207',
+    accentColor: '#CA8A04',
   },
   {
     icon: 'sparkles-outline',
     label: 'Gongura',
     filterKey: 'Gongura',
-    accentBg: BrandPalette.emeraldSoft,
-    accentColor: BrandPalette.emeraldDeep,
+    accentBg: '#ECFDF5',
+    accentColor: '#059669',
   },
   {
     icon: 'restaurant-outline',
     label: 'Non-Veg',
     filterKey: 'Non-Veg',
     accentBg: '#FFEDD5',
-    accentColor: '#C2410C',
+    accentColor: '#EA580C',
   },
   {
     icon: 'star-outline',
     label: 'Special',
     filterKey: 'Special',
-    accentBg: BrandPalette.purpleSoft,
-    accentColor: BrandPalette.purpleDark,
+    accentBg: '#F5F3FF',
+    accentColor: '#7C3AED',
   },
 ];
 
@@ -141,19 +141,14 @@ export default function CustomerHomeScreen() {
     <NewCustomerThemeCanvas variant="home">
       <TopBar showCart />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        {/* ══════════════════════════════════════════════════════════════
-            ZONE 1 (TOP) — EMERALD GREEN (#10B981)
-            Brand identity, welcome greeting, address & search bar
-        ══════════════════════════════════════════════════════════════ */}
-        <View style={styles.emeraldZone} testID="customer-home-emerald-zone">
-          <LinearGradient
-            pointerEvents="none"
-            colors={ZoneGradients.emeraldTop}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={StyleSheet.absoluteFill}
-          />
-
+        {/* ZONE 1 (TOP) — SEAMLESS EMERALD WELCOME HERO */}
+        <LinearGradient
+          colors={ZoneGradients.emeraldTop}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.emeraldZone}
+          testID="customer-home-emerald-zone"
+        >
           <View style={styles.greetingRow}>
             <Pressable
               onPress={() => router.push('/customer/(tabs)/profile')}
@@ -166,7 +161,7 @@ export default function CustomerHomeScreen() {
                 avatarUrl={customerUser?.avatarUrl}
                 gender={customerUser?.gender}
                 size={40}
-                showGlow
+                showGlow={false}
                 borderWidth={2}
                 testID="dashboard-user-avatar"
               />
@@ -175,7 +170,7 @@ export default function CustomerHomeScreen() {
               <Text style={styles.welcomeKicker} numberOfLines={1}>
                 MA INTI PACHALLU · FRESH
               </Text>
-              <Text style={styles.greeting} numberOfLines={1}>
+              <Text style={styles.greeting} numberOfLines={2}>
                 {t.greeting}, {firstName}
               </Text>
             </View>
@@ -184,17 +179,17 @@ export default function CustomerHomeScreen() {
               style={({ pressed }) => [styles.locPill, pressed && styles.pressed]}
               accessibilityLabel="Change delivery address"
             >
-              <Ionicons name="location" size={13} color={BrandPalette.warmCream} />
+              <Ionicons name="location" size={13} color="#FFFFFF" />
               <Text style={styles.locText} numberOfLines={1}>
                 {selectedAddress.split(',')[1]?.trim() || selectedAddress}
               </Text>
-              <Ionicons name="chevron-down" size={12} color={BrandPalette.white} />
+              <Ionicons name="chevron-down" size={12} color="#FFFFFF" />
             </Pressable>
           </View>
 
-          {/* Crisp White Search Bar inside Emerald Green Header */}
+          {/* White Pill Search Bar inside Forest Green Header */}
           <View style={styles.searchBarShell}>
-            <Ionicons name="search-outline" size={18} color={BrandPalette.emeraldDark} />
+            <Ionicons name="search-outline" size={18} color="#0E6626" />
             <TextInput
               value={homeQuery}
               onChangeText={setHomeQuery}
@@ -220,16 +215,14 @@ export default function CustomerHomeScreen() {
                 style={styles.searchGoBtn}
                 accessibilityLabel="Search pickles"
               >
-                <Ionicons name="arrow-forward" size={14} color={BrandPalette.white} />
+                <Ionicons name="arrow-forward" size={14} color="#FFFFFF" />
               </Pressable>
             )}
           </View>
-        </View>
+        </LinearGradient>
 
-        {/* ══════════════════════════════════════════════════════════════
-            CATEGORY DISCOVERY & SIGNATURE MANGO PROMO
-        ══════════════════════════════════════════════════════════════ */}
-        <View style={styles.blueZone} testID="customer-home-blue-zone">
+        {/* CATEGORY DISCOVERY & SIGNATURE MANGO PROMO */}
+        <View style={[styles.blueZone, WebGlassStyle.card(22)]} testID="customer-home-blue-zone">
           <View style={styles.zoneHeadRow}>
             <View>
               <Text style={styles.zoneKickerLight}>DISCOVER BY FLAVOUR</Text>
@@ -240,7 +233,7 @@ export default function CustomerHomeScreen() {
               style={styles.zoneLinkPill}
             >
               <Text style={styles.zoneLinkText}>All 56</Text>
-              <Ionicons name="arrow-forward" size={12} color={CustomerThemePalette.leafGreen} />
+              <Ionicons name="arrow-forward" size={12} color={BrandPalette.emerald} />
             </Pressable>
           </View>
 
@@ -261,7 +254,6 @@ export default function CustomerHomeScreen() {
                 }
                 style={({ pressed }) => [
                   styles.catCard,
-                  WebGlassStyle.card(),
                   pressed && styles.pressed,
                 ]}
                 accessibilityRole="button"
@@ -278,7 +270,7 @@ export default function CustomerHomeScreen() {
           </ScrollView>
 
           {/* Mango Pickle Promotional Banner */}
-          <View style={[styles.promoCard, WebGlassStyle.elevated()]}>
+          <View style={[styles.promoCard, Shadows.elevated]}>
             <Image
               source={{ uri: IMAGES.heroJar }}
               style={styles.promoBg}
@@ -287,9 +279,9 @@ export default function CustomerHomeScreen() {
             <LinearGradient
               pointerEvents="none"
               colors={[
-                'rgba(22, 68, 38, 0.90)',
-                'rgba(30, 82, 48, 0.72)',
-                'rgba(15, 23, 42, 0.24)',
+                'rgba(17, 24, 39, 0.78)',
+                'rgba(6, 78, 59, 0.58)',
+                'rgba(6, 78, 59, 0.16)',
               ]}
               locations={[0, 0.56, 1]}
               start={{ x: 0, y: 0.5 }}
@@ -298,16 +290,16 @@ export default function CustomerHomeScreen() {
             />
             <View style={styles.promoInner}>
               <View style={styles.promoTag}>
-                <Ionicons name="sparkles" size={11} color={BrandPalette.emeraldDeep} />
+                <Ionicons name="sparkles" size={11} color={BrandPalette.emerald} />
                 <Text style={styles.promoTagText}>SIGNATURE MANGO SEASON</Text>
               </View>
               <Text style={styles.promoTitle}>
-                {tI18n('customer.home.heroTitle', 'Andhra Avakaya\nMango Pickles')}
+                {tI18n('customer.home.heroTitle', 'Traditional\nIndian Pickles')}
               </Text>
               <Text style={styles.promoSub}>
                 {tI18n(
                   'customer.home.heroSubtitle',
-                  'Sun-cured raw mango, Guntur mirchi & cold-pressed gingelly oil.'
+                  'Discover 56+ authentic pickle varieties from across India.'
                 )}
               </Text>
               <View style={styles.promoCtaRow}>
@@ -321,7 +313,7 @@ export default function CustomerHomeScreen() {
                   style={({ pressed }) => [styles.promoCtaBtn, pressed && styles.pressed]}
                 >
                   <Text style={styles.promoCtaText}>Shop Mango</Text>
-                  <Ionicons name="arrow-forward" size={13} color={BrandPalette.white} />
+                  <Ionicons name="arrow-forward" size={13} color="#FFFFFF" />
                 </Pressable>
                 <Pressable
                   onPress={() => router.push('/customer/(tabs)/taste')}
@@ -337,13 +329,13 @@ export default function CustomerHomeScreen() {
           </View>
         </View>
 
-        {/* ══════════════════════════════════════════════════════════════
-            FEATURED PICKLES SECTION
-            Preserves exact product cards, grid, prices, badges & actions
-        ══════════════════════════════════════════════════════════════ */}
-        <View style={styles.featuredCrimsonZone} testID="customer-home-featured-zone">
+        {/* FEATURED PICKLES SECTION */}
+        <View
+          style={[styles.featuredCrimsonZone, WebGlassStyle.card(22)]}
+          testID="customer-home-featured-zone"
+        >
           <SectionTitle
-            title={tI18n('customer.home.featuredPickles', 'Popular Pickles')}
+            title={tI18n('customer.home.featuredPickles', 'Featured Pickles')}
             actionLabel={tI18n('navigation.explore', t.explore)}
             onActionPress={() => router.push('/customer/(tabs)/explore')}
           />
@@ -357,10 +349,11 @@ export default function CustomerHomeScreen() {
           </View>
         </View>
 
-        {/* ══════════════════════════════════════════════════════════════
-            COMBO OFFERS & HERITAGE STORY BANNER
-        ══════════════════════════════════════════════════════════════ */}
-        <View style={styles.purpleZone} testID="customer-home-purple-zone">
+        {/* COMBO OFFERS & HERITAGE STORY BANNER */}
+        <View
+          style={[styles.purpleZone, WebGlassStyle.card(22)]}
+          testID="customer-home-purple-zone"
+        >
           {/* Combo Offers */}
           <SectionTitle
             title={tI18n('customer.home.comboOffers', t.comboOffers)}
@@ -466,17 +459,22 @@ const styles = StyleSheet.create({
     paddingBottom: 112,
     gap: 14,
   },
-  /* ZONE 1: EMERALD GREEN TOP */
+  /* ZONE 1: FOREST GREEN #0E6626 CUSTOMER GREETING HEADER ATTACHED TO TOPBAR */
   emeraldZone: {
-    backgroundColor: BrandPalette.emerald,
+    backgroundColor: '#0E6626',
     paddingHorizontal: 16,
-    paddingTop: 12,
+    paddingTop: 10,
     paddingBottom: 18,
-    borderBottomLeftRadius: 28,
-    borderBottomRightRadius: 28,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
+    borderBottomWidth: 1.5,
+    borderBottomColor: '#D4AF37',
+    borderLeftWidth: 1,
+    borderLeftColor: '#D4AF37',
+    borderRightWidth: 1,
+    borderRightColor: '#D4AF37',
     gap: 12,
-    overflow: 'hidden',
-    position: 'relative',
+    ...Shadows.card,
   },
   greetingRow: {
     flexDirection: 'row',
@@ -492,43 +490,46 @@ const styles = StyleSheet.create({
   welcomeKicker: {
     fontFamily: Fonts.sansBold,
     fontSize: 9,
-    letterSpacing: 0.7,
-    color: BrandPalette.warmCream,
+    letterSpacing: 0.9,
+    color: '#D4AF37',
   },
   greeting: {
     fontFamily: Fonts.serif,
-    fontSize: 17.5,
-    color: BrandPalette.white,
+    fontSize: 18,
+    lineHeight: 22,
+    color: '#FFFFFF',
   },
   locPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 9,
+    paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: Radii.pill,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    backgroundColor: '#0A4B1C',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.36)',
+    borderColor: '#D4AF37',
     maxWidth: 124,
     flexShrink: 0,
   },
   locText: {
     fontFamily: Fonts.sansBold,
     fontSize: 11,
-    color: BrandPalette.white,
+    color: '#FFFFFF',
     flexShrink: 1,
   },
   searchBarShell: {
     height: 46,
     borderRadius: Radii.pill,
-    backgroundColor: BrandPalette.white,
+    backgroundColor: '#FFFFFF',
     paddingLeft: 14,
     paddingRight: 8,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    ...Shadows.card,
+    borderWidth: 1.5,
+    borderColor: '#D4AF37',
+    ...Shadows.soft,
   },
   searchInput: {
     flex: 1,
@@ -538,27 +539,26 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
   },
   searchGoBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: BrandPalette.emerald,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#0E6626',
+    borderWidth: 1,
+    borderColor: '#D4AF37',
     alignItems: 'center',
     justifyContent: 'center',
   },
 
-  /* CATEGORY & PROMO SECTION — WARM FROSTED OVER ILLUSTRATED CANVAS */
+  /* CATEGORY & PROMO SECTION — FROSTED WARM CREAM OVER VEGGIE BACKDROP */
   blueZone: {
     marginHorizontal: 14,
-    borderRadius: 24,
-    backgroundColor: CustomerThemePalette.sectionSurface,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255, 253, 247, 0.90)',
     borderWidth: 1,
-    borderColor: CustomerThemePalette.warmBorder,
+    borderColor: 'rgba(255, 255, 255, 0.95)',
     paddingHorizontal: 14,
     paddingVertical: 15,
     gap: 12,
-    overflow: 'hidden',
-    position: 'relative',
-    ...Shadows.card,
   },
   zoneHeadRow: {
     flexDirection: 'row',
@@ -575,7 +575,7 @@ const styles = StyleSheet.create({
   zoneTitleLight: {
     fontFamily: Fonts.serif,
     fontSize: 21,
-    color: CustomerThemePalette.ink,
+    color: BrandPalette.darkText,
   },
   zoneLinkPill: {
     flexDirection: 'row',
@@ -591,7 +591,7 @@ const styles = StyleSheet.create({
   zoneLinkText: {
     fontFamily: Fonts.sansBold,
     fontSize: 11,
-    color: CustomerThemePalette.leafGreen,
+    color: BrandPalette.emeraldDark,
   },
   catRow: {
     gap: 9,
@@ -602,12 +602,13 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 6,
     borderRadius: 16,
-    backgroundColor: BrandPalette.white,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: CustomerThemePalette.warmBorder,
+    borderColor: 'rgba(229, 231, 235, 0.85)',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
+    ...Shadows.soft,
   },
   catIconCircle: {
     width: 38,
@@ -626,10 +627,8 @@ const styles = StyleSheet.create({
     minHeight: 196,
     borderRadius: 20,
     overflow: 'hidden',
-    backgroundColor: '#1B4332',
+    backgroundColor: '#111827',
     position: 'relative',
-    borderWidth: 1,
-    borderColor: CustomerThemePalette.warmBorder,
   },
   promoBg: {
     position: 'absolute',
@@ -653,25 +652,25 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     paddingVertical: 3,
     borderRadius: Radii.pill,
-    backgroundColor: BrandPalette.warmCream,
+    backgroundColor: '#ECFDF5',
   },
   promoTagText: {
     fontFamily: Fonts.sansBold,
     fontSize: 9,
     letterSpacing: 0.6,
-    color: BrandPalette.emeraldDeep,
+    color: BrandPalette.emeraldDark,
   },
   promoTitle: {
     fontFamily: Fonts.serif,
     fontSize: 24,
     lineHeight: 28,
-    color: BrandPalette.white,
+    color: '#FFFFFF',
   },
   promoSub: {
     fontFamily: Fonts.sans,
     fontSize: 11.5,
     lineHeight: 16,
-    color: 'rgba(255, 255, 255, 0.92)',
+    color: 'rgba(255, 255, 255, 0.90)',
   },
   promoCtaRow: {
     flexDirection: 'row',
@@ -692,13 +691,13 @@ const styles = StyleSheet.create({
   promoCtaText: {
     fontFamily: Fonts.sansBold,
     fontSize: 11.5,
-    color: BrandPalette.white,
+    color: '#FFFFFF',
   },
   promoGhostBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: BrandPalette.warmCream,
+    backgroundColor: '#FFFDF7',
     borderRadius: Radii.pill,
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -709,34 +708,28 @@ const styles = StyleSheet.create({
     color: BrandPalette.darkText,
   },
 
-  /* FEATURED PICKLES SECTION — WARM FROSTED OVER ILLUSTRATED CANVAS */
+  /* FEATURED PICKLES SECTION */
   featuredCrimsonZone: {
     marginHorizontal: 14,
-    borderRadius: 24,
-    backgroundColor: CustomerThemePalette.sectionSurface,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255, 253, 247, 0.90)',
     borderWidth: 1,
-    borderColor: CustomerThemePalette.warmBorder,
+    borderColor: 'rgba(255, 255, 255, 0.95)',
     paddingHorizontal: 14,
     paddingTop: 4,
     paddingBottom: 18,
-    overflow: 'hidden',
-    position: 'relative',
-    ...Shadows.card,
   },
 
-  /* COMBO OFFERS & STORY SECTION — WARM FROSTED OVER ILLUSTRATED CANVAS */
+  /* COMBO OFFERS & STORY SECTION */
   purpleZone: {
     marginHorizontal: 14,
-    borderRadius: 24,
-    backgroundColor: CustomerThemePalette.sectionSurface,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255, 253, 247, 0.90)',
     borderWidth: 1,
-    borderColor: CustomerThemePalette.warmBorder,
+    borderColor: 'rgba(255, 255, 255, 0.95)',
     paddingHorizontal: 14,
     paddingTop: 4,
     paddingBottom: 18,
-    overflow: 'hidden',
-    position: 'relative',
-    ...Shadows.card,
   },
   popularGrid: {
     flexDirection: 'row',
@@ -758,8 +751,8 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     overflow: 'hidden',
     backgroundColor: BrandPalette.warmCream,
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.35)',
+    borderWidth: 1,
+    borderColor: 'rgba(229, 231, 235, 0.85)',
     position: 'relative',
   },
   storyBannerImage: { width: '100%', height: '100%' },
@@ -770,7 +763,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    backgroundColor: 'rgba(31, 41, 55, 0.78)',
+    backgroundColor: 'rgba(17, 24, 39, 0.84)',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -779,30 +772,30 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sansBold,
     fontSize: 9,
     letterSpacing: 1,
-    color: BrandPalette.warmCream,
+    color: '#6EE7B7',
   },
   storyCaption: {
     fontFamily: Fonts.serif,
     fontSize: 15,
-    color: BrandPalette.white,
+    color: '#FFFFFF',
   },
   pressed: { opacity: 0.88 },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.54)',
+    backgroundColor: 'rgba(17, 24, 39, 0.54)',
     justifyContent: 'flex-end',
     alignItems: 'center',
   },
   modalSheet: {
     width: '100%',
     maxWidth: 460,
-    backgroundColor: BrandPalette.white,
+    backgroundColor: '#FFFFFF',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     padding: 22,
     gap: 14,
     borderWidth: 1,
-    borderColor: BrandPalette.borderLight,
+    borderColor: '#E5E7EB',
     overflow: 'hidden',
     position: 'relative',
   },

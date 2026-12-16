@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   ActivityIndicator,
-  Platform,
   Pressable,
   StyleProp,
   StyleSheet,
@@ -9,7 +8,14 @@ import {
   ViewStyle,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { BrandPalette, Fonts, Radii, Shadows, ZoneGradients } from '@/constants/theme';
+import {
+  BrandPalette,
+  Fonts,
+  GLASS_GRADIENTS,
+  Radii,
+  Shadows,
+  UltraGlass,
+} from '@/constants/theme';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'turmeric' | 'chilli';
 
@@ -49,7 +55,8 @@ export function Button({
   const isTurmeric = variant === 'turmeric';
   const isChilli = variant === 'chilli';
 
-  const hasDarkLabel = isSecondary || isGhost;
+  const hasDarkLabel = isSecondary || isGhost || isTurmeric;
+  const isSolidColor = isPrimary || isChilli;
 
   return (
     <Pressable
@@ -65,11 +72,8 @@ export function Button({
         isDanger && styles.danger,
         isTurmeric && styles.turmeric,
         isChilli && styles.chilli,
-        (isPrimary || isChilli || isTurmeric) &&
-          Platform.OS === 'web' &&
-          ({
-            boxShadow: '0 4px 12px rgba(15, 23, 42, 0.14)',
-          } as any),
+        isSolidColor && UltraGlass.buttonPrimary(),
+        (isSecondary || isGhost || isTurmeric) && UltraGlass.buttonSecondary(),
         fullWidth && styles.fullWidth,
         (disabled || loading) && styles.disabled,
         pressed && styles.pressed,
@@ -79,7 +83,7 @@ export function Button({
       {isPrimary && (
         <LinearGradient
           pointerEvents="none"
-          colors={ZoneGradients.emeraldTop}
+          colors={GLASS_GRADIENTS.primaryButton}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={StyleSheet.absoluteFill}
@@ -89,17 +93,7 @@ export function Button({
       {isChilli && (
         <LinearGradient
           pointerEvents="none"
-          colors={ZoneGradients.blueMiddle}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={StyleSheet.absoluteFill}
-        />
-      )}
-
-      {isTurmeric && (
-        <LinearGradient
-          pointerEvents="none"
-          colors={ZoneGradients.purpleBottom}
+          colors={[BrandPalette.purple, BrandPalette.purpleDark]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={StyleSheet.absoluteFill}
@@ -109,7 +103,7 @@ export function Button({
       {isDanger && (
         <LinearGradient
           pointerEvents="none"
-          colors={['#EF4444', '#DC2626']}
+          colors={['#DC2626', '#B91C1C']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={StyleSheet.absoluteFill}
@@ -119,19 +113,18 @@ export function Button({
       {loading ? (
         <ActivityIndicator
           size="small"
-          color={hasDarkLabel ? BrandPalette.blueDark : BrandPalette.white}
+          color={hasDarkLabel ? BrandPalette.darkText : '#FFFFFF'}
         />
       ) : (
         <>
           {leftIcon}
           {title ? (
             <Text
+              numberOfLines={compact ? 1 : undefined}
               style={[
                 styles.label,
                 compact && styles.labelCompact,
-                isSecondary && styles.labelSecondary,
-                isGhost && styles.labelGhost,
-                !hasDarkLabel && styles.labelWhite,
+                hasDarkLabel ? styles.labelDark : styles.labelLight,
               ]}
             >
               {title}
@@ -152,7 +145,7 @@ const styles = StyleSheet.create({
     borderRadius: Radii.pill,
     paddingHorizontal: 18,
     borderWidth: 1,
-    borderColor: 'transparent',
+    borderColor: '#E5E7EB',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -162,7 +155,8 @@ const styles = StyleSheet.create({
   },
   compact: {
     minHeight: 38,
-    paddingHorizontal: 14,
+    paddingHorizontal: 10,
+    gap: 5,
     borderRadius: Radii.pill,
   },
   primary: {
@@ -171,24 +165,24 @@ const styles = StyleSheet.create({
     ...Shadows.primaryBtn,
   },
   secondary: {
-    backgroundColor: BrandPalette.blueSoft,
-    borderColor: BrandPalette.blueBorder,
+    backgroundColor: '#FFFFFF',
+    borderColor: '#D1D5DB',
   },
   ghost: {
-    backgroundColor: BrandPalette.white,
-    borderColor: BrandPalette.borderMedium,
+    backgroundColor: '#F9FAFB',
+    borderColor: '#E5E7EB',
   },
   danger: {
     backgroundColor: BrandPalette.danger,
-    borderColor: BrandPalette.dangerDark,
+    borderColor: '#B91C1C',
   },
   turmeric: {
-    backgroundColor: BrandPalette.purple,
-    borderColor: BrandPalette.purpleDark,
+    backgroundColor: BrandPalette.amberBg,
+    borderColor: BrandPalette.amberBorder,
   },
   chilli: {
-    backgroundColor: BrandPalette.blue,
-    borderColor: BrandPalette.blueDark,
+    backgroundColor: BrandPalette.purple,
+    borderColor: BrandPalette.purpleDark,
   },
   fullWidth: {
     width: '100%',
@@ -197,24 +191,21 @@ const styles = StyleSheet.create({
     opacity: 0.52,
   },
   pressed: {
-    opacity: 0.88,
+    opacity: 0.9,
     transform: [{ scale: 0.98 }],
   },
   label: {
     fontFamily: Fonts.sansBold,
     fontSize: 13,
-    color: BrandPalette.white,
+    color: '#FFFFFF',
   },
   labelCompact: {
-    fontSize: 12,
+    fontSize: 11.5,
   },
-  labelWhite: {
-    color: BrandPalette.white,
+  labelLight: {
+    color: '#FFFFFF',
   },
-  labelSecondary: {
-    color: BrandPalette.blueDark,
-  },
-  labelGhost: {
+  labelDark: {
     color: BrandPalette.darkText,
   },
 });

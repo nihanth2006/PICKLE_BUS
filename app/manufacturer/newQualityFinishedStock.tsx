@@ -9,6 +9,10 @@ import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/common/EmptyState';
+import {
+  NewWorkflowStepFooter,
+  NewWorkflowStepTopBanner,
+} from '@/components/manufacturer/newWorkflowStepChrome';
 import { useAppStore } from '@/store/useAppStore';
 import { formatWeight } from '@/utils/format';
 import { supabase } from '@/lib/supabase';
@@ -20,6 +24,7 @@ export default function NewQualityFinishedStockScreen() {
   const [approvingId, setApprovingId] = useState<string | null>(null);
   const [approvedQtyInput, setApprovedQtyInput] = useState('');
   const [rejectedQtyInput, setRejectedQtyInput] = useState('0');
+  const [workflowTick, setWorkflowTick] = useState(0);
   const showToast = useAppStore((s) => s.showToast);
 
   const loadBatches = useCallback(async () => {
@@ -138,6 +143,33 @@ export default function NewQualityFinishedStockScreen() {
         });
       }
 
+      // 2b. Sync linked Preservation & Maturation batch to RELEASED for automatic FIFO allocation
+      const { data: linkedPres } = await supabase
+        .from('new_preservation_records')
+        .select('id, allocated_quantity_kg')
+        .eq('batch_id', batch.id)
+        .eq('manufacturer_id', userId)
+        .maybeSingle();
+
+      if (linkedPres?.id) {
+        const alreadyAllocated = Math.max(0, Number(linkedPres.allocated_quantity_kg ?? 0));
+        const availKg = Math.max(0, approvedQty - alreadyAllocated);
+        const nowIso = new Date().toISOString();
+        await supabase
+          .from('new_preservation_records')
+          .update({
+            fifo_status: availKg <= 0 ? 'EXHAUSTED' : 'RELEASED',
+            maturation_status: 'Completed',
+            original_quantity_kg: approvedQty,
+            available_quantity_kg: availKg,
+            actual_release_date: nowIso.slice(0, 10),
+            released_at: nowIso,
+            updated_at: nowIso,
+          })
+          .eq('id', linkedPres.id)
+          .eq('manufacturer_id', userId);
+      }
+
       // 3. Automatically update Customer Product stock
       const productId = batch.product_id || 'prod-mango-01';
       const { data: existingProd } = await supabase
@@ -160,6 +192,7 @@ export default function NewQualityFinishedStockScreen() {
       );
       setApprovedQtyInput('');
       setRejectedQtyInput('0');
+      setWorkflowTick((t) => t + 1);
       loadBatches();
     } catch (err: any) {
       showToast(err?.message || 'Failed to release stock.');
@@ -172,6 +205,7 @@ export default function NewQualityFinishedStockScreen() {
     <BurgundyCanvas style={styles.root}>
       <TopBar title="7. Quality Check & Finished Stock" showBack />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <NewWorkflowStepTopBanner stepNumber={7} refreshKey={workflowTick} />
         <View style={[styles.heroCard, WebGlassStyle.elevated(24)]}>
           <FrostedBackdrop intensity={28} variant="elevated" highlightOpacity={0.24} />
           <Text style={styles.heroKicker}>QUALITY APPROVAL · STEP 7</Text>
@@ -267,6 +301,7 @@ export default function NewQualityFinishedStockScreen() {
             })}
           </View>
         )}
+        <NewWorkflowStepFooter stepNumber={7} continueLabel="Next: Customer Explore Sync" />
       </ScrollView>
     </BurgundyCanvas>
   );

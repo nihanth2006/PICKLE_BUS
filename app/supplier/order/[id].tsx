@@ -177,6 +177,20 @@ export default function SupplierOrderDetailScreen() {
             />
           )}
 
+          {normalizedStatus !== 'NEW' && normalizedStatus !== 'CANCELLED' && normalizedStatus !== 'REJECTED' && (
+            <Button
+              title="Open Live 5-Step Delivery Tracker"
+              fullWidth
+              leftIcon={<Ionicons name="navigate-circle-outline" size={18} color={Burgundy.creamBtnText} />}
+              onPress={() =>
+                router.push({
+                  pathname: '/supplier/newDeliveryDetails',
+                  params: { poId: po.id },
+                })
+              }
+            />
+          )}
+
           <Button
             title="Generate GST invoice"
             variant="secondary"

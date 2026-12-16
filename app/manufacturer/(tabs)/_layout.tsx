@@ -1,27 +1,19 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
-import { BottomTabBar } from '@/components/navigation/BottomTabBar';
+import { NewManufacturerTabBar } from '@/components/navigation/newManufacturerTabBar';
 
 export default function ManufacturerTabsLayout() {
   return (
     <Tabs
       screenOptions={{ headerShown: false }}
-      tabBar={(props) => (
-        <BottomTabBar
-          {...props}
-          iconMap={{
-            index: { icon: 'home-outline', activeIcon: 'home' },
-            newBusinessChat: { icon: 'chatbubbles-outline', activeIcon: 'chatbubbles' },
-            'notebook-digitization': { icon: 'journal-outline', activeIcon: 'journal' },
-            more: { icon: 'ellipsis-horizontal', activeIcon: 'ellipsis-horizontal' },
-          }}
-        />
-      )}
+      tabBar={(props) => <NewManufacturerTabBar {...props} />}
     >
       <Tabs.Screen name="index" options={{ title: 'Home' }} />
+      <Tabs.Screen name="newWorkflow" options={{ title: 'Workflow' }} />
+      <Tabs.Screen name="newInventory" options={{ title: 'Inventory' }} />
       <Tabs.Screen name="newBusinessChat" options={{ title: 'Chat' }} />
-      <Tabs.Screen name="notebook-digitization" options={{ title: 'Notebook OCR' }} />
       <Tabs.Screen name="more" options={{ title: 'More' }} />
+      <Tabs.Screen name="notebook-digitization" options={{ href: null }} />
     </Tabs>
   );
 }

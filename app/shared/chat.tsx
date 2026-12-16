@@ -13,7 +13,7 @@ import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { Burgundy, Fonts, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
 import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { useAppStore } from '@/store/useAppStore';
@@ -70,7 +70,7 @@ export default function BusinessChatScreen() {
           <FrostedBackdrop variant="capsule" intensity={34} />
           <View style={styles.header}>
             <Pressable onPress={() => router.back()} style={styles.iconBtn}>
-              <Ionicons name="chevron-back" size={24} color={Burgundy.cream} />
+              <Ionicons name="chevron-back" size={24} color="#FFFFFF" />
             </Pressable>
             <View style={styles.avatar}>
               <Text style={styles.avatarText}>
@@ -95,7 +95,7 @@ export default function BusinessChatScreen() {
               <Ionicons
                 name={offline ? 'cloud-offline-outline' : 'ellipsis-vertical'}
                 size={20}
-                color={offline ? Burgundy.redText : Burgundy.cream}
+                color={offline ? '#FECACA' : '#FFFFFF'}
               />
             </Pressable>
           </View>
@@ -253,15 +253,15 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   headerWrap: {
-    backgroundColor: Burgundy.glassCapsule,
-    borderBottomWidth: 1,
-    borderBottomColor: Burgundy.glassBorderBright,
+    backgroundColor: '#0E6626',
+    borderBottomWidth: 1.5,
+    borderBottomColor: '#D4AF37',
     paddingHorizontal: 12,
     paddingBottom: 10,
     alignItems: 'center',
     overflow: 'hidden',
     position: 'relative',
-    ...WebGlassStyle.capsule(26),
+    ...Shadows.card,
   },
   header: {
     width: '100%',
@@ -275,16 +275,16 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 12,
-    backgroundColor: Burgundy.chilliRed,
-    borderWidth: 1,
-    borderColor: Burgundy.gold,
+    backgroundColor: '#0A4B1C',
+    borderWidth: 1.5,
+    borderColor: '#D4AF37',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarText: { fontFamily: Fonts.serif, fontSize: 15, color: Burgundy.cream },
+  avatarText: { fontFamily: Fonts.serif, fontSize: 15, color: '#FFFDF7' },
   headerCopy: { flex: 1 },
-  partyName: { fontFamily: Fonts.sansBold, fontSize: 14, color: Burgundy.cream },
-  partySub: { fontFamily: Fonts.sans, fontSize: 10, color: Burgundy.creamSoft },
+  partyName: { fontFamily: Fonts.sansBold, fontSize: 14, color: '#FFFFFF' },
+  partySub: { fontFamily: Fonts.sans, fontSize: 10, color: 'rgba(255, 255, 255, 0.85)' },
   linkedCard: {
     margin: 12,
     borderWidth: 1,

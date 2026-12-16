@@ -1,63 +1,138 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import {
+  authenticateRequestUser,
+  handleCors,
+  jsonResponse,
+  resolveRazorpaySecrets,
+  rzpCreateOrder,
+} from "../_shared/razorpay.ts";
+import {
+  appendCustomerPaymentEvent,
+  computeTrustedCustomerTotals,
+} from "../_shared/customerOrders.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+Deno.serve(async (req: Request) => {
+  const cors = handleCors(req);
+  if (cors) return cors;
 
-serve(async (req) => {
-  if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") {
+    return jsonResponse({ ok: false, error: "Method not allowed. Use POST." }, 405);
   }
 
   try {
-    const authHeader = req.headers.get("Authorization");
-    if (!authHeader) {
-      return new Response(JSON.stringify({ error: "Missing authorization header" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+    const auth = await authenticateRequestUser(req);
+    if (!auth.ok) return auth.response;
+
+    const rzpCreds = resolveRazorpaySecrets();
+    if (!rzpCreds.ok) {
+      return jsonResponse({ ok: false, error: rzpCreds.error }, 503);
     }
 
-    const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-    const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-    const razorpayKeyId = Deno.env.get("RAZORPAY_KEY_ID") ?? "";
-    const razorpayKeySecret = Deno.env.get("RAZORPAY_KEY_SECRET") ?? "";
-
-    const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey);
-    const token = authHeader.replace("Bearer ", "");
-    const { data: { user }, error: userErr } = await supabaseAdmin.auth.getUser(token);
-
-    if (userErr || !user) {
-      return new Response(JSON.stringify({ error: "Invalid or expired session" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
+    const { user, supabaseAdmin } = auth;
     const body = await req.json().catch(() => ({}));
-    const address = body.address || "Default Delivery Address";
+    const existingOrderId = typeof body?.orderId === "string" ? body.orderId.trim() : "";
 
-    // Fetch user cart items from database
-    const { data: cartItems, error: cartErr } = await supabaseAdmin
-      .from("customer_cart_items")
-      .select("*")
-      .eq("user_id", user.id);
+    // Flow A: Retry / create Razorpay order for an existing unpaid customer_orders row owned by caller
+    if (existingOrderId && (!Array.isArray(body?.items) || body.items.length === 0)) {
+      const { data: existingOrder, error: ordErr } = await supabaseAdmin
+        .from("customer_orders")
+        .select("*")
+        .eq("id", existingOrderId)
+        .maybeSingle();
 
-    if (cartErr || !cartItems || cartItems.length === 0) {
-      return new Response(JSON.stringify({ error: "Your cart is empty" }), {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      if (ordErr) {
+        return jsonResponse({ ok: false, error: ordErr.message }, 500);
+      }
+      if (!existingOrder) {
+        return jsonResponse({ ok: false, error: "Customer order not found." }, 404);
+      }
+      if (String(existingOrder.user_id) !== user.id) {
+        return jsonResponse({ ok: false, error: "Unauthorized access to order." }, 403);
+      }
+
+      const currentPayStatus = String(existingOrder.payment_status ?? "").toUpperCase();
+      if (currentPayStatus === "PAID" || currentPayStatus === "SUCCESS") {
+        return jsonResponse({ ok: false, error: "This order has already been PAID." }, 409);
+      }
+
+      const amountInPaise = Math.round(Number(existingOrder.total ?? 0) * 100);
+      if (!Number.isFinite(amountInPaise) || amountInPaise < 100) {
+        return jsonResponse({ ok: false, error: "Order amount must be at least ₹1.00." }, 400);
+      }
+
+      const rzpOrderRes = await rzpCreateOrder(rzpCreds, {
+        amountPaise: amountInPaise,
+        currency: "INR",
+        receipt: existingOrderId,
+        notes: {
+          flow: "customer_checkout_retry",
+          user_id: user.id,
+          picklepro_order_id: existingOrderId,
+        },
+      });
+
+      if (!rzpOrderRes.ok) {
+        return jsonResponse(
+          { ok: false, error: `Razorpay order creation failed: ${rzpOrderRes.error}` },
+          rzpOrderRes.status
+        );
+      }
+
+      const razorpayOrderId = String(rzpOrderRes.order.id);
+      const nowIso = new Date().toISOString();
+      const nextEvents = appendCustomerPaymentEvent(existingOrder.payment_events, {
+        status: "CREATED",
+        source: "create-payment-order",
+        razorpayOrderId,
+        amountPaise: amountInPaise,
+        at: nowIso,
+      });
+
+      const { error: updErr } = await supabaseAdmin
+        .from("customer_orders")
+        .update({
+          razorpay_order_id: razorpayOrderId,
+          payment_status: "PENDING",
+          payment_updated_at: nowIso,
+          payment_events: nextEvents,
+        })
+        .eq("id", existingOrderId);
+
+      if (updErr) {
+        await supabaseAdmin
+          .from("customer_orders")
+          .update({ razorpay_order_id: razorpayOrderId, payment_status: "PENDING" })
+          .eq("id", existingOrderId);
+      }
+
+      return jsonResponse({
+        ok: true,
+        orderId: existingOrderId,
+        razorpayOrderId,
+        amount: amountInPaise,
+        currency: "INR",
+        keyId: rzpCreds.keyId,
+        razorpayMode: rzpCreds.mode,
       });
     }
 
-    // Calculate subtotal, tax, total securely on the server
-    let subtotal = 0;
-    const itemsForOrder = cartItems.map((item: any) => {
-      const lineTotal = Number(item.unit_price) * Number(item.quantity);
-      subtotal += lineTotal;
-      return {
+    // Flow B: New cart checkout with trusted DB catalog pricing + stock validation
+    const address =
+      typeof body?.address === "string" && body.address.trim()
+        ? body.address.trim()
+        : "Default Delivery Address";
+    const promoCode = typeof body?.promoCode === "string" ? body.promoCode.trim() : "";
+
+    let rawItems = Array.isArray(body?.items) ? body.items : [];
+    if (rawItems.length === 0) {
+      const { data: dbCart, error: cartErr } = await supabaseAdmin
+        .from("customer_cart_items")
+        .select("*")
+        .eq("user_id", user.id);
+
+      if (cartErr) {
+        return jsonResponse({ ok: false, error: cartErr.message }, 500);
+      }
+      rawItems = (dbCart ?? []).map((item: any) => ({
         productId: item.product_id,
         name: item.name,
         maker: item.maker || "MA INTI PACHALLU",
@@ -65,100 +140,128 @@ serve(async (req) => {
         unitPrice: Number(item.unit_price),
         quantity: Number(item.quantity),
         image: item.image || "",
-      };
-    });
-
-    const tax = Math.round(subtotal * 0.085);
-    const total = subtotal + tax;
-    const amountInPaise = Math.round(total * 100);
-
-    const orderId = `PP-C-${Math.floor(290000 + Math.random() * 90000)}`;
-
-    // Create Razorpay Order via Razorpay Orders API
-    let razorpayOrderId = `order_${Math.random().toString(36).substring(2, 15)}`;
-    if (razorpayKeyId && razorpayKeySecret) {
-      const credentials = btoa(`${razorpayKeyId}:${razorpayKeySecret}`);
-      const rzpRes = await fetch("https://api.razorpay.com/v1/orders", {
-        method: "POST",
-        headers: {
-          "Authorization": `Basic ${credentials}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          amount: amountInPaise,
-          currency: "INR",
-          receipt: orderId,
-          notes: {
-            user_id: user.id,
-            picklepro_order_id: orderId,
-          },
-        }),
-      });
-
-      if (rzpRes.ok) {
-        const rzpData = await rzpRes.json();
-        razorpayOrderId = rzpData.id;
-      }
+      }));
     }
 
-    // Save pending customer order in DB
-    const { error: insErr } = await supabaseAdmin.from("customer_orders").insert({
+    const totals = await computeTrustedCustomerTotals(supabaseAdmin, rawItems, promoCode);
+    if (!totals.ok) {
+      return jsonResponse(
+        {
+          ok: false,
+          code: totals.code,
+          error: totals.error,
+          unavailableItems: totals.unavailableItems,
+        },
+        totals.status
+      );
+    }
+
+    const orderId = `PP-C-${Math.floor(290000 + Math.random() * 900000)}`;
+    const rzpOrderRes = await rzpCreateOrder(rzpCreds, {
+      amountPaise: totals.amountInPaise,
+      currency: "INR",
+      receipt: orderId,
+      notes: {
+        flow: "customer_checkout",
+        user_id: user.id,
+        picklepro_order_id: orderId,
+      },
+    });
+
+    if (!rzpOrderRes.ok) {
+      return jsonResponse(
+        { ok: false, error: `Razorpay order creation failed: ${rzpOrderRes.error}` },
+        rzpOrderRes.status
+      );
+    }
+
+    const razorpayOrderId = String(rzpOrderRes.order.id);
+    const nowIso = new Date().toISOString();
+    const dateLabel = nowIso.split("T")[0];
+    const expectedDate = new Date(Date.now() + 5 * 86400000).toISOString().split("T")[0];
+    const initialTimeline = [
+      { label: "Order placed", timestamp: "Just now", completed: true },
+      {
+        label: "Awaiting payment verification",
+        timestamp: "Pending",
+        completed: false,
+        current: true,
+      },
+    ];
+    const initialEvents = [
+      {
+        status: "CREATED",
+        source: "create-payment-order",
+        razorpayOrderId,
+        amountPaise: totals.amountInPaise,
+        at: nowIso,
+      },
+    ];
+
+    const baseRow = {
       id: orderId,
       user_id: user.id,
-      date_label: new Date().toISOString().split("T")[0],
+      date_label: dateLabel,
       status: "PENDING",
       payment_status: "PENDING",
-      expected_date: new Date(Date.now() + 5 * 86400000).toISOString().split("T")[0],
-      items: itemsForOrder,
-      subtotal,
-      discount: 0,
-      tax,
-      total,
+      expected_date: expectedDate,
+      items: totals.items,
+      subtotal: totals.subtotal,
+      discount: totals.discount,
+      tax: totals.tax,
+      total: totals.total,
       address,
       payment_method: "Razorpay",
       razorpay_order_id: razorpayOrderId,
-      timeline: [
-        { label: "Order placed", timestamp: "Just now", completed: true },
-        { label: "Awaiting payment verification", timestamp: "Pending", completed: false, current: true },
-      ],
+      timeline: initialTimeline,
+    };
+
+    let insRes = await supabaseAdmin.from("customer_orders").insert({
+      ...baseRow,
+      razorpay_signature_verified: false,
+      payment_events: initialEvents,
+      payment_updated_at: nowIso,
     });
 
-    if (insErr) {
-      return new Response(JSON.stringify({ error: insErr.message }), {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+    // Graceful fallback if optional audit columns haven't been added yet
+    if (insRes.error && /column|schema cache/i.test(insRes.error.message)) {
+      insRes = await supabaseAdmin.from("customer_orders").insert(baseRow);
     }
 
-    // Insert order items
-    for (const item of itemsForOrder) {
-      await supabaseAdmin.from("order_items").upsert({
-        order_id: orderId,
-        product_id: item.productId,
-        product_name: item.name,
-        maker: item.maker,
-        size_label: item.sizeLabel,
-        unit_price: item.unitPrice,
-        quantity: item.quantity,
-        image: item.image,
-      }, { onConflict: "order_id,product_id,size_label" });
+    if (insRes.error) {
+      return jsonResponse(
+        { ok: false, error: `Unable to initialize order record: ${insRes.error.message}` },
+        500
+      );
     }
 
-    return new Response(
-      JSON.stringify({
-        ok: true,
-        orderId,
-        razorpayOrderId,
-        amount: amountInPaise,
-        currency: "INR",
-        keyId: razorpayKeyId || "rzp_test_demo123",
-      }),
-      { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
+    for (const item of totals.items) {
+      const { error: itemErr } = await supabaseAdmin.from("order_items").upsert(
+        {
+          order_id: orderId,
+          product_id: item.productId,
+          product_name: item.name,
+          maker: item.maker,
+          size_label: item.sizeLabel,
+          unit_price: item.unitPrice,
+          quantity: item.quantity,
+          image: item.image,
+        },
+        { onConflict: "order_id,product_id,size_label" }
+      );
+      if (itemErr) break;
+    }
+
+    return jsonResponse({
+      ok: true,
+      orderId,
+      razorpayOrderId,
+      amount: totals.amountInPaise,
+      currency: "INR",
+      keyId: rzpCreds.keyId,
+      razorpayMode: rzpCreds.mode,
+    });
   } catch (err: any) {
-    return new Response(JSON.stringify({ error: err?.message || "Internal server error" }), {
-      status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    return jsonResponse({ ok: false, error: err?.message || "Internal server error." }, 500);
   }
 });

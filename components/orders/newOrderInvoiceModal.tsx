@@ -126,7 +126,7 @@ export function NewOrderInvoiceModal({
                       styles.metaVal,
                       {
                         color:
-                          String(invoice.paymentStatus).toUpperCase() === 'SUCCESS'
+                          ['SUCCESS', 'PAID'].includes(String(invoice.paymentStatus).toUpperCase())
                             ? '#059669'
                             : '#DC2626',
                       },

@@ -18,6 +18,8 @@ describe('Manufacturer Pickle Manufacturing Background Scoping Rules', () => {
       '/manufacturer',
       '/manufacturer/(tabs)',
       '/manufacturer/(tabs)/index',
+      '/manufacturer/(tabs)/newWorkflow',
+      '/manufacturer/(tabs)/newInventory',
       '/manufacturer/(tabs)/more',
       '/manufacturer/(tabs)/newBusinessChat',
       '/manufacturer/(tabs)/notebook-digitization',

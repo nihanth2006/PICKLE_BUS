@@ -16,6 +16,7 @@ import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { NewOrderInvoiceModal } from '@/components/orders/newOrderInvoiceModal';
+import { NewBatchAllocationHistory } from '@/components/manufacturer/newBatchAllocationHistory';
 import { supabase } from '@/lib/supabase';
 import {
   getOrderStatusLabel,
@@ -514,6 +515,24 @@ export default function ManufacturerCustomerOrderDetailsScreen() {
                 {order.paymentMethod} · {order.paymentStatus}
               </Text>
             </View>
+          </View>
+
+          {/* FIFO Batch Allocation & Traceability (Internal Manufacturer Fulfillment View) */}
+          <View style={[styles.card, WebGlassStyle.card(18)]} testID="mfg-order-fifo-traceability">
+            <FrostedBackdrop intensity={24} variant="default" highlightOpacity={0.2} />
+            <View style={styles.headRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.sectionTitle}>FIFO Batch Allocation & Traceability</Text>
+                <Text style={styles.sub}>
+                  Oldest released preservation batches automatically assigned to fulfill this order
+                </Text>
+              </View>
+            </View>
+            <NewBatchAllocationHistory
+              allocations={order.batchAllocations ?? []}
+              mode="order"
+              emptyMessage="No preservation batch allocations linked to this order (fulfilled from catalog stock)."
+            />
           </View>
 
           {/* 7-Stage Tracking Timeline */}

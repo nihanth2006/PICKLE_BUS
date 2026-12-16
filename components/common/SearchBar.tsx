@@ -1,7 +1,12 @@
 import React, { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { BrandPalette, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import {
+  BrandPalette,
+  Fonts,
+  Radii,
+  WebGlassStyle,
+} from '@/constants/theme';
 
 interface SearchBarProps {
   value: string;
@@ -9,6 +14,7 @@ interface SearchBarProps {
   placeholder?: string;
   rightLabel?: string;
   onRightPress?: () => void;
+  preserveExploreTheme?: boolean;
 }
 
 export function SearchBar({
@@ -25,13 +31,13 @@ export function SearchBar({
       style={[
         styles.container,
         focused && styles.containerFocused,
-        WebGlassStyle.input(),
+        WebGlassStyle.input(12),
       ]}
     >
       <Ionicons
         name="search-outline"
         size={18}
-        color={focused ? BrandPalette.emerald : BrandPalette.textMuted}
+        color={focused ? '#0E6626' : BrandPalette.textMuted}
       />
       <TextInput
         value={value}
@@ -63,9 +69,9 @@ const styles = StyleSheet.create({
   container: {
     height: 46,
     borderWidth: 1,
-    borderColor: BrandPalette.borderMedium,
+    borderColor: '#E5E7EB',
     borderRadius: Radii.pill,
-    backgroundColor: BrandPalette.white,
+    backgroundColor: '#FFFFFF',
     paddingHorizontal: 15,
     flexDirection: 'row',
     alignItems: 'center',
@@ -75,8 +81,8 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   containerFocused: {
-    borderColor: BrandPalette.emerald,
-    backgroundColor: BrandPalette.white,
+    borderColor: '#D4AF37',
+    backgroundColor: '#FFFFFF',
   },
   input: {
     flex: 1,
@@ -88,6 +94,10 @@ const styles = StyleSheet.create({
   rightLabel: {
     fontFamily: Fonts.sansBold,
     fontSize: 11,
-    color: BrandPalette.blue,
+    color: BrandPalette.emeraldDeep,
+    backgroundColor: BrandPalette.emeraldSoft,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
   },
 });

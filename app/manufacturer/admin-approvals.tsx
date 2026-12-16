@@ -16,10 +16,20 @@ import { Ionicons } from '@expo/vector-icons';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { LinearGradient } from 'expo-linear-gradient';
-import { BrandPalette, Burgundy, Fonts, Radii, Shadows, StatusTone, WebGlassStyle, ZoneGradients } from '@/constants/theme';
+import {
+  BrandPalette,
+  Burgundy,
+  Fonts,
+  Radii,
+  Shadows,
+  StatusTone,
+  WebGlassStyle,
+  ZoneGradients,
+} from '@/constants/theme';
 import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
+import { NewUserProfileAvatar } from '@/components/common/newUserProfileAvatar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
@@ -215,12 +225,16 @@ export default function AdminManufacturerApprovalsScreen() {
       <BurgundyCanvas>
         <TopBar title={t('manufacturer.screens.adminApprovals')} showBack avatarText="SL" />
         <View style={styles.centerLock}>
-          <Ionicons name="shield-outline" size={32} color={Burgundy.redText} />
-          <Text style={styles.lockTitle}>{t('manufacturer.catalog.adminApprovalsTitle')}</Text>
-          <Text style={styles.lockSub}>
-            {t('register.adminNotice')}
-          </Text>
-          <Button title={t('actions.goBack')} onPress={() => router.back()} />
+          <View style={[styles.lockCard, WebGlassStyle.elevated(24)]}>
+            <View style={styles.lockIconCircle}>
+              <Ionicons name="shield-outline" size={30} color={Burgundy.redText} />
+            </View>
+            <Text style={styles.lockTitle}>{t('manufacturer.catalog.adminApprovalsTitle')}</Text>
+            <Text style={styles.lockSub}>
+              {t('register.adminNotice')}
+            </Text>
+            <Button title={t('actions.goBack')} onPress={() => router.back()} />
+          </View>
         </View>
       </BurgundyCanvas>
     );
@@ -238,14 +252,21 @@ export default function AdminManufacturerApprovalsScreen() {
       />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.innerColumn}>
-          {/* TOP EMERALD ZONE */}
+          {/* TOP EMERALD HEADER CARD */}
           <LinearGradient
             colors={ZoneGradients.emeraldTop}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
-            style={styles.emeraldHeaderCard}
+            style={[styles.emeraldHeaderCard, Shadows.card]}
           >
             <View style={styles.headerRow}>
+              <NewUserProfileAvatar
+                avatarUrl={customerUser?.avatarUrl}
+                gender={customerUser?.gender}
+                size={46}
+                showGlow={false}
+                borderWidth={2}
+              />
               <View style={{ flex: 1 }}>
                 <View style={styles.roleHeadlineRow}>
                   <Text style={styles.title}>{t('manufacturer.catalog.adminApprovalsTitle')}</Text>
@@ -646,11 +667,11 @@ const styles = StyleSheet.create({
   adminTabBar: {
     flexDirection: 'row',
     gap: 8,
-    backgroundColor: Burgundy.glassDark,
+    backgroundColor: '#FFFFFF',
     padding: 4,
     borderRadius: Radii.lg,
     borderWidth: 1,
-    borderColor: Burgundy.glassBorder,
+    borderColor: '#E5E7EB',
   },
   adminTabBtn: {
     flex: 1,
@@ -663,15 +684,15 @@ const styles = StyleSheet.create({
     borderRadius: Radii.md,
   },
   adminTabBtnActive: {
-    backgroundColor: Burgundy.chilliRed,
+    backgroundColor: BrandPalette.emerald,
   },
   adminTabText: {
     fontFamily: Fonts.sansBold,
     fontSize: 12,
-    color: Burgundy.cream,
+    color: BrandPalette.darkText,
   },
   adminTabTextActive: {
-    color: Burgundy.cream,
+    color: '#FFFFFF',
   },
   roleHeadlineRow: {
     flexDirection: 'row',
@@ -774,47 +795,51 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   emeraldHeaderCard: {
-    borderRadius: 22,
+    backgroundColor: '#0E6626',
+    borderWidth: 1.5,
+    borderColor: '#D4AF37',
+    borderRadius: 24,
     padding: 16,
     gap: 12,
-    ...Shadows.card,
+    overflow: 'hidden',
+    position: 'relative',
   },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  title: { fontFamily: Fonts.serif, fontSize: 23, color: BrandPalette.white },
-  sub: { fontFamily: Fonts.sans, fontSize: 12, color: 'rgba(255, 255, 255, 0.92)' },
+  title: { fontFamily: Fonts.serif, fontSize: 22, color: '#FFFFFF' },
+  sub: { fontFamily: Fonts.sans, fontSize: 12, color: 'rgba(255, 255, 255, 0.90)' },
   searchInput: {
     height: 44,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.45)',
-    borderRadius: Radii.md,
-    backgroundColor: BrandPalette.white,
-    paddingHorizontal: 13,
+    borderRadius: Radii.pill,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#D4AF37',
+    paddingHorizontal: 15,
     fontFamily: Fonts.sans,
     fontSize: 13,
     color: BrandPalette.darkText,
   },
   filterRow: { gap: 8, paddingVertical: 2 },
   filterChip: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 13,
     paddingVertical: 7,
     borderRadius: Radii.pill,
     borderWidth: 1,
-    borderColor: BrandPalette.borderBlue,
-    backgroundColor: BrandPalette.white,
+    borderColor: '#E5E7EB',
+    backgroundColor: '#FFFFFF',
   },
-  filterChipOn: { backgroundColor: BrandPalette.blue, borderColor: BrandPalette.blueDark },
-  filterTxt: { fontFamily: Fonts.sansMedium, fontSize: 11, color: BrandPalette.textSecondary },
-  filterTxtOn: { color: BrandPalette.white, fontFamily: Fonts.sansBold },
+  filterChipOn: { backgroundColor: BrandPalette.emerald, borderColor: BrandPalette.emerald },
+  filterTxt: { fontFamily: Fonts.sansMedium, fontSize: 11, color: BrandPalette.darkText },
+  filterTxtOn: { color: '#FFFFFF', fontFamily: Fonts.sansBold },
   appCard: {
-    backgroundColor: BrandPalette.white,
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
     borderWidth: 1,
-    borderColor: BrandPalette.border,
-    borderRadius: Radii.lg,
+    borderColor: '#E5E7EB',
+    borderRadius: 22,
     padding: 15,
     gap: 8,
     overflow: 'hidden',
     position: 'relative',
-    ...Shadows.card,
+    ...WebGlassStyle.card(22),
   },
   pressed: { opacity: 0.9 },
   appTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
@@ -824,16 +849,16 @@ const styles = StyleSheet.create({
   inspectLink: { fontFamily: Fonts.sansBold, fontSize: 12, color: BrandPalette.blue },
   loadingBox: { padding: 30, alignItems: 'center' },
   emptyCard: {
-    backgroundColor: BrandPalette.white,
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
     borderWidth: 1,
-    borderColor: BrandPalette.border,
-    borderRadius: Radii.lg,
+    borderColor: '#E5E7EB',
+    borderRadius: 22,
     padding: 22,
     alignItems: 'center',
     gap: 6,
     overflow: 'hidden',
     position: 'relative',
-    ...Shadows.card,
+    ...WebGlassStyle.elevated(22),
   },
   emptyTitle: { fontFamily: Fonts.serif, fontSize: 19, color: BrandPalette.darkText },
   emptySub: { fontFamily: Fonts.sans, fontSize: 12, color: BrandPalette.textSecondary, textAlign: 'center' },
@@ -845,14 +870,34 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 28,
-    gap: 10,
+    padding: 20,
   },
-  lockTitle: { fontFamily: Fonts.serif, fontSize: 22, color: BrandPalette.darkText },
-  lockSub: { fontFamily: Fonts.sans, fontSize: 12, lineHeight: 18, color: BrandPalette.textSecondary, textAlign: 'center' },
+  lockCard: {
+    width: '100%',
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    borderRadius: 24,
+    paddingVertical: 28,
+    paddingHorizontal: 22,
+    alignItems: 'center',
+    gap: 12,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  lockIconCircle: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: '#FEE2E2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lockTitle: { fontFamily: Fonts.serif, fontSize: 22, color: BrandPalette.darkText, textAlign: 'center' },
+  lockSub: { fontFamily: Fonts.sans, fontSize: 12.5, lineHeight: 19, color: BrandPalette.textSecondary, textAlign: 'center' },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.56)',
+    backgroundColor: 'rgba(17, 24, 39, 0.56)',
     justifyContent: 'center',
     padding: 16,
   },
@@ -861,15 +906,15 @@ const styles = StyleSheet.create({
     maxWidth: 460,
     maxHeight: '90%',
     alignSelf: 'center',
-    backgroundColor: BrandPalette.white,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: BrandPalette.border,
-    borderRadius: Radii.xl,
+    borderColor: '#E5E7EB',
+    borderRadius: 24,
     padding: 18,
     gap: 12,
     overflow: 'hidden',
     position: 'relative',
-    ...Shadows.elevated,
+    ...WebGlassStyle.elevated(24),
   },
   modalHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
   modalTitle: { flex: 1, fontFamily: Fonts.serif, fontSize: 22, color: BrandPalette.darkText },

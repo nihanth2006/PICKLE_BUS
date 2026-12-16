@@ -292,7 +292,7 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     overflow: 'hidden',
   },
-  fill: { height: '100%', backgroundColor: '#10B981' },
+  fill: { height: '100%', backgroundColor: '#059669' },
   visualBox: {
     borderRadius: Radii.xxl,
     backgroundColor: '#FFFFFF',
@@ -366,7 +366,7 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: Burgundy.creamBtnBg,
+    backgroundColor: '#059669',
     alignItems: 'center',
     justifyContent: 'center',
   },

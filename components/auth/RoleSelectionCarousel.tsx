@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
@@ -37,6 +38,8 @@ import {
 interface RoleSelectionCarouselProps {
   initialIndex?: number;
   paused?: boolean;
+  maxStageWidth?: number;
+  maxStageHeight?: number;
   onSelectRoleContinue: (roleId: RoleSlideId) => void;
   onActiveRoleChange?: (roleId: RoleSlideId, index: number) => void;
 }
@@ -145,7 +148,7 @@ const AnimatedPaginationDot = React.memo(function AnimatedPaginationDot({
       backgroundColor: interpolateColor(
         activeRatio,
         [0, 1],
-        ['rgba(255, 255, 255, 0.42)', '#FFFFFF']
+        ['rgba(255, 255, 255, 0.42)', '#FFF3C4']
       ),
       shadowOpacity: activeRatio * 0.85,
     };
@@ -168,14 +171,19 @@ const AnimatedPaginationDot = React.memo(function AnimatedPaginationDot({
 export function RoleSelectionCarousel({
   initialIndex = 0,
   paused = false,
+  maxStageWidth,
+  maxStageHeight,
   onSelectRoleContinue,
   onActiveRoleChange,
 }: RoleSelectionCarouselProps) {
   const { width: windowWidth } = useWindowDimensions();
-  const stageWidth = Math.min(windowWidth, 430);
+  const stageWidth =
+    typeof maxStageWidth === 'number'
+      ? Math.max(268, maxStageWidth)
+      : Math.min(windowWidth, 430);
   const { cardWidth, cardHeight, stageHeight } = useMemo(
-    () => computeRoleCardDimensions(stageWidth),
-    [stageWidth]
+    () => computeRoleCardDimensions(stageWidth, maxStageHeight),
+    [stageWidth, maxStageHeight]
   );
 
   const total = ROLE_SLIDES.length;
@@ -398,10 +406,40 @@ export function RoleSelectionCarousel({
               />
             );
           })}
+
+          <Pressable
+            onPress={() => stepRelative(-1)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Previous role"
+            testID="role-carousel-prev"
+            style={({ pressed }) => [
+              styles.stageArrowBtn,
+              styles.stageArrowLeft,
+              pressed && styles.stageArrowPressed,
+            ]}
+          >
+            <Ionicons name="chevron-back" size={16} color="#FFF7DF" />
+          </Pressable>
+
+          <Pressable
+            onPress={() => stepRelative(1)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Next role"
+            testID="role-carousel-next"
+            style={({ pressed }) => [
+              styles.stageArrowBtn,
+              styles.stageArrowRight,
+              pressed && styles.stageArrowPressed,
+            ]}
+          >
+            <Ionicons name="chevron-forward" size={16} color="#FFF7DF" />
+          </Pressable>
         </View>
       </GestureDetector>
 
-      {/* Four Synchronized Animated Pagination Dots (Active Expands to Wider Gold Pill) */}
+      {/* Three Synchronized Animated Pagination Dots (Active Expands to Wider Gold Pill) */}
       <View
         style={styles.dotsRow}
         accessibilityRole="tablist"
@@ -437,16 +475,44 @@ const styles = StyleSheet.create({
   centerAura: {
     position: 'absolute',
     borderRadius: 34,
-    backgroundColor: 'rgba(242, 181, 58, 0.16)',
-    shadowColor: '#F2B53A',
+    backgroundColor: 'rgba(74, 222, 128, 0.14)',
+    shadowColor: '#4ADE80',
     shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.48,
-    shadowRadius: 34,
+    shadowOpacity: 0.42,
+    shadowRadius: 30,
   },
   cardSlot: {
     position: 'absolute',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  stageArrowBtn: {
+    position: 'absolute',
+    bottom: Math.round(68),
+    zIndex: 60,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(11, 56, 17, 0.88)',
+    borderWidth: 1.3,
+    borderColor: '#E5B94C',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.35,
+    shadowRadius: 4,
+    elevation: 8,
+  },
+  stageArrowLeft: {
+    left: 6,
+  },
+  stageArrowRight: {
+    right: 6,
+  },
+  stageArrowPressed: {
+    opacity: 0.8,
+    transform: [{ scale: 0.94 }],
   },
   dotsRow: {
     flexDirection: 'row',
@@ -454,10 +520,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     marginTop: 2,
-    marginBottom: 10,
+    marginBottom: 4,
   },
   dotPill: {
-    height: 9,
+    height: 8,
     borderRadius: 999,
     shadowColor: '#F2B53A',
     shadowOffset: { width: 0, height: 0 },

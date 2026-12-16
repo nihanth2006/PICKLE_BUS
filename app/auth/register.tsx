@@ -7,6 +7,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -61,6 +62,7 @@ export default function RegisterScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ role?: string | string[] }>();
   const insets = useSafeAreaInsets();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const signIn = useAppStore((s) => s.signIn);
   const setCustomerUser = useAppStore((s) => s.setCustomerUser);
   const setAuthorizedRoles = useAppStore((s) => s.setAuthorizedRoles);
@@ -341,148 +343,198 @@ export default function RegisterScreen() {
     }
   };
 
-  // Role Selection Landing — Mobile-First 3D Sliding Role Carousel
+  // Role Selection Landing — Mobile-First 3D Sliding Role Carousel strictly inside deep-green inner frame
   if (!selectedRole) {
+    const frameWidth = Math.min(windowWidth, 460);
+    const frameHeight = windowHeight;
+    const sideSafeInset = Math.max(26, Math.round(frameWidth * 0.076));
+    const topSafeInset = Math.max(insets.top + 10, Math.round(frameHeight * 0.078));
+    const bottomSafeInset = Math.max(insets.bottom + 12, Math.round(frameHeight * 0.082));
+    const innerSafeWidth = Math.max(268, frameWidth - sideSafeInset * 2);
+    const innerSafeHeight = Math.max(460, frameHeight - topSafeInset - bottomSafeInset);
+    const isCompactScreen = innerSafeHeight < 660 || frameWidth < 375;
+    const reservedNonCarouselHeight = isCompactScreen ? 268 : 292;
+    const maxCarouselStageHeight = Math.max(300, innerSafeHeight - reservedNonCarouselHeight);
+    const headingFontSize = isCompactScreen ? 21 : frameWidth >= 420 ? 25 : 23;
+
     return (
       <View style={styles.carouselScreenRoot}>
-        <LinearGradient
-          colors={[BrandPalette.emerald, BrandPalette.blue, BrandPalette.purple]}
-          locations={[0, 0.5, 1]}
-          start={{ x: 0.5, y: 0 }}
-          end={{ x: 0.5, y: 1 }}
+        <Image
+          source={{ uri: '/assets/aistudio/Ornate_Gold_and_Green_Shield_Frame_1__1300bce9.png' }}
           style={StyleSheet.absoluteFill}
-        />
-
-        {/* Subtle luminous studio sheen */}
-        <LinearGradient
-          colors={['rgba(255, 255, 255, 0.14)', 'rgba(255, 255, 255, 0.02)', 'rgba(124, 58, 237, 0.18)']}
-          start={{ x: 0.5, y: 0 }}
-          end={{ x: 0.5, y: 1 }}
-          style={StyleSheet.absoluteFill}
+          contentFit="fill"
           pointerEvents="none"
         />
 
-        <ScrollView
-          contentContainerStyle={[
-            styles.carouselScrollContent,
+        {/* Complete content container strictly inset inside the deep-green inner shield area */}
+        <View
+          style={[
+            styles.greenInnerSafeFrame,
             {
-              paddingTop: Math.max(insets.top, 10) + 6,
-              paddingBottom: Math.max(insets.bottom, 16) + 14,
+              paddingTop: topSafeInset,
+              paddingBottom: bottomSafeInset,
+              paddingHorizontal: sideSafeInset,
             },
           ]}
-          showsVerticalScrollIndicator={false}
-          bounces={false}
         >
-          {/* 1 & 2. Mobile Brand Header (MA INTI PACHALLU + PicklePro) */}
-          <View style={styles.mobileHeaderRow}>
-            <View style={styles.brandLockup}>
-              <View style={styles.brandJarBadge}>
-                <Image
-                  source={{ uri: IMAGES.brandJar }}
-                  style={styles.brandJarImg}
-                  contentFit="cover"
-                />
-              </View>
-              <View style={styles.brandTextCol}>
-                <Text style={styles.brandTelugu} numberOfLines={1}>
-                  మా ఇంటి పచ్చళ్ళు
-                </Text>
-                <Text style={styles.brandEnglish} numberOfLines={1}>
-                  MA INTI PACHALLU
-                </Text>
-                <View style={styles.brandSubRow}>
-                  <View style={styles.brandGoldRule} />
-                  <Text style={styles.brandPicklePro}>PicklePro</Text>
-                  <View style={styles.brandGoldRule} />
+          <ScrollView
+            style={styles.greenInnerScroll}
+            contentContainerStyle={styles.carouselScrollContent}
+            showsVerticalScrollIndicator={false}
+            bounces={false}
+          >
+            {/* 1 & 2. Brand Header + Gold-Ringed Back Button (inside green) */}
+            <View style={styles.mobileHeaderRow}>
+              <View style={styles.brandLockup}>
+                <View style={styles.brandJarBadge}>
+                  <Image
+                    source={{ uri: IMAGES.brandJar }}
+                    style={styles.brandJarImg}
+                    contentFit="cover"
+                  />
+                </View>
+                <View style={styles.brandTextCol}>
+                  <Text style={styles.brandTelugu} numberOfLines={1}>
+                    మా ఇంటి పచ్చళ్ళు
+                  </Text>
+                  <Text style={styles.brandEnglish} numberOfLines={1}>
+                    MA INTI PACHALLU
+                  </Text>
+                  <View style={styles.brandSubRow}>
+                    <View style={styles.brandGoldRule} />
+                    <Text style={styles.brandPicklePro}>PicklePro</Text>
+                    <View style={styles.brandGoldRule} />
+                  </View>
                 </View>
               </View>
-            </View>
 
-            <Pressable
-              onPress={() =>
-                router.canGoBack() ? router.back() : router.replace('/auth/login')
-              }
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel="Back to Sign In"
-              style={({ pressed }) => [
-                styles.headerBackBtn,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Ionicons name="arrow-back" size={18} color={BrandPalette.white} />
-            </Pressable>
-          </View>
-
-          {/* 3. Small Badge: ROLE-BASED REGISTRATION */}
-          <View style={styles.kickerPill}>
-            <Text style={styles.kickerPillText}>ROLE-BASED REGISTRATION</Text>
-          </View>
-
-          {/* 4. Main Heading */}
-          <Text style={styles.heroHeading}>Choose Your Account Type</Text>
-
-          {/* 5. Subtitle + Subtle White Flourish */}
-          <Text style={styles.heroSubtitle}>
-            Swipe and select the role that fits you in the MA INTI PACHALLU ecosystem.
-          </Text>
-          <LinearGradient
-            colors={['rgba(255, 255, 255, 0)', 'rgba(255, 255, 255, 0.85)', 'rgba(255, 255, 255, 0)']}
-            start={{ x: 0, y: 0.5 }}
-            end={{ x: 1, y: 0.5 }}
-            style={styles.heroFlourish}
-          />
-
-          {/* 6 & 7. Horizontal 3D Sliding Card Carousel + Pagination Dots */}
-          <RoleSelectionCarousel
-            initialIndex={0}
-            onSelectRoleContinue={handleRoleContinue}
-          />
-
-          {/* 8. Invitation-Only Administrator Security Notice */}
-          <View style={styles.securityNoticeCard}>
-            <View style={styles.securityIconWrap}>
-              <Ionicons name="lock-closed-outline" size={18} color={BrandPalette.purple} />
-            </View>
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text style={styles.securityNoticeText}>
-                {ADMIN_SECURITY_NOTICE}
-              </Text>
               <Pressable
                 onPress={() =>
-                  router.push({
-                    pathname: '/auth/login',
-                    params: { role: 'verification_admin' },
-                  })
+                  router.canGoBack() ? router.back() : router.replace('/auth/login')
                 }
-                hitSlop={6}
+                hitSlop={10}
                 accessibilityRole="button"
-                accessibilityLabel="Authorized Super Admin Sign In"
-                testID="register-admin-signin-link"
+                accessibilityLabel="Back to Sign In"
+                style={({ pressed }) => [
+                  styles.headerBackBtn,
+                  pressed && styles.pressed,
+                ]}
               >
-                <Text style={styles.adminPortalLink}>Authorized Super Admin Sign In →</Text>
+                <Ionicons name="arrow-back" size={16} color="#FFF7DF" />
               </Pressable>
             </View>
-          </View>
 
-          {/* 9. Already have an account? Sign In */}
-          <View style={styles.bottomSignInRow}>
-            <Text style={styles.bottomSignInPrompt}>Already have an account?</Text>
-            <Pressable
-              onPress={() => router.replace('/auth/login')}
-              accessibilityRole="button"
-              accessibilityLabel="Sign In"
-              testID="role-signin-btn"
-              style={({ pressed }) => [
-                styles.bottomSignInPill,
-                pressed && styles.pressed,
+            {/* 3. Small Cream Pill with Leaf Accents: ROLE-BASED REGISTRATION */}
+            <View style={styles.kickerRow}>
+              <Ionicons name="leaf" size={14} color="#86EFAC" style={styles.kickerLeafLeft} />
+              <View style={styles.kickerPill}>
+                <Text style={styles.kickerPillText}>ROLE-BASED REGISTRATION</Text>
+              </View>
+              <Ionicons name="leaf" size={14} color="#86EFAC" />
+            </View>
+
+            {/* 4. Main Heading */}
+            <Text
+              style={[
+                styles.heroHeading,
+                { fontSize: headingFontSize, lineHeight: headingFontSize + 5 },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
+              Choose Your Account Type
+            </Text>
+
+            {/* 5. Subtitle + Subtle Diamond Flourish */}
+            <Text style={[styles.heroSubtitle, isCompactScreen && styles.heroSubtitleCompact]}>
+              Swipe and select the role that fits you in the MA INTI PACHALLU ecosystem.
+            </Text>
+            <View style={styles.heroFlourishRow}>
+              <LinearGradient
+                colors={['rgba(255, 255, 255, 0)', 'rgba(255, 243, 196, 0.78)']}
+                start={{ x: 0, y: 0.5 }}
+                end={{ x: 1, y: 0.5 }}
+                style={styles.heroFlourishLine}
+              />
+              <View style={styles.heroFlourishDiamond} />
+              <LinearGradient
+                colors={['rgba(255, 243, 196, 0.78)', 'rgba(255, 255, 255, 0)']}
+                start={{ x: 0, y: 0.5 }}
+                end={{ x: 1, y: 0.5 }}
+                style={styles.heroFlourishLine}
+              />
+            </View>
+
+            {/* 6 & 7. Horizontal 3D Sliding Card Carousel + Dots (strictly inside green container) */}
+            <View style={[styles.carouselFrameMask, { width: innerSafeWidth }]}>
+              <RoleSelectionCarousel
+                initialIndex={0}
+                maxStageWidth={innerSafeWidth}
+                maxStageHeight={maxCarouselStageHeight}
+                onSelectRoleContinue={handleRoleContinue}
+              />
+            </View>
+
+            {/* 8. Invitation-Only Administrator Security Notice (Glowing Green Card) */}
+            <View
+              style={[
+                styles.securityNoticeCard,
+                Platform.OS === 'web'
+                  ? ({ boxShadow: '0 0 18px rgba(74, 222, 128, 0.24)' } as any)
+                  : undefined,
               ]}
             >
-              <Text style={styles.bottomSignInBtnText}>Sign In</Text>
-              <Ionicons name="arrow-forward" size={14} color={BrandPalette.purple} />
-            </Pressable>
-          </View>
-        </ScrollView>
+              <View style={styles.securityIconWrap}>
+                <Ionicons name="lock-closed" size={16} color="#7C3AED" />
+              </View>
+              <View style={{ flex: 1, gap: 3 }}>
+                <Text style={styles.securityNoticeText}>
+                  {ADMIN_SECURITY_NOTICE}
+                </Text>
+                <Pressable
+                  onPress={() =>
+                    router.push({
+                      pathname: '/auth/login',
+                      params: { role: 'verification_admin' },
+                    })
+                  }
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel="Authorized Super Admin Sign In"
+                  testID="register-admin-signin-link"
+                >
+                  <Text style={styles.adminPortalLink}>Authorized Super Admin Sign In →</Text>
+                </Pressable>
+              </View>
+            </View>
+
+            {/* 9. Already have an account? Sign In (inside green safe container) */}
+            <View style={styles.bottomSignInRow}>
+              <Text
+                style={[
+                  styles.bottomSignInPrompt,
+                  isCompactScreen && styles.bottomSignInPromptCompact,
+                ]}
+              >
+                Already have an account?
+              </Text>
+              <Pressable
+                onPress={() => router.replace('/auth/login')}
+                accessibilityRole="button"
+                accessibilityLabel="Sign In"
+                testID="role-signin-btn"
+                style={({ pressed }) => [
+                  styles.bottomSignInPill,
+                  isCompactScreen && styles.bottomSignInPillCompact,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={styles.bottomSignInBtnText}>Sign In</Text>
+                <Ionicons name="arrow-forward" size={13} color="#111827" />
+              </Pressable>
+            </View>
+          </ScrollView>
+        </View>
       </View>
     );
   }
@@ -1221,36 +1273,47 @@ const styles = StyleSheet.create({
   },
   carouselScreenRoot: {
     flex: 1,
-    backgroundColor: BrandPalette.emerald,
+    backgroundColor: '#0E4D14',
+    overflow: 'hidden',
+  },
+  greenInnerSafeFrame: {
+    flex: 1,
+    width: '100%',
+    alignItems: 'center',
+  },
+  greenInnerScroll: {
+    width: '100%',
+    flex: 1,
   },
   carouselScrollContent: {
     width: '100%',
-    maxWidth: 430,
-    alignSelf: 'center',
     alignItems: 'center',
     flexGrow: 1,
     justifyContent: 'space-between',
   },
   mobileHeaderRow: {
     width: '100%',
-    paddingHorizontal: 18,
+    paddingHorizontal: 38,
+    minHeight: 42,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 8,
+    justifyContent: 'center',
+    position: 'relative',
+    marginBottom: 4,
   },
   brandLockup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    justifyContent: 'center',
+    gap: 8,
   },
   brandJarBadge: {
-    width: 42,
-    height: 42,
-    borderRadius: 11,
+    width: 38,
+    height: 38,
+    borderRadius: 10,
     overflow: 'hidden',
-    borderWidth: 1.5,
-    borderColor: BrandPalette.white,
+    borderWidth: 1.4,
+    borderColor: '#E5B94C',
     backgroundColor: BrandPalette.warmCream,
     ...Shadows.card,
   },
@@ -1259,149 +1322,194 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   brandTextCol: {
-    alignItems: 'flex-start',
+    alignItems: 'center',
   },
   brandTelugu: {
     fontFamily: Fonts.sansBold,
-    fontSize: 10.5,
-    color: BrandPalette.warmCream,
-    lineHeight: 13,
+    fontSize: 10,
+    color: '#FFF3C4',
+    lineHeight: 12.5,
+    textAlign: 'center',
   },
   brandEnglish: {
     fontFamily: Fonts.serif,
-    fontSize: 15,
+    fontSize: 14,
     color: BrandPalette.white,
-    letterSpacing: 0.7,
-    lineHeight: 17,
+    letterSpacing: 0.6,
+    lineHeight: 16,
+    textAlign: 'center',
   },
   brandSubRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
+    gap: 5,
     marginTop: 1,
   },
   brandGoldRule: {
-    width: 24,
+    width: 20,
     height: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.55)',
+    backgroundColor: 'rgba(255, 243, 196, 0.55)',
   },
   brandPicklePro: {
     fontFamily: Fonts.sansBold,
-    fontSize: 10.5,
-    color: BrandPalette.warmCream,
+    fontSize: 10,
+    color: '#FFF3C4',
     letterSpacing: 0.4,
   },
   headerBackBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.36)',
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    position: 'absolute',
+    right: 2,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1.3,
+    borderColor: '#E5B94C',
+    backgroundColor: 'rgba(10, 48, 14, 0.78)',
     alignItems: 'center',
     justifyContent: 'center',
   },
+  kickerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginBottom: 4,
+  },
+  kickerLeafLeft: {
+    transform: [{ scaleX: -1 }],
+  },
   kickerPill: {
-    backgroundColor: BrandPalette.white,
-    paddingHorizontal: 14,
-    paddingVertical: 5,
+    backgroundColor: '#FFF7DF',
+    borderWidth: 1,
+    borderColor: '#E5B94C',
+    paddingHorizontal: 13,
+    paddingVertical: 3.5,
     borderRadius: 999,
-    marginBottom: 8,
     ...Shadows.card,
   },
   kickerPillText: {
     fontFamily: Fonts.sansBold,
-    fontSize: 10.5,
-    letterSpacing: 1.1,
-    color: BrandPalette.emeraldDark,
+    fontSize: 10,
+    letterSpacing: 1.0,
+    color: '#134E18',
   },
   heroHeading: {
     fontFamily: Fonts.serif,
-    fontSize: 27,
-    lineHeight: 32,
-    color: BrandPalette.white,
+    fontSize: 23,
+    lineHeight: 28,
+    color: '#FFFDF5',
     textAlign: 'center',
-    paddingHorizontal: 18,
-    marginBottom: 5,
+    paddingHorizontal: 6,
+    marginBottom: 3,
+    textShadowColor: 'rgba(6, 30, 8, 0.35)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
   },
   heroSubtitle: {
     fontFamily: Fonts.sans,
-    fontSize: 12.5,
-    lineHeight: 17.5,
-    color: 'rgba(255, 255, 255, 0.90)',
+    fontSize: 11.5,
+    lineHeight: 15.5,
+    color: 'rgba(255, 255, 255, 0.92)',
     textAlign: 'center',
-    paddingHorizontal: 26,
-    maxWidth: 344,
+    paddingHorizontal: 12,
+    maxWidth: 300,
   },
-  heroFlourish: {
-    width: 82,
-    height: 2,
-    borderRadius: 99,
-    marginTop: 7,
-    marginBottom: 4,
+  heroSubtitleCompact: {
+    fontSize: 10.8,
+    lineHeight: 14.5,
+  },
+  heroFlourishRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 4,
+    marginBottom: 2,
+  },
+  heroFlourishLine: {
+    width: 44,
+    height: 1.2,
+  },
+  heroFlourishDiamond: {
+    width: 5,
+    height: 5,
+    backgroundColor: '#FFF3C4',
+    transform: [{ rotate: '45deg' }],
+  },
+  carouselFrameMask: {
+    overflow: 'hidden',
+    alignItems: 'center',
+    borderRadius: 18,
   },
   securityNoticeCard: {
-    width: '90%',
-    maxWidth: 368,
-    paddingHorizontal: 13,
-    paddingVertical: 9,
+    width: '96%',
+    paddingHorizontal: 11,
+    paddingVertical: 8,
     borderRadius: 14,
-    backgroundColor: 'rgba(255, 255, 255, 0.94)',
-    borderWidth: 1,
-    borderColor: BrandPalette.borderPurple,
+    backgroundColor: 'rgba(13, 66, 22, 0.78)',
+    borderWidth: 1.2,
+    borderColor: 'rgba(134, 239, 172, 0.78)',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    marginBottom: 11,
+    marginBottom: 6,
   },
   securityIconWrap: {
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: BrandPalette.purpleSoft,
+    backgroundColor: 'rgba(243, 232, 255, 0.94)',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
   securityNoticeText: {
     fontFamily: Fonts.sans,
-    fontSize: 11.2,
-    lineHeight: 15.5,
-    color: BrandPalette.textSecondary,
+    fontSize: 10.8,
+    lineHeight: 14.5,
+    color: '#F0FDF4',
   },
   adminPortalLink: {
     fontFamily: Fonts.sansBold,
-    fontSize: 11.5,
-    color: BrandPalette.purple,
+    fontSize: 11.2,
+    color: '#FDE047',
   },
   bottomSignInRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 12,
-    paddingHorizontal: 18,
+    gap: 8,
+    paddingHorizontal: 14,
   },
   bottomSignInPrompt: {
     fontFamily: Fonts.sans,
-    fontSize: 13,
-    color: 'rgba(255, 255, 255, 0.92)',
+    fontSize: 12,
+    color: 'rgba(255, 255, 255, 0.94)',
+  },
+  bottomSignInPromptCompact: {
+    fontSize: 11.2,
   },
   bottomSignInPill: {
-    minHeight: 40,
-    paddingHorizontal: 18,
+    minHeight: 35,
+    paddingHorizontal: 16,
     borderRadius: 999,
     borderWidth: 1.3,
-    borderColor: BrandPalette.white,
-    backgroundColor: BrandPalette.white,
+    borderColor: '#E5B94C',
+    backgroundColor: '#FFF7DF',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
   },
+  bottomSignInPillCompact: {
+    minHeight: 32,
+    paddingHorizontal: 13,
+  },
   bottomSignInBtnText: {
     fontFamily: Fonts.sansBold,
-    fontSize: 13,
-    color: BrandPalette.purple,
+    fontSize: 12.2,
+    color: '#111827',
   },
   pressed: {
     opacity: 0.85,

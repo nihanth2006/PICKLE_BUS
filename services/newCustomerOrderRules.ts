@@ -81,6 +81,25 @@ export interface AuthoritativeInvoiceSnapshot {
   transactionRef: string;
 }
 
+export interface OrderBatchAllocationSummary {
+  id: string;
+  orderId: string;
+  orderNumber: string;
+  preservationRecordId: string;
+  batchCode: string;
+  productionBatchId: string | null;
+  productId: string;
+  productName: string;
+  preservationStartDate: string;
+  allocatedQuantityKg: number;
+  unit: string;
+  allocationStatus: 'ALLOCATED' | 'DISPATCHED' | 'RESTORED' | 'CANCELLED';
+  dispatchReference: string;
+  allocatedAt: string;
+  dispatchedAt: string | null;
+  restoredAt: string | null;
+}
+
 export interface ManagedCustomerOrder {
   id: string;
   orderNumber: string;
@@ -126,6 +145,7 @@ export interface ManagedCustomerOrder {
   rejectedAt: string | null;
   returnedAt: string | null;
   timeline: OrderTimelineStep[];
+  batchAllocations?: OrderBatchAllocationSummary[];
 }
 
 export const ORDER_STATUS_LABELS: Record<CanonicalOrderStatus, string> = {

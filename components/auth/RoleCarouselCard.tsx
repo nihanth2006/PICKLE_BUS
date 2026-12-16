@@ -24,7 +24,8 @@ export function RoleCarouselCard({
   onContinue,
 }: RoleCarouselCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
-  const photoHeight = Math.round(height * 0.345);
+  const isCompact = height < 350;
+  const photoHeight = Math.round(height * (isCompact ? 0.32 : 0.345));
   const isLongTitle = slide.title.length > 18;
 
   const cardSurface = (
@@ -39,12 +40,12 @@ export function RoleCarouselCard({
         isActive && Platform.OS === 'web'
           ? ({
               boxShadow:
-                '0 0 26px rgba(242, 181, 58, 0.56), 0 0 8px rgba(255, 226, 148, 0.55), 0 20px 36px rgba(0, 0, 0, 0.58)',
+                '0 0 22px rgba(74, 222, 128, 0.56), 0 0 8px rgba(187, 247, 208, 0.55), 0 18px 32px rgba(0, 0, 0, 0.52)',
             } as any)
           : undefined,
         !isActive && Platform.OS === 'web'
           ? ({
-              boxShadow: '0 14px 26px rgba(0, 0, 0, 0.48)',
+              boxShadow: '0 12px 24px rgba(0, 0, 0, 0.44)',
             } as any)
           : undefined,
       ]}
@@ -93,21 +94,25 @@ export function RoleCarouselCard({
         </View>
 
         {/* Cream Body */}
-        <View style={styles.body}>
+        <View style={[styles.body, isCompact && styles.bodyCompact]}>
           {/* Overlapping Floating Role Icon + Role Name + Badge */}
-          <View style={styles.headerRow}>
+          <View style={[styles.headerRow, isCompact && styles.headerRowCompact]}>
             <View
               style={[
                 styles.floatingIconBox,
+                isCompact && styles.floatingIconBoxCompact,
                 { backgroundColor: slide.iconBg },
               ]}
             >
-              <Ionicons name={slide.iconName} size={22} color={slide.iconColor} />
+              <Ionicons name={slide.iconName} size={isCompact ? 19 : 22} color={slide.iconColor} />
             </View>
 
-            <View style={styles.titleBlock}>
+            <View style={[styles.titleBlock, isCompact && styles.titleBlockCompact]}>
               <Text
-                style={[styles.roleTitle, isLongTitle && styles.roleTitleCompact]}
+                style={[
+                  styles.roleTitle,
+                  (isLongTitle || isCompact) && styles.roleTitleCompact,
+                ]}
                 numberOfLines={2}
               >
                 {slide.title}
@@ -137,12 +142,15 @@ export function RoleCarouselCard({
           </View>
 
           {/* Short Description */}
-          <Text style={styles.description} numberOfLines={2}>
+          <Text
+            style={[styles.description, isCompact && styles.descriptionCompact]}
+            numberOfLines={2}
+          >
             {slide.description}
           </Text>
 
           {/* 3 Key Benefits */}
-          <View style={styles.featureList}>
+          <View style={[styles.featureList, isCompact && styles.featureListCompact]}>
             {slide.features.map((feat, idx) => (
               <View key={`${slide.id}-feat-${idx}`} style={styles.featureRow}>
                 <View
@@ -153,7 +161,10 @@ export function RoleCarouselCard({
                 >
                   <Ionicons name="checkmark" size={10} color={slide.checkColor} />
                 </View>
-                <Text style={styles.featureText} numberOfLines={2}>
+                <Text
+                  style={[styles.featureText, isCompact && styles.featureTextCompact]}
+                  numberOfLines={2}
+                >
                   {feat}
                 </Text>
               </View>
@@ -170,6 +181,7 @@ export function RoleCarouselCard({
                 testID={`role-cta-${slide.id}`}
                 style={({ pressed }) => [
                   styles.ctaBtn,
+                  isCompact && styles.ctaBtnCompact,
                   {
                     backgroundColor: slide.ctaBg,
                     borderColor: slide.ctaBorderColor,
@@ -178,14 +190,14 @@ export function RoleCarouselCard({
                 ]}
               >
                 <Text
-                  style={[styles.ctaText, { color: slide.ctaTextColor }]}
+                  style={[styles.ctaText, isCompact && styles.ctaTextCompact, { color: slide.ctaTextColor }]}
                   numberOfLines={1}
                 >
                   {slide.ctaLabel}
                 </Text>
                 <Ionicons
                   name="arrow-forward"
-                  size={15}
+                  size={isCompact ? 13 : 15}
                   color={slide.ctaTextColor}
                 />
               </Pressable>
@@ -193,6 +205,7 @@ export function RoleCarouselCard({
               <View
                 style={[
                   styles.ctaBtn,
+                  isCompact && styles.ctaBtnCompact,
                   {
                     backgroundColor: slide.ctaBg,
                     borderColor: slide.ctaBorderColor,
@@ -200,14 +213,14 @@ export function RoleCarouselCard({
                 ]}
               >
                 <Text
-                  style={[styles.ctaText, { color: slide.ctaTextColor }]}
+                  style={[styles.ctaText, isCompact && styles.ctaTextCompact, { color: slide.ctaTextColor }]}
                   numberOfLines={1}
                 >
                   {slide.ctaLabel}
                 </Text>
                 <Ionicons
                   name="arrow-forward"
-                  size={15}
+                  size={isCompact ? 13 : 15}
                   color={slide.ctaTextColor}
                 />
               </View>
@@ -249,20 +262,20 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
   },
   activeOuterFrame: {
-    borderWidth: 2.2,
-    borderColor: '#2563EB',
-    shadowColor: '#2563EB',
+    borderWidth: 2,
+    borderColor: '#4ADE80',
+    shadowColor: '#4ADE80',
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.25,
+    shadowOpacity: 0.35,
     shadowRadius: 16,
     elevation: 10,
   },
   sideOuterFrame: {
     borderWidth: 1.2,
-    borderColor: '#D1D5DB',
-    shadowColor: '#0F172A',
+    borderColor: 'rgba(134, 239, 172, 0.5)',
+    shadowColor: '#111827',
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.12,
+    shadowOpacity: 0.14,
     shadowRadius: 12,
     elevation: 4,
   },
@@ -274,7 +287,7 @@ const styles = StyleSheet.create({
   photoWrap: {
     width: '100%',
     position: 'relative',
-    backgroundColor: '#FFF2D9',
+    backgroundColor: '#FFFDF7',
   },
   photo: {
     width: '100%',
@@ -307,12 +320,21 @@ const styles = StyleSheet.create({
     paddingTop: 2,
     justifyContent: 'space-between',
   },
+  bodyCompact: {
+    paddingHorizontal: 11,
+    paddingBottom: 9,
+  },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 10,
     marginTop: -18,
     marginBottom: 5,
+  },
+  headerRowCompact: {
+    gap: 8,
+    marginTop: -15,
+    marginBottom: 3,
   },
   floatingIconBox: {
     width: 44,
@@ -329,10 +351,19 @@ const styles = StyleSheet.create({
     elevation: 5,
     flexShrink: 0,
   },
+  floatingIconBoxCompact: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+  },
   titleBlock: {
     flex: 1,
     paddingTop: 14,
     gap: 4,
+  },
+  titleBlockCompact: {
+    paddingTop: 11,
+    gap: 2,
   },
   roleTitle: {
     fontFamily: Fonts.serif,
@@ -367,9 +398,18 @@ const styles = StyleSheet.create({
     color: '#4B5563',
     marginBottom: 6,
   },
+  descriptionCompact: {
+    fontSize: 10.3,
+    lineHeight: 13.5,
+    marginBottom: 4,
+  },
   featureList: {
     gap: 5.5,
     marginBottom: 8,
+  },
+  featureListCompact: {
+    gap: 3.5,
+    marginBottom: 5,
   },
   featureRow: {
     flexDirection: 'row',
@@ -392,6 +432,10 @@ const styles = StyleSheet.create({
     lineHeight: 14.8,
     color: '#1F2937',
   },
+  featureTextCompact: {
+    fontSize: 10.2,
+    lineHeight: 13.4,
+  },
   ctaWrap: {
     paddingTop: 2,
   },
@@ -410,6 +454,11 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     elevation: 4,
   },
+  ctaBtnCompact: {
+    minHeight: 35,
+    paddingHorizontal: 8,
+    gap: 4,
+  },
   ctaPressed: {
     opacity: 0.86,
     transform: [{ scale: 0.985 }],
@@ -418,5 +467,9 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sansBold,
     fontSize: 12.2,
     letterSpacing: 0.2,
+  },
+  ctaTextCompact: {
+    fontSize: 10.4,
+    letterSpacing: 0,
   },
 });

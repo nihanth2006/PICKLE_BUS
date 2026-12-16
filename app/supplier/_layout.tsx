@@ -1,7 +1,10 @@
 import { Stack } from 'expo-router';
 import { SupplierThemePalette } from '@/components/common/newSupplierThemeCanvas';
+import { useProtectedRoleGuard } from '@/services/newAuthSecurityGuard';
 
 export default function SupplierLayout() {
+  useProtectedRoleGuard('supplier');
+
   return (
     <Stack
       screenOptions={{
@@ -23,6 +26,7 @@ export default function SupplierLayout() {
       <Stack.Screen name="quotation/[id]" />
       <Stack.Screen name="order/[id]" />
       <Stack.Screen name="dispatch/[id]" />
+      <Stack.Screen name="newDeliveryDetails" />
       <Stack.Screen name="quality" />
       <Stack.Screen name="quality-certificates/[id]" />
       <Stack.Screen name="invoices" />

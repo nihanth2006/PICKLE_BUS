@@ -1,9 +1,16 @@
 import React, { useEffect } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { BrandPalette, Fonts, Radii, Shadows } from '@/constants/theme';
+import {
+  BrandPalette,
+  Fonts,
+  Radii,
+  Shadows,
+  WebGlassStyle,
+  ZoneGradients,
+} from '@/constants/theme';
 import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
@@ -11,7 +18,6 @@ import { SectionTitle } from '@/components/common/SectionTitle';
 import { Button } from '@/components/common/Button';
 import { useAppStore } from '@/store/useAppStore';
 import { formatINR, formatWeight } from '@/utils/format';
-import { isListingActiveAndUnexpired } from '@/services/fpoRankingEngine';
 import { useRootBackProtection } from '@/services/newAuthSecurityGuard';
 
 export default function SupplierDashboardScreen() {
@@ -22,7 +28,6 @@ export default function SupplierDashboardScreen() {
   const invoices = useAppStore((s) => s.invoices);
   const supplierProfile = useAppStore((s) => s.supplierProfile);
   const customerUser = useAppStore((s) => s.customerUser);
-  const myFpoListings = useAppStore((s) => s.myFpoListings);
   const incomingRequests = useAppStore((s) => s.incomingRequests);
   const fpoQuotes = useAppStore((s) => s.fpoQuotes);
   const loadMarketplaceData = useAppStore((s) => s.loadMarketplaceData);
@@ -50,12 +55,6 @@ export default function SupplierDashboardScreen() {
       .map((w) => w[0]?.toUpperCase() ?? '')
       .join('') || 'FP';
 
-  const activeListings = myFpoListings.filter(isListingActiveAndUnexpired);
-  const soonExpiringCount = activeListings.filter((l) => {
-    const msLeft = new Date(l.expiresAt).getTime() - Date.now();
-    return msLeft >= 0 && msLeft <= 5 * 24 * 60 * 60 * 1000;
-  }).length;
-
   const newIncomingCount = incomingRequests.filter(
     (r) => r.status === 'NEW' || r.status === 'VIEWED'
   ).length;
@@ -75,15 +74,9 @@ export default function SupplierDashboardScreen() {
     <BurgundyCanvas>
       <TopBar avatarText={avatarInitials} />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        {/* TOP SECTION — EMERALD GREEN (#10B981): Organization & Revenue Overview */}
-        <LinearGradient
-          colors={['rgba(16, 185, 129, 0.90)', 'rgba(5, 150, 105, 0.88)']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.emeraldZone}
-          testID="supplier-home-emerald-zone"
-        >
-          <View style={styles.orgHeader}>
+        {/* TOP SECTION — FROSTED ORG HEADER & EMERALD HERO OVER MANGO ARTWORK */}
+        <View style={styles.emeraldZone} testID="supplier-home-emerald-zone">
+          <View style={[styles.orgHeader, WebGlassStyle.card(20)]}>
             <View style={styles.orgCopy}>
               <Text style={styles.orgTitle} numberOfLines={1}>
                 {orgName}
@@ -107,31 +100,49 @@ export default function SupplierDashboardScreen() {
           {!isVerified && (
             <Pressable
               onPress={() => router.push('/supplier/profile')}
-              style={({ pressed }) => [styles.verifyNotice, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.verifyNotice,
+                WebGlassStyle.card(20),
+                pressed && styles.pressed,
+              ]}
             >
-              <Ionicons name="shield-half-outline" size={18} color={BrandPalette.emeraldDeep} />
+              <View style={styles.verifyShieldBox}>
+                <Ionicons name="shield-checkmark" size={20} color="#D97706" />
+              </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.verifyTitle}>
                   FPO Verification: {verificationStatus}
                 </Text>
                 <Text style={styles.verifyBody}>
-                  You can publish raw material listings and negotiate quotes now. Direct Purchase Orders unlock once KYC verification is approved.
+                  You can respond to manufacturer requests and negotiate quotes now. Direct Purchase Orders unlock once KYC verification is approved.
                 </Text>
               </View>
+              <Ionicons name="chevron-forward" size={16} color="#D4AF37" />
             </Pressable>
           )}
 
           {/* Revenue Hero Card */}
           <Pressable
             onPress={() => router.push('/supplier/analytics')}
-            style={({ pressed }) => [styles.heroCard, pressed && styles.pressed]}
+            style={({ pressed }) => [
+              styles.heroCard,
+              Shadows.elevated,
+              pressed && styles.pressed,
+            ]}
           >
+            <LinearGradient
+              pointerEvents="none"
+              colors={ZoneGradients.emeraldTop}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
             <View style={styles.heroLeft}>
               <Text style={styles.heroKicker}>SUPPLIER MARKETPLACE OVERVIEW</Text>
               <Text style={styles.heroValue}>₹4.82L</Text>
               <Text style={styles.heroTrend}>
-                {activeListings.length} live listing{activeListings.length === 1 ? '' : 's'} ·{' '}
-                {incomingRequests.length} matched request{incomingRequests.length === 1 ? '' : 's'}
+                {incomingRequests.length} matched request{incomingRequests.length === 1 ? '' : 's'} ·{' '}
+                {activeOrders} active order{activeOrders === 1 ? '' : 's'}
               </Text>
             </View>
             <View style={styles.ringWrap}>
@@ -141,22 +152,16 @@ export default function SupplierDashboardScreen() {
               </View>
             </View>
           </Pressable>
-        </LinearGradient>
+        </View>
 
-        {/* MIDDLE SECTION — BLUE (#2563EB): Supplier Hub, Marketplace & Alerts */}
-        <LinearGradient
-          colors={['rgba(239, 246, 255, 0.72)', 'rgba(219, 234, 254, 0.64)']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.blueZone}
-          testID="supplier-home-blue-zone"
-        >
+        {/* MIDDLE SECTION — FROSTED HUB & MARKETPLACE PANELS */}
+        <View style={styles.blueZone} testID="supplier-home-blue-zone">
           <SectionTitle title="Supplier Hub & Marketplace" />
 
-          <View style={[styles.mktCard, { borderColor: BrandPalette.emerald }]}>
+          <View style={[styles.mktCard, WebGlassStyle.elevated(22)]}>
             <View style={styles.mktCardTop}>
-              <View style={[styles.mktIconWrap, { backgroundColor: BrandPalette.emeraldSoft }]}>
-                <Ionicons name="storefront-outline" size={20} color={BrandPalette.emeraldDeep} />
+              <View style={styles.mktIconWrap}>
+                <Ionicons name="storefront-outline" size={20} color={BrandPalette.emerald} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.mktTitle}>Supplier Hub & Multi-Godown Stock</Text>
@@ -171,16 +176,16 @@ export default function SupplierDashboardScreen() {
                 <Button
                   title="Open Supplier Hub"
                   compact
-                  leftIcon={<Ionicons name="grid-outline" size={16} color={BrandPalette.white} />}
+                  leftIcon={<Ionicons name="grid-outline" size={15} color="#FFFFFF" />}
                   onPress={() => router.push('/supplier/newSupplierHubDashboard')}
                 />
               </View>
               <View style={{ flex: 1 }}>
                 <Button
-                  title="+ Add Ingredient"
+                  title="Add Ingredient"
                   variant="secondary"
                   compact
-                  leftIcon={<Ionicons name="add-circle-outline" size={16} color={BrandPalette.blueDark} />}
+                  leftIcon={<Ionicons name="add-circle-outline" size={15} color={BrandPalette.darkText} />}
                   onPress={() => router.push('/supplier/newAddIngredient')}
                 />
               </View>
@@ -191,7 +196,7 @@ export default function SupplierDashboardScreen() {
                   title="My Godowns"
                   variant="ghost"
                   compact
-                  leftIcon={<Ionicons name="business-outline" size={15} color={BrandPalette.darkText} />}
+                  leftIcon={<Ionicons name="business-outline" size={15} color={BrandPalette.emerald} />}
                   onPress={() => router.push('/supplier/newGodowns')}
                 />
               </View>
@@ -200,49 +205,20 @@ export default function SupplierDashboardScreen() {
                   title="Business Chat Inbox"
                   variant="chilli"
                   compact
-                  leftIcon={<Ionicons name="chatbubbles-outline" size={15} color={BrandPalette.white} />}
+                  leftIcon={<Ionicons name="chatbubbles-outline" size={15} color="#FFFFFF" />}
                   onPress={() => router.push('/supplier/newSupplierChatInbox')}
                 />
               </View>
             </View>
           </View>
 
-          <View style={styles.mktCard}>
-            <View style={styles.mktCardTop}>
-              <View style={[styles.mktIconWrap, { backgroundColor: BrandPalette.blueSoft }]}>
-                <Ionicons name="megaphone-outline" size={20} color={BrandPalette.blue} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.mktTitle}>Publish Raw Materials</Text>
-                <Text style={styles.mktSub}>
-                  {activeListings.length > 0
-                    ? `${activeListings.length} active offer${activeListings.length === 1 ? '' : 's'} visible to buyers${soonExpiringCount > 0 ? ` · ${soonExpiringCount} expiring soon` : ''}`
-                    : 'List harvest stock, price, photos & COA certificates to auto-notify matching buyers'}
-                </Text>
-              </View>
-              <StatusBadge
-                label={`${activeListings.length} LIVE`}
-                tone={activeListings.length > 0 ? 'green' : 'grey'}
-              />
-            </View>
-            <View style={styles.mktBtnsRow}>
-              <View style={{ flex: 1 }}>
-                <Button
-                  title="Publish New Raw Material"
-                  compact
-                  leftIcon={<Ionicons name="add-circle-outline" size={16} color={BrandPalette.white} />}
-                  onPress={() => router.push('/supplier/publish-raw-material')}
-                />
-              </View>
-            </View>
-          </View>
 
           <Pressable
             onPress={() => router.push('/supplier/incoming-requests')}
-            style={({ pressed }) => [styles.mktCard, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.mktCard, WebGlassStyle.card(22), pressed && styles.pressed]}
           >
             <View style={styles.mktCardTop}>
-              <View style={[styles.mktIconWrap, { backgroundColor: BrandPalette.purpleSoft }]}>
+              <View style={[styles.mktIconWrap, { backgroundColor: '#F5F3FF', borderColor: '#DDD6FE' }]}>
                 <Ionicons name="git-compare-outline" size={20} color={BrandPalette.purple} />
               </View>
               <View style={{ flex: 1 }}>
@@ -282,7 +258,7 @@ export default function SupplierDashboardScreen() {
           </Pressable>
 
           {/* Needs Your Attention */}
-          <View style={styles.attentionCard}>
+          <View style={[styles.attentionCard, WebGlassStyle.card(20)]}>
             <View style={styles.attentionHead}>
               <Ionicons name="alert-circle" size={18} color={BrandPalette.warning} />
               <Text style={styles.attentionTitle}>Needs your attention</Text>
@@ -306,16 +282,10 @@ export default function SupplierDashboardScreen() {
               <Ionicons name="chevron-forward" size={15} color={BrandPalette.blue} />
             </Pressable>
           </View>
-        </LinearGradient>
+        </View>
 
-        {/* BOTTOM SECTION — PURPLE (#7C3AED): Quick Actions, KPIs, Deliveries & Stock Watch */}
-        <LinearGradient
-          colors={['rgba(245, 243, 255, 0.72)', 'rgba(237, 233, 254, 0.64)']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.purpleZone}
-          testID="supplier-home-purple-zone"
-        >
+        {/* BOTTOM SECTION — QUICK ACTIONS, KPIS & DELIVERIES */}
+        <View style={styles.purpleZone} testID="supplier-home-purple-zone">
           <SectionTitle title="Quick actions" />
           <View style={styles.quickGrid}>
             {[
@@ -324,33 +294,41 @@ export default function SupplierDashboardScreen() {
                 label: 'Supplier Hub',
                 sub: 'Stock, godowns & enquiries',
                 route: '/supplier/newSupplierHubDashboard',
+                tintBg: '#ECFDF5',
+                tintColor: '#059669',
               },
               {
                 icon: 'add-circle-outline' as const,
                 label: 'Add Ingredient',
                 sub: 'Publish with City & State',
                 route: '/supplier/newAddIngredient',
+                tintBg: '#EFF6FF',
+                tintColor: '#2563EB',
               },
               {
                 icon: 'business-outline' as const,
                 label: 'My Godowns',
                 sub: 'Physical warehouses',
                 route: '/supplier/newGodowns',
+                tintBg: '#F5F3FF',
+                tintColor: '#7C3AED',
               },
               {
                 icon: 'chatbubbles-outline' as const,
                 label: 'Business Chat',
                 sub: 'Private buyer threads',
                 route: '/supplier/newSupplierChatInbox',
+                tintBg: '#FEF3C7',
+                tintColor: '#D97706',
               },
             ].map((act) => (
               <Pressable
                 key={act.label}
                 onPress={() => router.push(act.route as any)}
-                style={({ pressed }) => [styles.quickCard, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.quickCard, WebGlassStyle.card(20), pressed && styles.pressed]}
               >
-                <View style={styles.quickIcon}>
-                  <Ionicons name={act.icon} size={20} color={BrandPalette.purple} />
+                <View style={[styles.quickIcon, { backgroundColor: act.tintBg }]}>
+                  <Ionicons name={act.icon} size={20} color={act.tintColor} />
                 </View>
                 <Text style={styles.quickLabel}>{act.label}</Text>
                 <Text style={styles.quickSub}>{act.sub}</Text>
@@ -365,18 +343,18 @@ export default function SupplierDashboardScreen() {
           />
           <View style={styles.kpiGrid}>
             <Pressable
-              onPress={() => router.push('/supplier/publish-raw-material')}
-              style={({ pressed }) => [styles.kpiCard, pressed && styles.pressed]}
+              onPress={() => router.push('/supplier/incoming-requests')}
+              style={({ pressed }) => [styles.kpiCard, WebGlassStyle.card(20), pressed && styles.pressed]}
             >
-              <Text style={styles.kpiKicker}>LIVE OFFERS</Text>
-              <Text style={styles.kpiValue}>{activeListings.length}</Text>
+              <Text style={styles.kpiKicker}>MATCHED REQUESTS</Text>
+              <Text style={styles.kpiValue}>{incomingRequests.length}</Text>
               <Text style={styles.kpiSub}>
-                {soonExpiringCount > 0 ? `${soonExpiringCount} expiring soon` : 'Published offers'}
+                {newIncomingCount > 0 ? `${newIncomingCount} new requests` : 'Buyer requirements'}
               </Text>
             </Pressable>
             <Pressable
               onPress={() => router.push('/supplier/(tabs)/orders')}
-              style={({ pressed }) => [styles.kpiCard, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.kpiCard, WebGlassStyle.card(20), pressed && styles.pressed]}
             >
               <Text style={styles.kpiKicker}>ACTIVE ORDERS</Text>
               <Text style={styles.kpiValue}>{activeOrders}</Text>
@@ -384,7 +362,7 @@ export default function SupplierDashboardScreen() {
             </Pressable>
             <Pressable
               onPress={() => router.push('/supplier/quotations')}
-              style={({ pressed }) => [styles.kpiCard, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.kpiCard, WebGlassStyle.card(20), pressed && styles.pressed]}
             >
               <Text style={styles.kpiKicker}>OPEN QUOTES</Text>
               <Text style={styles.kpiValue}>{pendingQuotes}</Text>
@@ -392,7 +370,7 @@ export default function SupplierDashboardScreen() {
             </Pressable>
             <Pressable
               onPress={() => router.push('/supplier/quality')}
-              style={({ pressed }) => [styles.kpiCard, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.kpiCard, WebGlassStyle.card(20), pressed && styles.pressed]}
             >
               <Text style={styles.kpiKicker}>QA PASS RATE</Text>
               <Text style={styles.kpiValue}>98.2%</Text>
@@ -409,7 +387,7 @@ export default function SupplierDashboardScreen() {
             <Pressable
               key={shp.id}
               onPress={() => router.push('/supplier/(tabs)/deliveries')}
-              style={({ pressed }) => [styles.listCard, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.listCard, WebGlassStyle.card(20), pressed && styles.pressed]}
             >
               <View style={styles.listTop}>
                 <Text style={styles.listId}>{shp.id} · {shp.orderId}</Text>
@@ -424,7 +402,7 @@ export default function SupplierDashboardScreen() {
               </Text>
             </Pressable>
           ))}
-        </LinearGradient>
+        </View>
       </ScrollView>
     </BurgundyCanvas>
   );
@@ -435,206 +413,222 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 460,
     alignSelf: 'center',
-    paddingBottom: 116,
+    paddingBottom: 118,
   },
   emeraldZone: {
-    paddingHorizontal: 18,
+    paddingHorizontal: 14,
     paddingTop: 12,
-    paddingBottom: 20,
-    borderBottomLeftRadius: 26,
-    borderBottomRightRadius: 26,
-    ...Shadows.card,
+    paddingBottom: 6,
+    gap: 12,
   },
   blueZone: {
-    marginHorizontal: 12,
-    marginTop: 14,
-    borderRadius: 24,
     paddingHorizontal: 14,
-    paddingTop: 6,
-    paddingBottom: 16,
-    borderWidth: 1.5,
-    borderColor: 'rgba(37, 99, 235, 0.28)',
-    ...Shadows.card,
+    marginTop: 4,
+    gap: 12,
   },
   purpleZone: {
-    marginHorizontal: 12,
-    marginTop: 14,
-    borderRadius: 24,
     paddingHorizontal: 14,
-    paddingTop: 6,
-    paddingBottom: 16,
-    borderWidth: 1.5,
-    borderColor: 'rgba(124, 58, 237, 0.28)',
-    ...Shadows.card,
+    marginTop: 4,
+    gap: 10,
   },
   orgHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 14,
+    backgroundColor: '#0E6626',
+    borderWidth: 1.5,
+    borderColor: '#D4AF37',
+    borderRadius: 20,
+    paddingHorizontal: 15,
+    paddingVertical: 13,
     gap: 8,
   },
   orgCopy: { flex: 1, gap: 2 },
-  orgTitle: { fontFamily: Fonts.serif, fontSize: 23, color: BrandPalette.white },
-  orgSub: { fontFamily: Fonts.sans, fontSize: 12, color: 'rgba(255, 255, 255, 0.9)' },
-  heroCard: {
-    backgroundColor: BrandPalette.white,
-    borderRadius: Radii.xl,
-    padding: 16,
+  orgTitle: {
+    fontFamily: Fonts.serif,
+    fontSize: 22,
+    color: '#FFFFFF',
+    letterSpacing: 0.2,
+  },
+  orgSub: { fontFamily: Fonts.sansMedium, fontSize: 12, color: 'rgba(255, 255, 255, 0.90)' },
+  verifyNotice: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 11,
+    backgroundColor: '#0A4B1C',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.7)',
-    ...Shadows.card,
+    borderColor: '#D4AF37',
+    borderRadius: 20,
+    padding: 13,
+    overflow: 'hidden',
+    position: 'relative',
   },
-  pressed: { opacity: 0.9 },
-  heroLeft: { flex: 1, gap: 3 },
-  heroKicker: {
-    fontFamily: Fonts.sansBold,
-    fontSize: 9.5,
-    letterSpacing: 1,
-    color: BrandPalette.emeraldDeep,
-  },
-  heroValue: { fontFamily: Fonts.serif, fontSize: 30, color: BrandPalette.darkText },
-  heroTrend: { fontFamily: Fonts.sansMedium, fontSize: 11.5, color: BrandPalette.textSecondary },
-  ringWrap: { alignItems: 'center', justifyContent: 'center' },
-  ringCircle: {
-    width: 70,
-    height: 70,
-    borderRadius: 35,
-    borderWidth: 3.5,
-    borderColor: BrandPalette.emerald,
-    backgroundColor: BrandPalette.emeraldSoft,
+  verifyShieldBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: '#FEF3C7',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  ringPct: { fontFamily: Fonts.sansBold, fontSize: 16, color: BrandPalette.emeraldDeep },
-  ringLbl: { fontFamily: Fonts.sans, fontSize: 9.5, color: BrandPalette.textSecondary },
+  verifyTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: '#FFFFFF' },
+  verifyBody: {
+    fontFamily: Fonts.sans,
+    fontSize: 11.5,
+    color: 'rgba(255, 255, 255, 0.90)',
+    lineHeight: 16,
+    marginTop: 2,
+  },
+  heroCard: {
+    backgroundColor: '#0E6626',
+    borderWidth: 1.5,
+    borderColor: '#D4AF37',
+    borderRadius: 24,
+    padding: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  pressed: { opacity: 0.9, transform: [{ scale: 0.99 }] },
+  heroLeft: { flex: 1, gap: 3 },
+  heroKicker: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 10,
+    letterSpacing: 1,
+    color: '#D4AF37',
+  },
+  heroValue: { fontFamily: Fonts.serif, fontSize: 33, color: '#FFFFFF' },
+  heroTrend: { fontFamily: Fonts.sansMedium, fontSize: 11.5, color: 'rgba(255, 255, 255, 0.92)' },
+  ringWrap: { alignItems: 'center', justifyContent: 'center' },
+  ringCircle: {
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    borderWidth: 3,
+    borderColor: '#D4AF37',
+    backgroundColor: '#0A4B1C',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ringPct: { fontFamily: Fonts.sansBold, fontSize: 18, color: '#FFFFFF' },
+  ringLbl: { fontFamily: Fonts.sansMedium, fontSize: 10, color: '#FFFDF7' },
   attentionCard: {
-    marginTop: 6,
-    backgroundColor: BrandPalette.warmCream,
+    backgroundColor: 'rgba(255, 253, 247, 0.92)',
     borderWidth: 1,
-    borderColor: '#FDE68A',
-    borderRadius: Radii.lg,
+    borderColor: 'rgba(229, 231, 235, 0.92)',
+    borderRadius: 20,
     padding: 14,
-    ...Shadows.card,
+    overflow: 'hidden',
+    position: 'relative',
   },
   attentionHead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
-  attentionTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: BrandPalette.darkText },
+  attentionTitle: { fontFamily: Fonts.sansBold, fontSize: 13.5, color: BrandPalette.darkText },
   attentionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 7,
+    paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(180, 140, 80, 0.25)',
+    borderBottomColor: '#E5E7EB',
   },
   attentionRowLast: { borderBottomWidth: 0, paddingBottom: 2 },
   attentionText: { fontFamily: Fonts.sansMedium, fontSize: 12, color: BrandPalette.darkText, flex: 1 },
   quickGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   quickCard: {
     width: '48.2%',
-    backgroundColor: 'rgba(255, 255, 255, 0.95)',
+    backgroundColor: 'rgba(255, 253, 247, 0.92)',
     borderWidth: 1,
-    borderColor: BrandPalette.borderPurple,
-    borderRadius: Radii.lg,
+    borderColor: 'rgba(229, 231, 235, 0.92)',
+    borderRadius: 20,
     padding: 13,
     gap: 4,
-    ...Shadows.card,
+    overflow: 'hidden',
+    position: 'relative',
   },
   quickIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: BrandPalette.purpleSoft,
+    width: 38,
+    height: 38,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 4,
   },
-  quickLabel: { fontFamily: Fonts.sansBold, fontSize: 13, color: BrandPalette.darkText },
+  quickLabel: { fontFamily: Fonts.sansBold, fontSize: 13.5, color: BrandPalette.darkText },
   quickSub: { fontFamily: Fonts.sans, fontSize: 11, color: BrandPalette.textSecondary },
   kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   kpiCard: {
     width: '48.2%',
-    backgroundColor: 'rgba(255, 255, 255, 0.95)',
+    backgroundColor: 'rgba(255, 253, 247, 0.92)',
     borderWidth: 1,
-    borderColor: BrandPalette.borderPurple,
-    borderRadius: Radii.lg,
+    borderColor: 'rgba(229, 231, 235, 0.92)',
+    borderRadius: 20,
     padding: 14,
     gap: 3,
-    ...Shadows.card,
+    overflow: 'hidden',
+    position: 'relative',
   },
-  kpiKicker: { fontFamily: Fonts.sansBold, fontSize: 9, color: BrandPalette.purple, letterSpacing: 0.7 },
-  kpiValue: { fontFamily: Fonts.serif, fontSize: 22, color: BrandPalette.darkText },
+  kpiKicker: { fontFamily: Fonts.sansBold, fontSize: 9.5, color: BrandPalette.emerald, letterSpacing: 0.7 },
+  kpiValue: { fontFamily: Fonts.serif, fontSize: 24, color: BrandPalette.darkText },
   kpiSub: { fontFamily: Fonts.sans, fontSize: 11, color: BrandPalette.textSecondary },
   listCard: {
-    backgroundColor: 'rgba(255, 255, 255, 0.95)',
+    backgroundColor: 'rgba(255, 253, 247, 0.92)',
     borderWidth: 1,
-    borderColor: BrandPalette.borderPurple,
-    borderRadius: Radii.lg,
+    borderColor: 'rgba(229, 231, 235, 0.92)',
+    borderRadius: 20,
     padding: 14,
-    marginBottom: 10,
     gap: 4,
-    ...Shadows.card,
+    overflow: 'hidden',
+    position: 'relative',
   },
   listTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  listId: { fontFamily: Fonts.sansBold, fontSize: 11, color: BrandPalette.purple },
+  listId: { fontFamily: Fonts.sansBold, fontSize: 11, color: BrandPalette.blue },
   listTitle: { fontFamily: Fonts.sansBold, fontSize: 14, color: BrandPalette.darkText },
   listMeta: { fontFamily: Fonts.sans, fontSize: 12, color: BrandPalette.textSecondary },
-  verifyNotice: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    backgroundColor: BrandPalette.warmCream,
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-    borderRadius: Radii.lg,
-    padding: 12,
-    marginBottom: 12,
-  },
-  verifyTitle: { fontFamily: Fonts.sansBold, fontSize: 12, color: BrandPalette.darkText },
-  verifyBody: { fontFamily: Fonts.sans, fontSize: 11, color: BrandPalette.textSecondary, lineHeight: 16, marginTop: 2 },
   mktCard: {
-    backgroundColor: 'rgba(255, 255, 255, 0.95)',
+    backgroundColor: 'rgba(255, 253, 247, 0.92)',
     borderWidth: 1,
-    borderColor: BrandPalette.borderBlue,
-    borderRadius: Radii.lg,
-    padding: 14,
-    marginBottom: 10,
-    gap: 10,
-    ...Shadows.card,
+    borderColor: 'rgba(229, 231, 235, 0.92)',
+    borderRadius: 22,
+    padding: 15,
+    gap: 11,
+    overflow: 'hidden',
+    position: 'relative',
   },
   mktCardTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   mktIconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: 11,
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#D1FAE5',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  mktTitle: { fontFamily: Fonts.sansBold, fontSize: 14, color: BrandPalette.darkText },
-  mktSub: { fontFamily: Fonts.sans, fontSize: 11, color: BrandPalette.textSecondary, lineHeight: 16, marginTop: 2 },
-  mktBtnsRow: { flexDirection: 'row', gap: 8 },
+  mktTitle: { fontFamily: Fonts.sansBold, fontSize: 14.5, color: BrandPalette.darkText },
+  mktSub: { fontFamily: Fonts.sans, fontSize: 11.5, color: BrandPalette.textSecondary, lineHeight: 16, marginTop: 2 },
+  mktBtnsRow: { flexDirection: 'row', gap: 9 },
   latestReqPreview: {
-    backgroundColor: BrandPalette.surfaceMuted,
+    backgroundColor: '#EFF6FF',
     borderWidth: 1,
-    borderColor: BrandPalette.border,
+    borderColor: '#BFDBFE',
     borderRadius: Radii.md,
     padding: 10,
     gap: 3,
   },
   latestReqTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   latestReqTitle: { flex: 1, fontFamily: Fonts.sansBold, fontSize: 12, color: BrandPalette.darkText },
-  latestReqScore: { fontFamily: Fonts.sansBold, fontSize: 11, color: BrandPalette.emeraldDeep },
+  latestReqScore: { fontFamily: Fonts.sansBold, fontSize: 11, color: BrandPalette.blue },
   latestReqMeta: { fontFamily: Fonts.sans, fontSize: 11, color: BrandPalette.textSecondary },
   mktLinkFooter: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingTop: 6,
+    paddingTop: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: BrandPalette.border,
+    borderTopColor: '#E5E7EB',
   },
   mktLinkText: { fontFamily: Fonts.sansBold, fontSize: 12, color: BrandPalette.blue },
 });

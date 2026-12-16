@@ -15,7 +15,7 @@ import {
   DMSerifDisplay_400Regular,
   DMSerifDisplay_400Regular_Italic,
 } from '@expo-google-fonts/dm-serif-display';
-import { Colors } from '@/constants/theme';
+import { BrandPalette, Colors, injectNewGlassStyles } from '@/constants/theme';
 import { ToastBanner } from '@/components/common/ToastBanner';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { loadSavedLanguage } from '@/lib/i18n';
@@ -41,6 +41,10 @@ export default function RootLayout() {
   });
 
   useEffect(() => {
+    injectNewGlassStyles();
+  }, []);
+
+  useEffect(() => {
     if (fontsLoaded || fontError) {
       SplashScreen.hideAsync().catch(() => {});
     }
@@ -55,7 +59,14 @@ export default function RootLayout() {
   }, [setLanguage]);
 
   useEffect(() => {
-    if (!isSupabaseConfigured() || !supabase) return;
+    if (!isSupabaseConfigured() || !supabase) {
+      const store = useAppStore.getState();
+      store.setAuthSessionStatus(
+        store.isAuthenticated && store.customerUser ? 'authenticated' : 'unauthenticated'
+      );
+      return;
+    }
+
     const isRecoveryRoute =
       Platform.OS === 'web' &&
       typeof window !== 'undefined' &&
@@ -67,7 +78,7 @@ export default function RootLayout() {
       hydrateCustomerFromSupabase().catch(() => {});
     }
 
-    const { data } = supabase.auth.onAuthStateChange((event) => {
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'PASSWORD_RECOVERY') {
         useAppStore.getState().setPasswordRecoveryActive(true);
         if (
@@ -79,7 +90,22 @@ export default function RootLayout() {
         }
         return;
       }
-      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+
+      if (event === 'SIGNED_OUT') {
+        useAppStore.getState().clearLocalAuthSession();
+        return;
+      }
+
+      if (event === 'INITIAL_SESSION' && !session) {
+        useAppStore.getState().clearLocalAuthSession();
+        return;
+      }
+
+      if (
+        event === 'SIGNED_IN' ||
+        event === 'TOKEN_REFRESHED' ||
+        (event === 'INITIAL_SESSION' && Boolean(session))
+      ) {
         const onResetScreen =
           Platform.OS === 'web' &&
           typeof window !== 'undefined' &&
@@ -111,7 +137,7 @@ export default function RootLayout() {
       ({ table, notification }) => {
         const store = useAppStore.getState();
         store.loadMarketplaceData().catch(() => {});
-        if (table === 'purchase_orders' || table === 'fpo_product_listings') {
+        if (table === 'purchase_orders') {
           store.hydrateB2BFromSupabase().catch(() => {});
         }
         if (notification && !notification.isRead) {
@@ -161,21 +187,27 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: '#E2E8F0',
+    backgroundColor: '#E5E7EB',
+    position: 'relative',
   },
   loadingBg: {
     flex: 1,
-    backgroundColor: '#FFF2D9',
+    backgroundColor: BrandPalette.warmCream,
   },
   frame: {
     flex: 1,
     width: '100%',
     maxWidth: 460,
     alignSelf: 'center',
-    backgroundColor: '#F8FAFC',
+    backgroundColor: BrandPalette.warmCream,
     overflow: 'hidden',
     borderLeftWidth: Platform.OS === 'web' ? 1 : 0,
     borderRightWidth: Platform.OS === 'web' ? 1 : 0,
-    borderColor: '#CBD5E1',
+    borderColor: '#D1D5DB',
+    ...(Platform.OS === 'web'
+      ? ({
+          boxShadow: '0 0 32px rgba(17, 24, 39, 0.10)',
+        } as any)
+      : {}),
   },
 });

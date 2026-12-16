@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import { BrandPalette, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
+import { BrandPalette, Radii, Shadows, UltraGlass } from '@/constants/theme';
 import {
   DEFAULT_DROPLET_PARTICLES,
   DROPLET_ASSEMBLE_DURATION_MS,
@@ -24,19 +24,19 @@ const DROPLET_COLORS: Record<
   { fill: string; border: string; glint: string }
 > = {
   crystal: {
-    fill: 'rgba(16, 185, 129, 0.36)',
-    border: 'rgba(16, 185, 129, 0.85)',
+    fill: 'rgba(239, 246, 255, 0.72)',
+    border: 'rgba(37, 99, 235, 0.45)',
     glint: 'rgba(255, 255, 255, 0.96)',
   },
   gold: {
-    fill: 'rgba(37, 99, 235, 0.34)',
-    border: 'rgba(37, 99, 235, 0.85)',
-    glint: 'rgba(255, 255, 255, 0.94)',
+    fill: 'rgba(236, 253, 245, 0.72)',
+    border: 'rgba(5, 150, 105, 0.45)',
+    glint: 'rgba(255, 255, 255, 0.96)',
   },
   rose: {
-    fill: 'rgba(124, 58, 237, 0.34)',
-    border: 'rgba(124, 58, 237, 0.85)',
-    glint: 'rgba(255, 255, 255, 0.94)',
+    fill: 'rgba(245, 243, 255, 0.72)',
+    border: 'rgba(124, 58, 237, 0.42)',
+    glint: 'rgba(255, 255, 255, 0.96)',
   },
 };
 
@@ -227,19 +227,18 @@ const styles = StyleSheet.create({
     left: -6,
     borderRadius: Radii.xl + 8,
     borderWidth: 1.5,
-    borderColor: 'rgba(37, 99, 235, 0.48)',
-    backgroundColor: 'rgba(37, 99, 235, 0.06)',
+    borderColor: 'rgba(37, 99, 235, 0.36)',
+    backgroundColor: 'rgba(239, 246, 255, 0.30)',
   },
   card: {
-    backgroundColor: BrandPalette.white,
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
     borderWidth: 1,
-    borderColor: BrandPalette.blueBorder,
-    borderRadius: Radii.xl,
+    borderColor: '#E5E7EB',
+    borderRadius: 24,
     padding: 18,
     overflow: 'hidden',
     position: 'relative',
-    ...Shadows.card,
-    ...WebGlassStyle.elevated(),
+    ...UltraGlass.elevated(16),
   },
   dropletLayer: {
     position: 'absolute',
@@ -258,7 +257,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.1,
     shadowColor: '#2563EB',
     shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.35,
+    shadowOpacity: 0.2,
     shadowRadius: 8,
   },
   dropletGlint: {

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import Constants from 'expo-constants';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,7 +17,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { formatINR } from '@/utils/format';
 import { useTranslation } from '@/lib/i18n';
 import { buildRazorpayCheckoutOptions } from '@/services/newRazorpayCheckoutContract';
-import { resolvePaymentEndpointUrls } from '@/services/newPaymentApiClient';
+import { invokeRazorpayEdgeFunction } from '@/services/newPaymentApiClient';
 import { openRazorpayMobileCheckout } from '@/services/newRazorpayMobileSdk';
 import { getComboOffer } from '@/data/mock/comboOffers';
 import { newOutOfStockService } from '@/services/newOutOfStockService';
@@ -45,10 +45,13 @@ type PaymentFailureState = {
   message: string;
   code?: string;
   orderId?: string;
+  razorpayOrderId?: string;
   canRetryVerification?: boolean;
+  canCheckStatus?: boolean;
 };
 
 const ORDER_CACHE_TTL_MS = 15 * 60 * 1000;
+const PENDING_CHECKOUT_STORAGE_KEY = '@picklepro/pending_razorpay_checkout';
 
 export default function CustomerPaymentScreen() {
   const router = useRouter();
@@ -57,7 +60,6 @@ export default function CustomerPaymentScreen() {
   const cart = useAppStore((s) => s.cart);
   const promoCode = useAppStore((s) => s.promoCode);
   const selectedAddress = useAppStore((s) => s.selectedAddress);
-  const placeCustomerOrder = useAppStore((s) => s.placeCustomerOrder);
   const showToast = useAppStore((s) => s.showToast);
 
   const methods = [
@@ -86,7 +88,18 @@ export default function CustomerPaymentScreen() {
   const pendingVerificationRef = useRef<PendingVerification | null>(null);
 
   useEffect(() => {
+    let mounted = true;
+    AsyncStorage.getItem(PENDING_CHECKOUT_STORAGE_KEY)
+      .then((raw) => {
+        if (!mounted || !raw) return;
+        const parsed = JSON.parse(raw) as CachedPendingOrder;
+        if (parsed?.orderId && parsed?.razorpayOrderId && Date.now() - parsed.createdAt < ORDER_CACHE_TTL_MS) {
+          pendingOrderRef.current = parsed;
+        }
+      })
+      .catch(() => {});
     return () => {
+      mounted = false;
       if (timerRef.current) clearTimeout(timerRef.current);
     };
   }, []);
@@ -132,55 +145,23 @@ export default function CustomerPaymentScreen() {
     return sessionRes.session?.access_token || '';
   };
 
-  const getPaymentEndpoints = () =>
-    resolvePaymentEndpointUrls({
-      platformOS: Platform.OS,
-      apiBaseUrl:
-        process.env.EXPO_PUBLIC_API_URL ||
-        (Constants.expoConfig?.extra?.apiBaseUrl as string | undefined),
-      supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL,
-      supabaseAnonKey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
-    });
-
-  const verifyPaymentWithBackend = async (
-    payload: PendingVerification,
-    token: string
-  ): Promise<void> => {
-    const endpoints = getPaymentEndpoints();
-    setProcessingLabel('Verifying payment...');
-
-    const verifyRes = await fetch(endpoints.verifyPaymentUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-        ...endpoints.extraHeaders,
-      },
-      body: JSON.stringify({
-        razorpay_order_id: payload.razorpayOrderId,
-        razorpay_payment_id: payload.razorpayPaymentId,
-        razorpay_signature: payload.razorpaySignature,
-        orderId: payload.orderId,
-      }),
-    });
-
-    const verifyData = await verifyRes.json().catch(() => ({}));
-    if (!verifyRes.ok || !verifyData.ok) {
-      pendingVerificationRef.current = payload;
-      throw new Error(verifyData.error || 'Payment signature verification failed.');
-    }
-
+  const completeVerifiedOrderSuccess = (
+    orderId: string,
+    paymentId: string,
+    orderObj?: any
+  ) => {
     pendingOrderRef.current = null;
     pendingVerificationRef.current = null;
+    AsyncStorage.removeItem(PENDING_CHECKOUT_STORAGE_KEY).catch(() => {});
     setNavigatingToSuccess(true);
 
     useAppStore.setState((state) => ({
       cart: [],
       promoCode: '',
-      customerOrders: verifyData.order
-        ? [verifyData.order, ...state.customerOrders.filter((o) => o.id !== verifyData.order.id)]
+      customerOrders: orderObj
+        ? [orderObj, ...state.customerOrders.filter((o) => o.id !== orderObj.id)]
         : state.customerOrders,
-      toastMessage: `Order #${payload.orderId} paid & confirmed`,
+      toastMessage: `Order #${orderId} paid & confirmed`,
     }));
 
     setProcessing(false);
@@ -188,12 +169,36 @@ export default function CustomerPaymentScreen() {
     router.replace({
       pathname: '/customer/newPaymentSuccess',
       params: {
-        orderId: payload.orderId,
-        paymentId: payload.razorpayPaymentId,
+        orderId,
+        paymentId,
         amount: String(total),
         paidAt: new Date().toISOString(),
       },
     });
+  };
+
+  const verifyPaymentWithBackend = async (payload: PendingVerification): Promise<void> => {
+    setProcessingLabel('Verifying payment via Edge Function...');
+
+    const res = await invokeRazorpayEdgeFunction<{
+      ok: boolean;
+      orderId?: string;
+      paymentStatus?: string;
+      order?: any;
+      error?: string;
+    }>('verify-payment', {
+      razorpay_order_id: payload.razorpayOrderId,
+      razorpay_payment_id: payload.razorpayPaymentId,
+      razorpay_signature: payload.razorpaySignature,
+      orderId: payload.orderId,
+    });
+
+    if (!res.ok || !res.data?.ok || res.data?.paymentStatus !== 'PAID') {
+      pendingVerificationRef.current = payload;
+      throw new Error(res.error || 'Payment signature verification failed.');
+    }
+
+    completeVerifiedOrderSuccess(payload.orderId, payload.razorpayPaymentId, res.data.order);
   };
 
   const handleRetryVerification = async () => {
@@ -207,7 +212,7 @@ export default function CustomerPaymentScreen() {
       if (!token) {
         throw new Error('Please sign in to your customer account to verify this payment.');
       }
-      await verifyPaymentWithBackend(pending, token);
+      await verifyPaymentWithBackend(pending);
     } catch (err: any) {
       const msg = err?.message || 'Unable to verify payment signature.';
       setProcessing(false);
@@ -216,7 +221,76 @@ export default function CustomerPaymentScreen() {
         title: 'Verification Incomplete',
         message: msg,
         orderId: pending.orderId,
+        razorpayOrderId: pending.razorpayOrderId,
         canRetryVerification: true,
+        canCheckStatus: true,
+      });
+      showToast(msg);
+    }
+  };
+
+  const handleCheckPaymentStatus = async () => {
+    const orderId = failureState?.orderId || pendingOrderRef.current?.orderId;
+    const razorpayOrderId =
+      failureState?.razorpayOrderId || pendingOrderRef.current?.razorpayOrderId;
+    if ((!orderId && !razorpayOrderId) || processing) return;
+
+    setFailureState(null);
+    setProcessing(true);
+    setProcessingLabel('Checking Razorpay payment status...');
+    try {
+      const res = await invokeRazorpayEdgeFunction<{
+        ok: boolean;
+        orderId?: string;
+        paymentStatus?: string;
+        razorpayPaymentId?: string;
+        order?: any;
+        message?: string;
+        error?: string;
+      }>('check-payment-status', {
+        scope: 'customer',
+        orderId,
+        razorpayOrderId,
+      });
+
+      if (res.ok && res.data?.paymentStatus === 'PAID') {
+        completeVerifiedOrderSuccess(
+          String(res.data.orderId || orderId),
+          String(res.data.razorpayPaymentId || ''),
+          res.data.order
+        );
+        return;
+      }
+
+      const statusMsg =
+        res.data?.message ||
+        res.error ||
+        `Payment status is ${res.data?.paymentStatus || 'PENDING'}.`;
+      setProcessing(false);
+      setProcessingLabel(null);
+      setFailureState({
+        title:
+          res.data?.paymentStatus === 'AUTHORIZED'
+            ? 'Payment Authorized (Awaiting Capture)'
+            : 'Payment Status Checked',
+        message: statusMsg,
+        orderId: orderId || res.data?.orderId,
+        razorpayOrderId,
+        canRetryVerification: Boolean(pendingVerificationRef.current),
+        canCheckStatus: true,
+      });
+      showToast(statusMsg);
+    } catch (err: any) {
+      const msg = err?.message || 'Unable to check Razorpay payment status.';
+      setProcessing(false);
+      setProcessingLabel(null);
+      setFailureState({
+        title: 'Status Check Failed',
+        message: msg,
+        orderId,
+        razorpayOrderId,
+        canRetryVerification: Boolean(pendingVerificationRef.current),
+        canCheckStatus: true,
       });
       showToast(msg);
     }
@@ -269,7 +343,6 @@ export default function CustomerPaymentScreen() {
           throw new Error('Please sign in to your customer account before paying with Razorpay.');
         }
 
-        const endpoints = getPaymentEndpoints();
         const cached = pendingOrderRef.current;
         const canReuseCachedOrder =
           cached !== null &&
@@ -281,22 +354,22 @@ export default function CustomerPaymentScreen() {
           activeOrder = cached;
         } else {
           setProcessingLabel('Creating payment order...');
-          const createRes = await fetch(endpoints.createOrderUrl, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${token}`,
-              ...endpoints.extraHeaders,
-            },
-            body: JSON.stringify({
-              address: useAppStore.getState().selectedAddress,
-              items: useAppStore.getState().cart,
-              promoCode: useAppStore.getState().promoCode,
-            }),
+          const createRes = await invokeRazorpayEdgeFunction<{
+            ok: boolean;
+            orderId: string;
+            razorpayOrderId: string;
+            amount: number;
+            currency: string;
+            keyId: string;
+            error?: string;
+          }>('create-payment-order', {
+            address: useAppStore.getState().selectedAddress,
+            items: useAppStore.getState().cart,
+            promoCode: useAppStore.getState().promoCode,
           });
-          const createData = await createRes.json().catch(() => ({}));
-          if (!createRes.ok || !createData.ok) {
-            throw new Error(createData.error || 'Failed to initialize Razorpay order.');
+          const createData = createRes.data;
+          if (!createRes.ok || !createData?.ok) {
+            throw new Error(createRes.error || 'Failed to initialize Razorpay order.');
           }
 
           activeOrder = {
@@ -309,6 +382,9 @@ export default function CustomerPaymentScreen() {
             createdAt: Date.now(),
           };
           pendingOrderRef.current = activeOrder;
+          AsyncStorage.setItem(PENDING_CHECKOUT_STORAGE_KEY, JSON.stringify(activeOrder)).catch(
+            () => {}
+          );
         }
 
         const customerUser = useAppStore.getState().customerUser;
@@ -328,11 +404,15 @@ export default function CustomerPaymentScreen() {
         if (sdkResult.status === 'cancelled') {
           setProcessing(false);
           setProcessingLabel(null);
-          setFailureState(null);
+          setFailureState({
+            title: 'Checkout Cancelled',
+            message:
+              'Payment window closed. If money was debited by your bank/UPI app, tap Check Payment Status below.',
+            orderId: activeOrder.orderId,
+            razorpayOrderId: activeOrder.razorpayOrderId,
+            canCheckStatus: true,
+          });
           showToast(sdkResult.message);
-          if (router.canGoBack()) {
-            router.back();
-          }
           return;
         }
 
@@ -344,20 +424,19 @@ export default function CustomerPaymentScreen() {
             message: sdkResult.message,
             code: sdkResult.code,
             orderId: activeOrder.orderId,
+            razorpayOrderId: activeOrder.razorpayOrderId,
+            canCheckStatus: true,
           });
           showToast(sdkResult.message);
           return;
         }
 
-        await verifyPaymentWithBackend(
-          {
-            orderId: activeOrder.orderId,
-            razorpayOrderId: sdkResult.razorpayOrderId || activeOrder.razorpayOrderId,
-            razorpayPaymentId: sdkResult.razorpayPaymentId,
-            razorpaySignature: sdkResult.razorpaySignature,
-          },
-          token
-        );
+        await verifyPaymentWithBackend({
+          orderId: activeOrder.orderId,
+          razorpayOrderId: sdkResult.razorpayOrderId || activeOrder.razorpayOrderId,
+          razorpayPaymentId: sdkResult.razorpayPaymentId,
+          razorpaySignature: sdkResult.razorpaySignature,
+        });
         return;
       } catch (err: any) {
         const msg = err?.message || 'Razorpay payment could not be completed.';
@@ -367,7 +446,11 @@ export default function CustomerPaymentScreen() {
           title: 'Payment Failed',
           message: msg,
           orderId: pendingOrderRef.current?.orderId,
+          razorpayOrderId: pendingOrderRef.current?.razorpayOrderId,
           canRetryVerification: Boolean(pendingVerificationRef.current),
+          canCheckStatus: Boolean(
+            pendingOrderRef.current?.orderId || pendingOrderRef.current?.razorpayOrderId
+          ),
         });
         showToast(msg);
         return;
@@ -499,6 +582,16 @@ export default function CustomerPaymentScreen() {
                 >
                   <Ionicons name="shield-checkmark-outline" size={17} color={BrandPalette.white} />
                   <Text style={styles.retryBtnText}>Retry Verification</Text>
+                </Pressable>
+              ) : null}
+
+              {failureState.canCheckStatus ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={handleCheckPaymentStatus}
+                  style={({ pressed }) => [styles.dismissFailureBtn, pressed && styles.btnPressed]}
+                >
+                  <Text style={styles.dismissFailureText}>Check Payment Status</Text>
                 </Pressable>
               ) : null}
 

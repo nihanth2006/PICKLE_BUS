@@ -28,7 +28,6 @@ describe('Supplier Agricultural Background Scoping Rules', () => {
       '/supplier/newIncomingRequests',
       '/supplier/newIncomingRequestDetails',
       '/supplier/newDirectManufacturerChat',
-      '/supplier/publish-raw-material',
       '/supplier/incoming-requests',
       '/supplier/quotations',
       '/supplier/quotation/qt-1',

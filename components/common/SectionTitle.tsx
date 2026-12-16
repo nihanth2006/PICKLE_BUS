@@ -12,6 +12,7 @@ interface SectionTitleProps {
   actionLabel?: string;
   onActionPress?: () => void;
   onColor?: boolean;
+  rightVisual?: React.ReactNode;
 }
 
 export function SectionTitle({
@@ -19,19 +20,36 @@ export function SectionTitle({
   actionLabel,
   onActionPress,
   onColor = false,
+  rightVisual,
 }: SectionTitleProps) {
   const pathname = usePathname();
   const role = useAppStore((s) => s.role);
   const customerUser = useAppStore((s) => s.customerUser);
   const isAdmin = Boolean(customerUser?.isAdmin || customerUser?.role === 'admin');
-  const useIllustratedBackdrop =
+  const useFrostedBanner =
     !onColor &&
     (shouldApplyManufacturerThemeBackground({ pathname, role, isAdmin }) ||
       shouldApplySupplierThemeBackground({ pathname, role, isAdmin }));
 
   return (
-    <View style={[styles.row, useIllustratedBackdrop && styles.rowManufacturerBackdrop]}>
-      <Text style={[styles.title, onColor && styles.titleOnColor]}>{title}</Text>
+    <View
+      style={[
+        styles.row,
+        useFrostedBanner && styles.rowGlassBanner,
+      ]}
+    >
+      <Text
+        style={[
+          styles.title,
+          Boolean(rightVisual) && styles.titleWithVisual,
+          onColor && styles.titleOnColor,
+          { flex: 1 },
+        ]}
+        numberOfLines={2}
+      >
+        {title}
+      </Text>
+      {rightVisual}
       {actionLabel && onActionPress && (
         <Pressable
           onPress={onActionPress}
@@ -43,7 +61,7 @@ export function SectionTitle({
           <Ionicons
             name="arrow-forward"
             size={14}
-            color={onColor ? BrandPalette.white : BrandPalette.blue}
+            color={onColor ? '#FFFFFF' : BrandPalette.blue}
           />
         </Pressable>
       )}
@@ -54,27 +72,31 @@ export function SectionTitle({
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
-    alignItems: 'baseline',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 18,
+    gap: 10,
+    marginTop: 14,
     marginBottom: 10,
   },
-  rowManufacturerBackdrop: {
-    alignItems: 'center',
+  rowGlassBanner: {
     backgroundColor: 'rgba(255, 253, 247, 0.90)',
     borderWidth: 1,
-    borderColor: 'rgba(184, 138, 86, 0.30)',
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    borderColor: 'rgba(229, 231, 235, 0.95)',
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
   },
   title: {
     fontFamily: Fonts.serif,
-    fontSize: 21,
+    fontSize: 20,
     color: BrandPalette.darkText,
   },
+  titleWithVisual: {
+    fontSize: 18,
+    lineHeight: 22,
+  },
   titleOnColor: {
-    color: BrandPalette.white,
+    color: '#FFFFFF',
   },
   action: {
     flexDirection: 'row',
@@ -83,11 +105,11 @@ const styles = StyleSheet.create({
   },
   actionText: {
     fontFamily: Fonts.sansBold,
-    fontSize: 12,
+    fontSize: 12.5,
     color: BrandPalette.blue,
   },
   actionTextOnColor: {
-    color: BrandPalette.warmCream,
+    color: '#FFFFFF',
   },
   pressed: {
     opacity: 0.72,

@@ -78,7 +78,11 @@ export default function NewRecipeDetailsScreen() {
             <View style={{ flex: 1 }}>
               <Button
                 title="Verify Recipe for Batch"
-                onPress={() => router.push('/manufacturer/newBatchRecipeVerification')}
+                onPress={() =>
+                  router.push(
+                    `/manufacturer/newBatchRecipeVerification?productId=${productId}` as any
+                  )
+                }
               />
             </View>
             <View style={{ flex: 1 }}>

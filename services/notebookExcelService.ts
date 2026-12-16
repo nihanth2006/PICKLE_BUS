@@ -86,6 +86,9 @@ export interface BuildNotebookWorkbookParams {
   reportedTotalSales?: string;
   entries: NotebookExtractedEntry[];
   exportedBy?: string;
+  totalPages?: number;
+  completedPages?: number;
+  failedPages?: number;
 }
 
 export function buildNotebookWorkbookBuffer(params: BuildNotebookWorkbookParams): {
@@ -97,6 +100,11 @@ export function buildNotebookWorkbookBuffer(params: BuildNotebookWorkbookParams)
   const summary = computeNotebookSummary(params.entries);
   const wb = XLSX.utils.book_new();
 
+  // Detect whether dataset includes multi-page PDF traceability
+  const hasPdfPages =
+    (params.totalPages != null && params.totalPages > 0) ||
+    params.entries.some((e) => e.sourcePageNumber != null);
+
   // Collect any extra column labels dynamically detected by AI
   const extraColLabels: string[] = [];
   for (const row of params.entries) {
@@ -107,6 +115,10 @@ export function buildNotebookWorkbookBuffer(params: BuildNotebookWorkbookParams)
       }
     }
   }
+
+  const pdfMetaHeaders = hasPdfPages
+    ? ['Source PDF', 'Page #', 'Extraction Status']
+    : [];
 
   const baseHeaders = [
     'S.No',
@@ -121,6 +133,7 @@ export function buildNotebookWorkbookBuffer(params: BuildNotebookWorkbookParams)
     'Remarks',
     'AI Confidence',
     ...extraColLabels,
+    ...pdfMetaHeaders,
   ];
 
   const ledgerRows: Array<Array<string | number>> = [baseHeaders];
@@ -130,6 +143,15 @@ export function buildNotebookWorkbookBuffer(params: BuildNotebookWorkbookParams)
       const found = (row.extraFields ?? []).find((ef) => ef.label.trim() === lbl);
       return found?.value ?? '';
     });
+    const pdfMetaVals: Array<string | number> = hasPdfPages
+      ? [
+          row.sourceFileName || params.sourceFileName || '',
+          row.sourcePageNumber ?? '',
+          row.extractionStatus ||
+            (row.confidence === 'High' ? 'Verified' : 'Needs Review'),
+        ]
+      : [];
+
     ledgerRows.push([
       row.serialNo || String(i + 1),
       row.date || '',
@@ -143,6 +165,7 @@ export function buildNotebookWorkbookBuffer(params: BuildNotebookWorkbookParams)
       row.remarks || '',
       row.confidence || 'High',
       ...extraVals,
+      ...pdfMetaVals,
     ]);
   }
 
@@ -160,6 +183,7 @@ export function buildNotebookWorkbookBuffer(params: BuildNotebookWorkbookParams)
     '',
     '',
     ...extraColLabels.map(() => ''),
+    ...pdfMetaHeaders.map(() => ''),
   ];
   ledgerRows.push(totalRow);
 
@@ -177,6 +201,7 @@ export function buildNotebookWorkbookBuffer(params: BuildNotebookWorkbookParams)
     { wch: 22 },
     { wch: 13 },
     ...extraColLabels.map(() => ({ wch: 16 })),
+    ...(hasPdfPages ? [{ wch: 26 }, { wch: 9 }, { wch: 18 }] : []),
   ];
   XLSX.utils.book_append_sheet(wb, ledgerSheet, 'Ledger Entries');
 
@@ -186,6 +211,13 @@ export function buildNotebookWorkbookBuffer(params: BuildNotebookWorkbookParams)
     ['PicklePro AI Notebook Digitization — Summary & Totals'],
     ['Register Title', params.registerTitle || 'Handwritten Sales Register'],
     ['Source File', params.sourceFileName || 'Uploaded notebook'],
+    ...(hasPdfPages
+      ? [
+          ['PDF Total Pages', params.totalPages ?? ''],
+          ['PDF Processed Pages', params.completedPages ?? ''],
+          ['PDF Failed Pages', params.failedPages ?? 0],
+        ]
+      : []),
     ['Exported At', exportedAt],
     ['Exported By', params.exportedBy || 'Manufacturer Portal'],
     ['Detected Columns', params.detectedColumns.join(', ') || 'Standard Sales Register'],
@@ -200,8 +232,8 @@ export function buildNotebookWorkbookBuffer(params: BuildNotebookWorkbookParams)
     ['Breakdown by Pickle Variety', 'Line Count', 'Total Qty', 'Unit', 'Total Sales (INR)'],
     ...summary.byProduct.map((p) => [p.productName, p.lineCount, p.totalQty, p.unit, p.totalSales]),
     [],
-    ['Breakdown by Customer / Account', 'Line Count', 'Total Qty', 'Total Sales (INR)'],
-    ...summary.byCustomer.map((c) => [c.customerName, c.lineCount, c.totalQty, c.totalSales]),
+    ['Breakdown by Customer / Account', 'Line Count', 'Total Qty', 'Unit', 'Total Sales (INR)'],
+    ...summary.byCustomer.map((c) => [c.customerName, c.lineCount, c.totalQty, '', c.totalSales]),
   ];
 
   const summarySheet = XLSX.utils.aoa_to_sheet(summaryRows);
@@ -222,7 +254,9 @@ export function buildNotebookWorkbookBuffer(params: BuildNotebookWorkbookParams)
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
     .slice(0, 32);
-  const filename = `picklepro-${slug || 'sales-ledger'}-${dateStamp}.xlsx`;
+  const filename = hasPdfPages
+    ? `Notebook_Extraction_${dateStamp}_${slug || 'pdf'}.xlsx`
+    : `picklepro-${slug || 'sales-ledger'}-${dateStamp}.xlsx`;
 
   return {
     buffer: uint8,

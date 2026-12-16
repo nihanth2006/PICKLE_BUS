@@ -4,16 +4,23 @@ import { Colors } from '@/constants/theme';
 import { ManufacturerThemePalette } from '@/components/common/newManufacturerThemeCanvas';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { useAppStore } from '@/store/useAppStore';
+import { useProtectedRoleGuard } from '@/services/newAuthSecurityGuard';
 
 export default function ManufacturerLayout() {
+  useProtectedRoleGuard('manufacturer');
+
   const router = useRouter();
   const pathname = usePathname();
+  const authSessionStatus = useAppStore((s) => s.authSessionStatus);
   const customerUser = useAppStore((s) => s.customerUser);
   const manufacturerProfile = useAppStore((s) => s.manufacturerProfile);
 
   const isAdmin = Boolean(customerUser?.isAdmin || customerUser?.role === 'admin');
   const isLoggedInSupabaseMfg =
-    isSupabaseConfigured() && Boolean(customerUser?.id) && !isAdmin;
+    isSupabaseConfigured() &&
+    authSessionStatus === 'authenticated' &&
+    Boolean(customerUser?.id) &&
+    !isAdmin;
   const isApproved = manufacturerProfile?.status === 'Approved';
 
   useEffect(() => {
@@ -55,6 +62,8 @@ export default function ManufacturerLayout() {
       <Stack.Screen name="newMonthlySalesPlanner" />
       <Stack.Screen name="newPurchaseOrders" />
       <Stack.Screen name="newPurchaseOrderDetails" />
+      <Stack.Screen name="newDeliveries" />
+      <Stack.Screen name="newDeliveryDetails" />
       <Stack.Screen name="newMaterialReceiving" />
       <Stack.Screen name="newRawMaterialInventory" />
       <Stack.Screen name="newProductionManagement" />

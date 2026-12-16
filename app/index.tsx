@@ -1,11 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { Platform, View } from 'react-native';
+import { ActivityIndicator, Platform, View } from 'react-native';
 import { Redirect } from 'expo-router';
+import { BrandPalette } from '@/constants/theme';
 import { useAppStore } from '@/store/useAppStore';
 import { resolveRootStartupRoute } from '@/services/newSplashTimeline';
+import { resolveAuthenticatedHomeRoute } from '@/services/newAuthSessionHelper';
 
 export default function EntryIndex() {
   const passwordRecoveryActive = useAppStore((s) => s.passwordRecoveryActive);
+  const hasHydrated = useAppStore((s) => s._hasHydrated);
+  const authSessionStatus = useAppStore((s) => s.authSessionStatus);
+  const isAuthenticated = useAppStore((s) => s.isAuthenticated);
+  const customerUser = useAppStore((s) => s.customerUser);
+  const role = useAppStore((s) => s.role);
+  const authorizedRoles = useAppStore((s) => s.authorizedRoles);
+  const manufacturerProfile = useAppStore((s) => s.manufacturerProfile);
+
   const [checkedWebCallback, setCheckedWebCallback] = useState(Platform.OS !== 'web');
   const [autostartSkip, setAutostartSkip] = useState(false);
 
@@ -58,8 +68,38 @@ export default function EntryIndex() {
     setCheckedWebCallback(true);
   }, [passwordRecoveryActive]);
 
-  if (!checkedWebCallback) {
-    return <View style={{ flex: 1, backgroundColor: '#FFF2D9' }} />;
+  const waitingForSessionCheck =
+    !checkedWebCallback ||
+    !hasHydrated ||
+    authSessionStatus === 'idle' ||
+    authSessionStatus === 'hydrating';
+
+  if (waitingForSessionCheck) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: '#FFFDF7',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <ActivityIndicator size="small" color={BrandPalette.emerald} />
+      </View>
+    );
+  }
+
+  // Restore valid authenticated sessions directly to the active role dashboard
+  const restoredDashboard = resolveAuthenticatedHomeRoute({
+    isAuthenticated,
+    hasUser: Boolean(customerUser),
+    role,
+    authorizedRoles,
+    manufacturerApprovalStatus: manufacturerProfile?.status ?? null,
+  });
+
+  if (restoredDashboard) {
+    return <Redirect href={restoredDashboard} />;
   }
 
   const targetRoute = resolveRootStartupRoute({ autostartSkip });

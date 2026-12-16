@@ -10,6 +10,10 @@ import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { SearchBar } from '@/components/common/SearchBar';
 import { EmptyState } from '@/components/common/EmptyState';
+import {
+  NewWorkflowStepFooter,
+  NewWorkflowStepTopBanner,
+} from '@/components/manufacturer/newWorkflowStepChrome';
 import { formatINR } from '@/utils/format';
 import { supabase } from '@/lib/supabase';
 
@@ -92,6 +96,7 @@ export default function NewCustomerExploreStockScreen() {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
+        <NewWorkflowStepTopBanner stepNumber={8} />
         <View style={[styles.heroCard, WebGlassStyle.elevated(24)]}>
           <FrostedBackdrop intensity={28} variant="elevated" highlightOpacity={0.24} />
           <Text style={styles.heroKicker}>CUSTOMER EXPLORE · STEP 8</Text>
@@ -159,6 +164,7 @@ export default function NewCustomerExploreStockScreen() {
             })}
           </View>
         )}
+        <NewWorkflowStepFooter stepNumber={8} continueLabel="Finish · Return Home" />
       </ScrollView>
     </BurgundyCanvas>
   );
