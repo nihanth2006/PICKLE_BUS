@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
@@ -13,7 +13,7 @@ import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/common/EmptyState';
 import { NewOrderInvoiceModal } from '@/components/orders/newOrderInvoiceModal';
-import { supabase } from '@/lib/supabase';
+import { createUniqueRealtimeTopic, supabase } from '@/lib/supabase';
 import {
   getOrderStatusLabel,
   type AuthoritativeInvoiceSnapshot,
@@ -55,10 +55,21 @@ export default function CustomerOrderTrackingScreen() {
   }, [loadOrder]);
 
   useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        loadOrder();
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [loadOrder]);
+
+  useEffect(() => {
     const orderId = String(id ?? '').trim();
     if (!supabase || !orderId) return;
     const channel = supabase
-      .channel(`customer-tracking-${orderId}`)
+      .channel(createUniqueRealtimeTopic(`customer-tracking-${orderId}`))
       .on(
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'customer_orders', filter: `id=eq.${orderId}` },
@@ -66,9 +77,27 @@ export default function CustomerOrderTrackingScreen() {
           loadOrder();
         }
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'order_items', filter: `order_id=eq.${orderId}` },
+        () => {
+          loadOrder();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'new_order_status_history', filter: `order_id=eq.${orderId}` },
+        () => {
+          loadOrder();
+        }
+      )
       .subscribe();
     return () => {
-      supabase?.removeChannel(channel);
+      try {
+        supabase?.removeChannel(channel)?.catch?.(() => {});
+      } catch {
+        // Ignore teardown race during unmount
+      }
     };
   }, [id, loadOrder]);
 
@@ -152,7 +181,7 @@ export default function CustomerOrderTrackingScreen() {
           {order.timeline.map((step, idx) => {
             const isLast = idx === order.timeline.length - 1;
             return (
-              <View key={step.key} style={styles.stepRow}>
+              <View key={`${step.key || step.label || 'step'}-${idx}`} style={styles.stepRow}>
                 <View style={styles.railCol}>
                   <View
                     style={[

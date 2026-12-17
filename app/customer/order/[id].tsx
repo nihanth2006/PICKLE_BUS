@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -23,11 +24,13 @@ import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { EmptyState } from '@/components/common/EmptyState';
 import { NewOrderInvoiceModal } from '@/components/orders/newOrderInvoiceModal';
 import { useAppStore } from '@/store/useAppStore';
-import { supabase } from '@/lib/supabase';
+import { createUniqueRealtimeTopic, supabase } from '@/lib/supabase';
 import { formatINR } from '@/utils/format';
 import { getProductImageSource } from '@/data/mock/images';
 import { translateProductName, translateWeight, useTranslation } from '@/lib/i18n';
 import {
+  BATCH_NOT_ASSIGNED_LABEL,
+  getItemBatchDisplayLabel,
   getOrderStatusLabel,
   type AuthoritativeInvoiceSnapshot,
   type ManagedCustomerOrder,
@@ -79,10 +82,21 @@ export default function CustomerOrderDetailScreen() {
   }, [loadOrder]);
 
   useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        loadOrder();
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [loadOrder]);
+
+  useEffect(() => {
     const orderId = String(id ?? '').trim();
     if (!supabase || !orderId) return;
     const channel = supabase
-      .channel(`customer-order-detail-${orderId}`)
+      .channel(createUniqueRealtimeTopic(`customer-order-detail-${orderId}`))
       .on(
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'customer_orders', filter: `id=eq.${orderId}` },
@@ -90,9 +104,27 @@ export default function CustomerOrderDetailScreen() {
           loadOrder();
         }
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'order_items', filter: `order_id=eq.${orderId}` },
+        () => {
+          loadOrder();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'new_order_status_history', filter: `order_id=eq.${orderId}` },
+        () => {
+          loadOrder();
+        }
+      )
       .subscribe();
     return () => {
-      supabase?.removeChannel(channel);
+      try {
+        supabase?.removeChannel(channel)?.catch?.(() => {});
+      } catch {
+        // Ignore teardown race during unmount
+      }
     };
   }, [id, loadOrder]);
 
@@ -234,7 +266,7 @@ export default function CustomerOrderDetailScreen() {
           )}
           <View style={styles.timelineWrap}>
             {order.timeline.map((step, idx) => (
-              <View key={step.key} style={styles.tlRow}>
+              <View key={`${step.key || step.label || 'step'}-${idx}`} style={styles.tlRow}>
                 <View style={styles.tlLeft}>
                   <View
                     style={[
@@ -266,25 +298,65 @@ export default function CustomerOrderDetailScreen() {
             {t('customer.orders.itemsHeading', 'Items ({{count}})', { count: order.items.length })} ·{' '}
             {order.totalWeightLabel}
           </Text>
-          {order.items.map((item, idx) => (
-            <View key={`${item.productId}-${item.sizeLabel}-${idx}`} style={styles.itemRow}>
-              <Image
-                source={getProductImageSource(item.image)}
-                style={styles.thumb}
-                contentFit="cover"
-              />
-              <View style={styles.itemCopy}>
-                <Text style={styles.itemName}>{translateProductName(item.name, language)}</Text>
-                <Text style={styles.itemMeta}>
-                  {translateWeight(item.sizeLabel, language)} ·{' '}
-                  {t('customer.orders.qtyShort', 'Qty {{count}}', { count: item.quantity })} ×{' '}
-                  {formatINR(item.unitPrice)}
+          {order.items.map((item, idx) => {
+            const batchLabel = getItemBatchDisplayLabel(item, order.batchAllocations);
+            const hasRealBatch = batchLabel !== BATCH_NOT_ASSIGNED_LABEL;
+            return (
+              <View key={`${item.productId}-${item.sizeLabel}-${idx}`} style={styles.itemRow}>
+                <Image
+                  source={getProductImageSource(item.image)}
+                  style={styles.thumb}
+                  contentFit="cover"
+                />
+                <View style={styles.itemCopy}>
+                  <Text style={styles.itemName}>{translateProductName(item.name, language)}</Text>
+                  <Text style={styles.itemMeta}>
+                    {translateWeight(item.sizeLabel, language)} ·{' '}
+                    {t('customer.orders.qtyShort', 'Qty {{count}}', { count: item.quantity })} ×{' '}
+                    {formatINR(item.unitPrice)}
+                  </Text>
+                  <View style={styles.itemBatchRow}>
+                    <View
+                      style={[
+                        styles.itemBatchPill,
+                        hasRealBatch ? styles.itemBatchPillAssigned : styles.itemBatchPillPending,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.itemBatchText,
+                          hasRealBatch ? styles.itemBatchTextAssigned : styles.itemBatchTextPending,
+                        ]}
+                      >
+                        {hasRealBatch ? `Batch: ${batchLabel}` : batchLabel}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+                <Text style={styles.itemPrice}>{formatINR(item.lineTotal)}</Text>
+              </View>
+            );
+          })}
+        </View>
+
+        {Array.isArray(order.statusHistory) && order.statusHistory.length > 0 && (
+          <View style={styles.card}>
+            <FrostedBackdrop />
+            <Text style={styles.cardTitle}>Order Updates Log</Text>
+            {order.statusHistory.map((entry, idx) => (
+              <View key={entry.id || `cust-hist-${idx}`} style={styles.histRow}>
+                <Text style={styles.histStatus}>
+                  {entry.fromStatus ? `${entry.fromStatus} -> ` : ''}
+                  {entry.toStatus}
+                </Text>
+                {Boolean(entry.notes) && <Text style={styles.histNotes}>{entry.notes}</Text>}
+                <Text style={styles.histTs}>
+                  {new Date(entry.createdAt).toLocaleString('en-IN')}
                 </Text>
               </View>
-              <Text style={styles.itemPrice}>{formatINR(item.lineTotal)}</Text>
-            </View>
-          ))}
-        </View>
+            ))}
+          </View>
+        )}
 
         {/* Payment & Delivery */}
         <View style={styles.card}>
@@ -489,7 +561,33 @@ const styles = StyleSheet.create({
   itemCopy: { flex: 1, gap: 2 },
   itemName: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
   itemMeta: { fontFamily: Fonts.sans, fontSize: 11, color: Burgundy.creamSoft },
+  itemBatchRow: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 2 },
+  itemBatchPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  itemBatchPillAssigned: {
+    backgroundColor: 'rgba(16, 185, 129, 0.14)',
+    borderColor: 'rgba(16, 185, 129, 0.4)',
+  },
+  itemBatchPillPending: {
+    backgroundColor: 'rgba(245, 158, 11, 0.14)',
+    borderColor: 'rgba(245, 158, 11, 0.35)',
+  },
+  itemBatchText: { fontFamily: Fonts.sansBold, fontSize: 10 },
+  itemBatchTextAssigned: { color: BrandPalette.emeraldDark },
+  itemBatchTextPending: { color: '#B45309' },
   itemPrice: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.goldLight },
+  histRow: {
+    paddingVertical: 7,
+    borderBottomWidth: 1,
+    borderBottomColor: Burgundy.glassBorder,
+  },
+  histStatus: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream },
+  histNotes: { fontFamily: Fonts.sans, fontSize: 11.5, color: Burgundy.creamSoft, marginTop: 2 },
+  histTs: { fontFamily: Fonts.sans, fontSize: 10, color: Burgundy.creamMuted, marginTop: 2 },
   line: { flexDirection: 'row', justifyContent: 'space-between', gap: 16 },
   label: { fontFamily: Fonts.sans, fontSize: 12, color: Burgundy.creamSoft },
   val: { fontFamily: Fonts.sansBold, fontSize: 12, color: Burgundy.cream, flex: 1, textAlign: 'right' },

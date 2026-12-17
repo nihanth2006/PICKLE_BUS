@@ -6,6 +6,8 @@ export type CanonicalOrderStatus =
   | 'CONFIRMED'
   | 'PREPARING'
   | 'READY_FOR_DISPATCH'
+  | 'PICKED_UP'
+  | 'IN_TRANSIT'
   | 'DISPATCHED'
   | 'OUT_FOR_DELIVERY'
   | 'DELIVERED'
@@ -19,6 +21,8 @@ export type OrderActorRole = 'customer' | 'manufacturer' | 'admin';
 
 export type DeliveryConfirmationSource = 'MANUFACTURER_DIRECT' | 'COURIER_CONFIRMED';
 
+export const BATCH_NOT_ASSIGNED_LABEL = 'Batch not assigned yet';
+
 export interface OrderItemSnapshot {
   productId: string;
   name: string;
@@ -30,6 +34,22 @@ export interface OrderItemSnapshot {
   lineTotal: number;
   image: string;
   manufacturerId?: string | null;
+  batchId?: string | null;
+  batchNumber?: string | null;
+  preservationRecordId?: string | null;
+  itemStatus?: string | null;
+}
+
+export interface OrderStatusHistoryEntry {
+  id: string;
+  orderId: string;
+  fromStatus: string | null;
+  toStatus: string;
+  actorRole: string;
+  actorUserId?: string | null;
+  notes?: string;
+  metadata?: Record<string, any>;
+  createdAt: string;
 }
 
 export interface OrderTimelineStep {
@@ -67,6 +87,7 @@ export interface AuthoritativeInvoiceSnapshot {
     quantity: number;
     unitPrice: number;
     lineTotal: number;
+    batchNumber?: string | null;
   }>;
   subtotal: number;
   taxAmount: number;
@@ -138,6 +159,7 @@ export interface ManagedCustomerOrder {
   confirmedAt: string | null;
   preparingAt: string | null;
   readyForDispatchAt: string | null;
+  pickedUpAt?: string | null;
   dispatchedAt: string | null;
   outForDeliveryAt: string | null;
   deliveredAt: string | null;
@@ -146,6 +168,7 @@ export interface ManagedCustomerOrder {
   returnedAt: string | null;
   timeline: OrderTimelineStep[];
   batchAllocations?: OrderBatchAllocationSummary[];
+  statusHistory?: OrderStatusHistoryEntry[];
 }
 
 export const ORDER_STATUS_LABELS: Record<CanonicalOrderStatus, string> = {
@@ -153,6 +176,8 @@ export const ORDER_STATUS_LABELS: Record<CanonicalOrderStatus, string> = {
   CONFIRMED: 'Confirmed',
   PREPARING: 'Preparing',
   READY_FOR_DISPATCH: 'Ready for Dispatch',
+  PICKED_UP: 'Picked Up',
+  IN_TRANSIT: 'In Transit',
   DISPATCHED: 'Dispatched',
   OUT_FOR_DELIVERY: 'Out for Delivery',
   DELIVERED: 'Delivered',
@@ -164,10 +189,11 @@ export const ORDER_STATUS_LABELS: Record<CanonicalOrderStatus, string> = {
 };
 
 export function normalizeOrderStatus(raw: unknown): CanonicalOrderStatus {
-  const s = String(raw ?? '')
-    .trim()
-    .toUpperCase()
-    .replace(/\s+/g, '_');
+  const rawUpper = String(raw ?? '').trim().toUpperCase();
+  if (rawUpper === 'IN TRANSIT') {
+    return 'OUT_FOR_DELIVERY';
+  }
+  const s = rawUpper.replace(/\s+/g, '_');
 
   switch (s) {
     case 'NEW_ORDER':
@@ -186,11 +212,15 @@ export function normalizeOrderStatus(raw: unknown): CanonicalOrderStatus {
     case 'READY_FOR_DISPATCH':
     case 'READY':
       return 'READY_FOR_DISPATCH';
+    case 'PICKED_UP':
+    case 'PICKEDUP':
+      return 'PICKED_UP';
+    case 'IN_TRANSIT':
+      return 'IN_TRANSIT';
     case 'DISPATCHED':
     case 'SHIPPED':
       return 'DISPATCHED';
     case 'OUT_FOR_DELIVERY':
-    case 'IN_TRANSIT':
       return 'OUT_FOR_DELIVERY';
     case 'DELIVERED':
     case 'COMPLETED':
@@ -215,14 +245,37 @@ export function getOrderStatusLabel(status: CanonicalOrderStatus): string {
   return ORDER_STATUS_LABELS[status] || status;
 }
 
+export function getItemBatchDisplayLabel(
+  item: Pick<OrderItemSnapshot, 'productId' | 'name' | 'batchNumber'>,
+  allocations?: OrderBatchAllocationSummary[]
+): string {
+  const direct = String(item.batchNumber ?? '').trim();
+  if (direct) return direct;
+  if (Array.isArray(allocations) && allocations.length > 0) {
+    const match = allocations.find(
+      (a) =>
+        (a.productId && item.productId && a.productId === item.productId) ||
+        (a.productName &&
+          item.name &&
+          a.productName.trim().toLowerCase() === item.name.trim().toLowerCase())
+    );
+    if (match?.batchCode?.trim()) {
+      return match.batchCode.trim();
+    }
+  }
+  return BATCH_NOT_ASSIGNED_LABEL;
+}
+
 const MANUFACTURER_ALLOWED_TRANSITIONS: Record<CanonicalOrderStatus, CanonicalOrderStatus[]> = {
   NEW_ORDER: ['CONFIRMED', 'REJECTED', 'CANCELLED'],
   CONFIRMED: ['PREPARING', 'CANCELLED'],
   PREPARING: ['READY_FOR_DISPATCH'],
-  READY_FOR_DISPATCH: ['DISPATCHED'],
-  DISPATCHED: ['OUT_FOR_DELIVERY', 'DELIVERED', 'DELIVERY_FAILED'],
+  READY_FOR_DISPATCH: ['PICKED_UP', 'DISPATCHED'],
+  PICKED_UP: ['IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERY_FAILED'],
+  DISPATCHED: ['IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERY_FAILED'],
+  IN_TRANSIT: ['DELIVERED', 'DELIVERY_FAILED'],
   OUT_FOR_DELIVERY: ['DELIVERED', 'DELIVERY_FAILED'],
-  DELIVERY_FAILED: ['OUT_FOR_DELIVERY', 'RETURNED'],
+  DELIVERY_FAILED: ['IN_TRANSIT', 'OUT_FOR_DELIVERY', 'RETURNED'],
   DELIVERED: ['RETURN_REQUESTED'],
   RETURN_REQUESTED: ['RETURNED'],
   CANCELLED: [],
@@ -235,6 +288,8 @@ const CUSTOMER_ALLOWED_TRANSITIONS: Record<CanonicalOrderStatus, CanonicalOrderS
   CONFIRMED: ['CANCELLED'],
   PREPARING: [],
   READY_FOR_DISPATCH: [],
+  PICKED_UP: [],
+  IN_TRANSIT: [],
   DISPATCHED: [],
   OUT_FOR_DELIVERY: [],
   DELIVERED: ['RETURN_REQUESTED'],
@@ -302,8 +357,9 @@ export function validateOrderStatusTransition(params: {
 
   return {
     allowed: true,
-    // Finalize reserved stock into sold stock on Dispatch (and idempotently on Delivered if skipped)
-    shouldFinalizeStock: toStatus === 'DISPATCHED' || toStatus === 'DELIVERED',
+    // Finalize reserved stock into sold stock on Picked Up / Dispatch (and idempotently on Delivered if skipped)
+    shouldFinalizeStock:
+      toStatus === 'PICKED_UP' || toStatus === 'DISPATCHED' || toStatus === 'DELIVERED',
     // Release reserved stock when cancelled or rejected before dispatch
     shouldReleaseStock: toStatus === 'CANCELLED' || toStatus === 'REJECTED',
   };
@@ -516,33 +572,13 @@ function formatShortTs(iso: string | null | undefined): string {
   });
 }
 
-const CORE_STAGES: Array<{
-  status: CanonicalOrderStatus;
-  label: string;
-  tsField:
-    | 'createdAt'
-    | 'confirmedAt'
-    | 'preparingAt'
-    | 'readyForDispatchAt'
-    | 'dispatchedAt'
-    | 'outForDeliveryAt'
-    | 'deliveredAt';
-}> = [
-  { status: 'NEW_ORDER', label: 'Order Placed', tsField: 'createdAt' },
-  { status: 'CONFIRMED', label: 'Order Confirmed', tsField: 'confirmedAt' },
-  { status: 'PREPARING', label: 'Preparing', tsField: 'preparingAt' },
-  { status: 'READY_FOR_DISPATCH', label: 'Ready for Dispatch', tsField: 'readyForDispatchAt' },
-  { status: 'DISPATCHED', label: 'Dispatched', tsField: 'dispatchedAt' },
-  { status: 'OUT_FOR_DELIVERY', label: 'Out for Delivery', tsField: 'outForDeliveryAt' },
-  { status: 'DELIVERED', label: 'Delivered', tsField: 'deliveredAt' },
-];
-
 export function buildOrderTrackingTimeline(order: {
   status: CanonicalOrderStatus;
   createdAt?: string | null;
   confirmedAt?: string | null;
   preparingAt?: string | null;
   readyForDispatchAt?: string | null;
+  pickedUpAt?: string | null;
   dispatchedAt?: string | null;
   outForDeliveryAt?: string | null;
   deliveredAt?: string | null;
@@ -554,16 +590,72 @@ export function buildOrderTrackingTimeline(order: {
   deliveryConfirmationSource?: string | null;
   deliveryProofNote?: string | null;
 }): OrderTimelineStep[] {
-  const coreIdx = CORE_STAGES.findIndex((s) => s.status === order.status);
+  const useLegacyDispatchLabel =
+    order.status === 'DISPATCHED' || (Boolean(order.dispatchedAt) && !order.pickedUpAt && order.status !== 'PICKED_UP');
+
+  const stageDefs: Array<{
+    key: CanonicalOrderStatus;
+    matchStatuses: CanonicalOrderStatus[];
+    label: string;
+    rawTs: string | null | undefined;
+  }> = [
+    {
+      key: 'NEW_ORDER',
+      matchStatuses: ['NEW_ORDER'],
+      label: 'Order Placed',
+      rawTs: order.createdAt,
+    },
+    {
+      key: 'CONFIRMED',
+      matchStatuses: ['CONFIRMED'],
+      label: 'Order Confirmed',
+      rawTs: order.confirmedAt,
+    },
+    {
+      key: 'PREPARING',
+      matchStatuses: ['PREPARING'],
+      label: 'Preparing',
+      rawTs: order.preparingAt,
+    },
+    {
+      key: 'READY_FOR_DISPATCH',
+      matchStatuses: ['READY_FOR_DISPATCH'],
+      label: 'Ready for Dispatch',
+      rawTs: order.readyForDispatchAt,
+    },
+    {
+      key: useLegacyDispatchLabel ? 'DISPATCHED' : 'PICKED_UP',
+      matchStatuses: ['PICKED_UP', 'DISPATCHED'],
+      label: useLegacyDispatchLabel ? 'Dispatched' : 'Picked Up',
+      rawTs: order.pickedUpAt || order.dispatchedAt,
+    },
+    {
+      key: order.status === 'OUT_FOR_DELIVERY' ? 'OUT_FOR_DELIVERY' : 'IN_TRANSIT',
+      matchStatuses: ['IN_TRANSIT', 'OUT_FOR_DELIVERY'],
+      label: order.status === 'OUT_FOR_DELIVERY' ? 'Out for Delivery' : 'In Transit',
+      rawTs: order.outForDeliveryAt,
+    },
+    {
+      key: 'DELIVERED',
+      matchStatuses: ['DELIVERED'],
+      label: 'Delivered',
+      rawTs: order.deliveredAt,
+    },
+  ];
+
+  const coreIdx = stageDefs.findIndex((s) => s.matchStatuses.includes(order.status));
   const isExceptional = coreIdx === -1;
 
-  const steps: OrderTimelineStep[] = CORE_STAGES.map((stage, idx) => {
-    const rawTs = order[stage.tsField];
+  const steps: OrderTimelineStep[] = stageDefs.map((stage, idx) => {
+    const rawTs = stage.rawTs;
     const completed = isExceptional ? Boolean(rawTs) || idx === 0 : idx <= coreIdx;
     const current = !isExceptional && idx === coreIdx;
 
     let note: string | undefined;
-    if (stage.status === 'DISPATCHED' && (order.courierPartner || order.trackingId)) {
+    if (
+      (stage.key === 'DISPATCHED' || stage.key === 'PICKED_UP') &&
+      (order.courierPartner || order.trackingId)
+    ) {
       note = [
         order.courierPartner ? `Courier: ${order.courierPartner}` : '',
         order.trackingId ? `Tracking ID: ${order.trackingId}` : '',
@@ -571,7 +663,7 @@ export function buildOrderTrackingTimeline(order: {
         .filter(Boolean)
         .join(' · ');
     }
-    if (stage.status === 'DELIVERED' && completed) {
+    if (stage.key === 'DELIVERED' && completed) {
       const srcLabel =
         order.deliveryConfirmationSource === 'COURIER_CONFIRMED'
           ? 'Confirmed by Courier'
@@ -582,7 +674,7 @@ export function buildOrderTrackingTimeline(order: {
     }
 
     return {
-      key: stage.status,
+      key: stage.key,
       label: stage.label,
       timestamp: rawTs ? formatShortTs(rawTs) : completed ? 'Completed' : 'Pending',
       completed,
@@ -616,14 +708,34 @@ export interface ManufacturerOrderFilterOptions {
   status?: 'ALL' | CanonicalOrderStatus;
   pickleFilter?: string; // Exact product ID or product name substring ("Sort by Pickle")
   customerFilter?: string; // Customer profile name search ("Sort by Customer")
+  searchQuery?: string; // Order #, customer name/phone, pickle name, batch #, tracking ID
+  sortBy?: 'latest' | 'oldest' | 'order_id' | 'status' | 'pickle' | 'customer';
 }
 
+const STATUS_SORT_ORDER: Record<string, number> = {
+  NEW_ORDER: 1,
+  CONFIRMED: 2,
+  PREPARING: 3,
+  READY_FOR_DISPATCH: 4,
+  PICKED_UP: 5,
+  DISPATCHED: 5,
+  IN_TRANSIT: 6,
+  OUT_FOR_DELIVERY: 6,
+  DELIVERED: 7,
+  DELIVERY_FAILED: 8,
+  RETURN_REQUESTED: 9,
+  RETURNED: 10,
+  CANCELLED: 11,
+  REJECTED: 12,
+};
+
 /**
- * Filters & sorts Manufacturer customer orders newest-first.
+ * Filters & sorts Manufacturer customer orders (newest-first by default).
  * Supports:
  * 1. Sort by Pickle (matches any order containing that pickle, including multi-pickle orders)
  * 2. Sort by Customer (matches customer profile name)
- * 3. Status filter + combined intersection when both Pickle and Customer filters are active
+ * 3. Search across Order ID, Customer, Pickle, Batch Number, and Tracking ID
+ * 4. Explicit sort modes (latest, oldest, order_id, status, pickle, customer)
  */
 export function filterManufacturerCustomerOrders(
   orders: ManagedCustomerOrder[],
@@ -632,11 +744,23 @@ export function filterManufacturerCustomerOrders(
   const statusFilter = filters.status && filters.status !== 'ALL' ? filters.status : null;
   const pickleNeedle = String(filters.pickleFilter ?? '').trim().toLowerCase();
   const customerNeedle = String(filters.customerFilter ?? '').trim().toLowerCase();
+  const searchNeedle = String(filters.searchQuery ?? '').trim().toLowerCase();
+  const sortBy = filters.sortBy || 'latest';
 
   return orders
     .filter((order) => {
-      if (statusFilter && order.status !== statusFilter) {
-        return false;
+      if (statusFilter) {
+        if (statusFilter === 'IN_TRANSIT') {
+          if (
+            order.status !== 'IN_TRANSIT' &&
+            order.status !== 'OUT_FOR_DELIVERY' &&
+            order.status !== 'DISPATCHED'
+          ) {
+            return false;
+          }
+        } else if (order.status !== statusFilter) {
+          return false;
+        }
       }
       if (pickleNeedle) {
         const hasPickle = order.items.some(
@@ -654,9 +778,55 @@ export function filterManufacturerCustomerOrders(
           order.orderNumber.toLowerCase().includes(customerNeedle);
         if (!matchesCustomer) return false;
       }
+      if (searchNeedle) {
+        const matchesOrder =
+          order.orderNumber.toLowerCase().includes(searchNeedle) ||
+          order.id.toLowerCase().includes(searchNeedle) ||
+          order.customerName.toLowerCase().includes(searchNeedle) ||
+          order.customerPhone.toLowerCase().includes(searchNeedle) ||
+          order.trackingId.toLowerCase().includes(searchNeedle) ||
+          order.courierPartner.toLowerCase().includes(searchNeedle) ||
+          order.items.some(
+            (it) =>
+              it.name.toLowerCase().includes(searchNeedle) ||
+              String(it.batchNumber ?? '').toLowerCase().includes(searchNeedle)
+          ) ||
+          (order.batchAllocations ?? []).some((a) =>
+            a.batchCode.toLowerCase().includes(searchNeedle)
+          );
+        if (!matchesOrder) return false;
+      }
       return true;
     })
-    .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
+    .sort((a, b) => {
+      switch (sortBy) {
+        case 'oldest':
+          return Date.parse(a.createdAt || '') - Date.parse(b.createdAt || '');
+        case 'order_id':
+          return a.orderNumber.localeCompare(b.orderNumber);
+        case 'status': {
+          const rankDiff = (STATUS_SORT_ORDER[a.status] ?? 99) - (STATUS_SORT_ORDER[b.status] ?? 99);
+          return rankDiff !== 0
+            ? rankDiff
+            : Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '');
+        }
+        case 'pickle': {
+          const nameDiff = (a.items[0]?.name || '').localeCompare(b.items[0]?.name || '');
+          return nameDiff !== 0
+            ? nameDiff
+            : Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '');
+        }
+        case 'customer': {
+          const custDiff = a.customerName.localeCompare(b.customerName);
+          return custDiff !== 0
+            ? custDiff
+            : Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '');
+        }
+        case 'latest':
+        default:
+          return Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '');
+      }
+    });
 }
 
 export function buildAuthoritativeInvoiceSnapshot(params: {
@@ -720,6 +890,7 @@ export function buildAuthoritativeInvoiceSnapshot(params: {
       quantity: item.quantity,
       unitPrice: item.unitPrice,
       lineTotal: item.lineTotal,
+      batchNumber: item.batchNumber ?? null,
     })),
     subtotal: params.subtotal,
     taxAmount: params.taxAmount,

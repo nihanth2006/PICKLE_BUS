@@ -11,10 +11,12 @@ import {
 import {
   formatWeightFromGrams,
   generateInvoiceNumber,
+  insertOrderStatusHistory,
   loadApprovedManufacturerDirectory,
   parseSizeWeightGrams,
   resolveCustomerProfileSnapshot,
   resolveProductManufacturerAssignments,
+  upsertDeduplicatedNotification,
 } from "../_shared/customerOrders.ts";
 
 type OrderStatus =
@@ -22,11 +24,15 @@ type OrderStatus =
   | "CONFIRMED"
   | "PREPARING"
   | "READY_FOR_DISPATCH"
+  | "PICKED_UP"
+  | "IN_TRANSIT"
   | "DISPATCHED"
   | "OUT_FOR_DELIVERY"
   | "DELIVERED"
   | "CANCELLED"
   | "REJECTED"
+  | "DELIVERY_FAILED"
+  | "RETURN_REQUESTED"
   | "RETURNED";
 
 const STATUS_LABELS: Record<OrderStatus, string> = {
@@ -34,11 +40,15 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
   CONFIRMED: "Confirmed",
   PREPARING: "Preparing",
   READY_FOR_DISPATCH: "Ready for Dispatch",
+  PICKED_UP: "Picked Up",
+  IN_TRANSIT: "In Transit",
   DISPATCHED: "Dispatched",
-  OUT_FOR_DELIVERY: "Out for Delivery",
+  OUT_FOR_DELIVERY: "In Transit",
   DELIVERED: "Delivered",
   CANCELLED: "Cancelled",
   REJECTED: "Rejected",
+  DELIVERY_FAILED: "Delivery Failed",
+  RETURN_REQUESTED: "Return Requested",
   RETURNED: "Returned",
 };
 
@@ -52,19 +62,26 @@ function normalizeOrderStatus(raw: unknown): OrderStatus {
       return "NEW_ORDER";
     case "CONFIRMED":
     case "ACCEPTED":
+    case "SUCCESS":
       return "CONFIRMED";
     case "PREPARING":
     case "PACKING":
+    case "PACKED":
     case "PROCESSING":
       return "PREPARING";
     case "READY":
     case "READY_FOR_DISPATCH":
       return "READY_FOR_DISPATCH";
+    case "PICKED_UP":
+    case "PICKEDUP":
+      return "PICKED_UP";
+    case "IN_TRANSIT":
+    case "INTRANSIT":
+      return "IN_TRANSIT";
     case "DISPATCHED":
     case "SHIPPED":
       return "DISPATCHED";
     case "OUT_FOR_DELIVERY":
-    case "IN_TRANSIT":
       return "OUT_FOR_DELIVERY";
     case "DELIVERED":
     case "COMPLETED":
@@ -74,6 +91,10 @@ function normalizeOrderStatus(raw: unknown): OrderStatus {
       return "CANCELLED";
     case "REJECTED":
       return "REJECTED";
+    case "DELIVERY_FAILED":
+      return "DELIVERY_FAILED";
+    case "RETURN_REQUESTED":
+      return "RETURN_REQUESTED";
     case "RETURNED":
       return "RETURNED";
     default:
@@ -91,7 +112,7 @@ function validateOrderStatusTransition(params: {
   actorRole: "customer" | "manufacturer" | "admin";
   deliveryConfirmationSource?: string;
 }): { allowed: boolean; error?: string; shouldFinalizeStock?: boolean; shouldReleaseStock?: boolean } {
-  const { fromStatus, toStatus, actorRole } = params;
+  const { fromStatus, toStatus, actorRole, deliveryConfirmationSource } = params;
   if (fromStatus === toStatus) {
     return { allowed: false, error: `Order is already in ${getOrderStatusLabel(toStatus)} state.` };
   }
@@ -115,10 +136,14 @@ function validateOrderStatusTransition(params: {
     NEW_ORDER: ["CONFIRMED", "REJECTED", "CANCELLED"],
     CONFIRMED: ["PREPARING", "CANCELLED"],
     PREPARING: ["READY_FOR_DISPATCH", "CANCELLED"],
-    READY_FOR_DISPATCH: ["DISPATCHED", "CANCELLED"],
-    DISPATCHED: ["OUT_FOR_DELIVERY", "DELIVERED"],
-    OUT_FOR_DELIVERY: ["DELIVERED"],
-    DELIVERED: [],
+    READY_FOR_DISPATCH: ["PICKED_UP", "DISPATCHED", "CANCELLED"],
+    PICKED_UP: ["IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERY_FAILED"],
+    DISPATCHED: ["IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERY_FAILED"],
+    IN_TRANSIT: ["DELIVERED", "DELIVERY_FAILED"],
+    OUT_FOR_DELIVERY: ["DELIVERED", "DELIVERY_FAILED"],
+    DELIVERY_FAILED: ["IN_TRANSIT", "OUT_FOR_DELIVERY", "RETURNED"],
+    DELIVERED: ["RETURN_REQUESTED"],
+    RETURN_REQUESTED: ["RETURNED"],
     CANCELLED: [],
     REJECTED: [],
     RETURNED: [],
@@ -127,61 +152,192 @@ function validateOrderStatusTransition(params: {
   if (!allowedMap[fromStatus]?.includes(toStatus)) {
     return {
       allowed: false,
-      error: `Invalid status transition from ${getOrderStatusLabel(fromStatus)} to ${getOrderStatusLabel(toStatus)}.`,
+      error: `Invalid status transition from ${getOrderStatusLabel(fromStatus)} to ${getOrderStatusLabel(toStatus)}. Stages cannot be skipped.`,
     };
+  }
+
+  if (toStatus === "DELIVERED") {
+    const src = String(deliveryConfirmationSource ?? "").trim().toUpperCase();
+    if (src !== "MANUFACTURER_DIRECT" && src !== "COURIER_CONFIRMED") {
+      return {
+        allowed: false,
+        error: "Delivery confirmation source (Manufacturer Direct or Courier Confirmed) is required.",
+      };
+    }
   }
 
   return {
     allowed: true,
-    shouldFinalizeStock: toStatus === "DISPATCHED" || toStatus === "DELIVERED",
+    shouldFinalizeStock:
+      toStatus === "PICKED_UP" || toStatus === "DISPATCHED" || toStatus === "DELIVERED",
     shouldReleaseStock: toStatus === "CANCELLED" || toStatus === "REJECTED",
   };
 }
 
 function buildOrderTrackingTimeline(input: Record<string, any>) {
   const status = normalizeOrderStatus(input.status);
+  const useLegacyDispatched =
+    status === "DISPATCHED" || (Boolean(input.dispatchedAt) && !input.pickedUpAt && status !== "PICKED_UP");
   const steps = [
-    { key: "NEW_ORDER", label: "Order Placed", ts: input.createdAt },
-    { key: "CONFIRMED", label: "Confirmed by Manufacturer", ts: input.confirmedAt },
-    { key: "PREPARING", label: "Preparing & Packing", ts: input.preparingAt },
+    { key: "NEW_ORDER", label: "New Order", ts: input.createdAt },
+    { key: "CONFIRMED", label: "Confirmed", ts: input.confirmedAt },
+    { key: "PREPARING", label: "Preparing", ts: input.preparingAt },
     { key: "READY_FOR_DISPATCH", label: "Ready for Dispatch", ts: input.readyForDispatchAt },
-    { key: "DISPATCHED", label: "Dispatched", ts: input.dispatchedAt },
-    { key: "OUT_FOR_DELIVERY", label: "Out for Delivery", ts: input.outForDeliveryAt },
+    {
+      key: useLegacyDispatched ? "DISPATCHED" : "PICKED_UP",
+      label: useLegacyDispatched ? "Dispatched" : "Picked Up",
+      ts: input.pickedUpAt || input.dispatchedAt,
+    },
+    { key: "IN_TRANSIT", label: "In Transit", ts: input.outForDeliveryAt },
     { key: "DELIVERED", label: "Delivered", ts: input.deliveredAt },
   ];
-  const orderIndex = steps.findIndex((s) => s.key === status);
-  if (status === "CANCELLED" || status === "REJECTED" || status === "RETURNED") {
-    return [
-      { label: "Order Placed", timestamp: String(input.createdAt || "").slice(0, 16), completed: true, current: false },
-      {
-        label: getOrderStatusLabel(status),
-        timestamp: String(input.cancelledAt || input.rejectedAt || input.returnedAt || "").slice(0, 16),
-        completed: true,
-        current: true,
-      },
-    ];
+
+  const mappedStatus =
+    status === "DISPATCHED"
+      ? useLegacyDispatched
+        ? "DISPATCHED"
+        : "PICKED_UP"
+      : status === "OUT_FOR_DELIVERY"
+      ? "IN_TRANSIT"
+      : status;
+
+  const orderIndex = steps.findIndex((s) => s.key === mappedStatus);
+  const isExceptional = orderIndex === -1;
+
+  const timeline = steps.map((s, idx) => {
+    const completed = isExceptional ? Boolean(s.ts) || idx === 0 : orderIndex >= idx;
+    const current = !isExceptional && orderIndex === idx;
+    let note: string | undefined;
+    if ((s.key === "PICKED_UP" || s.key === "DISPATCHED") && (input.courierPartner || input.trackingId)) {
+      note = [
+        input.courierPartner ? `Courier: ${input.courierPartner}` : "",
+        input.trackingId ? `Tracking ID: ${input.trackingId}` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    }
+    if (s.key === "DELIVERED" && completed && (input.deliveryConfirmationSource || input.deliveryProofNote)) {
+      note = [input.deliveryConfirmationSource, input.deliveryProofNote].filter(Boolean).join(" · ");
+    }
+    return {
+      key: s.key,
+      label: s.label,
+      timestamp: s.ts ? String(s.ts).slice(0, 16) : completed ? "Completed" : "Pending",
+      completed,
+      current,
+      ...(note ? { note } : {}),
+    };
+  });
+
+  if (isExceptional) {
+    const exceptTs =
+      status === "CANCELLED"
+        ? input.cancelledAt
+        : status === "REJECTED"
+        ? input.rejectedAt
+        : status === "RETURNED"
+        ? input.returnedAt
+        : null;
+    timeline.push({
+      key: status,
+      label: getOrderStatusLabel(status),
+      timestamp: exceptTs ? String(exceptTs).slice(0, 16) : "Recorded",
+      completed: true,
+      current: true,
+    });
   }
-  return steps.map((s, idx) => ({
-    label: s.label,
-    timestamp: s.ts ? String(s.ts).slice(0, 16) : "",
-    completed: orderIndex >= idx,
-    current: orderIndex === idx,
-  }));
+
+  return timeline;
 }
 
 function roundKg(v: number): number {
   return Math.round(v * 1000) / 1000;
 }
 
-function hydrateManagedOrderRow(row: any, mfgDirectory: Map<string, any>, fallbackMfg?: any) {
-  const rawItems = Array.isArray(row.items) ? row.items : [];
-  const items = rawItems.map((it: any) => {
+function hydrateManagedOrderRow(
+  row: any,
+  mfgDirectory: Map<string, any>,
+  fallbackMfg?: any,
+  dbOrderItems?: any[],
+  batchAllocations?: any[],
+  statusHistory?: any[]
+) {
+  const jsonItems = Array.isArray(row.items) ? row.items : [];
+  let sourceItems: any[] = jsonItems;
+  if (Array.isArray(dbOrderItems) && dbOrderItems.length > 0) {
+    const dbMapped = dbOrderItems.map((oi: any) => {
+      const matchedJson = jsonItems.find(
+        (ji: any) =>
+          String(ji.productId ?? ji.product_id ?? "") === String(oi.product_id ?? "") &&
+          String(ji.sizeLabel ?? ji.size_label ?? "500 g") === String(oi.size_label ?? "500 g")
+      );
+      return {
+        productId: String(oi.product_id ?? ""),
+        name: String(oi.product_name || matchedJson?.name || "Pickle"),
+        maker: String(oi.maker || matchedJson?.maker || "MA INTI PACHALLU"),
+        sizeLabel: String(oi.size_label || matchedJson?.sizeLabel || "500 g"),
+        weightGrams: Number(
+          oi.weight_grams ||
+            matchedJson?.weightGrams ||
+            parseSizeWeightGrams(oi.size_label || "500 g")
+        ),
+        unitPrice: Number(oi.unit_price ?? matchedJson?.unitPrice ?? 0),
+        quantity: Number(oi.quantity ?? matchedJson?.quantity ?? 1),
+        lineTotal: Number(
+          oi.item_subtotal ||
+            matchedJson?.lineTotal ||
+            Number(oi.unit_price ?? 0) * Number(oi.quantity ?? 1)
+        ),
+        image: String(oi.image || matchedJson?.image || ""),
+        manufacturerId: oi.manufacturer_id || matchedJson?.manufacturerId || row.manufacturer_id || null,
+        batchId: oi.batch_id ? String(oi.batch_id) : matchedJson?.batchId ?? null,
+        batchNumber: oi.batch_number ? String(oi.batch_number) : matchedJson?.batchNumber ?? null,
+        preservationRecordId: oi.preservation_record_id
+          ? String(oi.preservation_record_id)
+          : matchedJson?.preservationRecordId ?? null,
+        itemStatus: oi.item_status ? String(oi.item_status) : undefined,
+      };
+    });
+    const extraJsonItems = jsonItems.filter(
+      (ji: any) =>
+        !dbOrderItems.some(
+          (oi: any) =>
+            String(oi.product_id ?? "") === String(ji.productId ?? ji.product_id ?? "") &&
+            String(oi.size_label ?? "500 g") === String(ji.sizeLabel ?? ji.size_label ?? "500 g")
+        )
+    );
+    sourceItems = [...dbMapped, ...extraJsonItems];
+  }
+
+  const allocs = Array.isArray(batchAllocations) ? batchAllocations : [];
+
+  const items = sourceItems.map((it: any) => {
     const qty = Math.max(1, Math.floor(Number(it.quantity ?? 1)));
     const unitPrice = Math.max(0, Math.round(Number(it.unitPrice ?? it.unit_price ?? 0)));
     const sizeLabel = String(it.sizeLabel ?? it.size_label ?? "500 g");
     const weightGrams = Number(it.weightGrams ?? it.weight_grams ?? parseSizeWeightGrams(sizeLabel));
+    const pid = String(it.productId ?? it.product_id ?? "");
+    const matchingAlloc = allocs.find(
+      (a: any) =>
+        a.allocationStatus !== "RESTORED" &&
+        a.allocationStatus !== "CANCELLED" &&
+        (String(a.productId) === pid ||
+          String(a.productName || "").toLowerCase() === String(it.name || it.product_name || "").toLowerCase())
+    );
+    const resolvedBatchNum =
+      it.batchNumber ||
+      it.batch_number ||
+      matchingAlloc?.batchCode ||
+      null;
+    const resolvedBatchId =
+      it.batchId ||
+      it.batch_id ||
+      matchingAlloc?.productionBatchId ||
+      matchingAlloc?.preservationRecordId ||
+      null;
+
     return {
-      productId: String(it.productId ?? it.product_id ?? ""),
+      productId: pid,
       name: String(it.name ?? it.product_name ?? "Pickle"),
       maker: String(it.maker ?? "MA INTI PACHALLU"),
       sizeLabel,
@@ -191,6 +347,11 @@ function hydrateManagedOrderRow(row: any, mfgDirectory: Map<string, any>, fallba
       lineTotal: Number(it.lineTotal ?? it.item_subtotal ?? unitPrice * qty),
       image: String(it.image ?? ""),
       manufacturerId: it.manufacturerId ?? it.manufacturer_id ?? row.manufacturer_id ?? null,
+      batchId: resolvedBatchId ? String(resolvedBatchId) : null,
+      batchNumber: resolvedBatchNum ? String(resolvedBatchNum) : null,
+      preservationRecordId:
+        it.preservationRecordId || it.preservation_record_id || matchingAlloc?.preservationRecordId || null,
+      itemStatus: it.itemStatus ? String(it.itemStatus) : undefined,
     };
   });
 
@@ -242,6 +403,7 @@ function hydrateManagedOrderRow(row: any, mfgDirectory: Map<string, any>, fallba
     confirmedAt: row.confirmed_at ?? null,
     preparingAt: row.preparing_at ?? null,
     readyForDispatchAt: row.ready_for_dispatch_at ?? null,
+    pickedUpAt: row.picked_up_at ?? null,
     dispatchedAt: row.dispatched_at ?? null,
     outForDeliveryAt: row.out_for_delivery_at ?? null,
     deliveredAt: row.delivered_at ?? null,
@@ -254,14 +416,106 @@ function hydrateManagedOrderRow(row: any, mfgDirectory: Map<string, any>, fallba
       confirmedAt: row.confirmed_at,
       preparingAt: row.preparing_at,
       readyForDispatchAt: row.ready_for_dispatch_at,
+      pickedUpAt: row.picked_up_at,
       dispatchedAt: row.dispatched_at,
       outForDeliveryAt: row.out_for_delivery_at,
       deliveredAt: row.delivered_at,
       cancelledAt: row.cancelled_at,
       rejectedAt: row.rejected_at,
       returnedAt: row.returned_at,
+      courierPartner: row.courier_partner,
+      trackingId: row.tracking_id,
+      deliveryConfirmationSource: row.delivery_confirmation_source,
+      deliveryProofNote: row.delivery_proof_note,
     }),
+    batchAllocations: allocs,
+    ...(Array.isArray(statusHistory) ? { statusHistory } : {}),
   };
+}
+
+function projectOrderForManufacturer(
+  hydrated: any,
+  callerId: string,
+  isPrimaryMfg: boolean,
+  mfgDirectory: Map<string, any>
+) {
+  const allItems: any[] = Array.isArray(hydrated.items) ? hydrated.items : [];
+  const hasMultipleMfgs =
+    new Set(allItems.map((i) => String(i.manufacturerId || "")).filter(Boolean)).size > 1;
+
+  if (!hasMultipleMfgs) {
+    return hydrated;
+  }
+
+  const mfgItems = allItems.filter(
+    (it) =>
+      String(it.manufacturerId || "") === callerId ||
+      (!it.manufacturerId && isPrimaryMfg)
+  );
+  if (mfgItems.length === 0) return hydrated;
+
+  const mfgSubtotal = mfgItems.reduce((s, it) => s + Number(it.lineTotal ?? 0), 0);
+  const totalWeightGrams = mfgItems.reduce(
+    (s, it) => s + Number(it.weightGrams ?? 500) * Number(it.quantity ?? 1),
+    0
+  );
+  const mfgInfo = mfgDirectory.get(callerId);
+  const ownedAllocations = (hydrated.batchAllocations ?? []).filter((a: any) =>
+    mfgItems.some((it) => it.productId === a.productId)
+  );
+
+  return {
+    ...hydrated,
+    manufacturerId: callerId,
+    manufacturerName: mfgInfo?.businessName || hydrated.manufacturerName,
+    items: mfgItems,
+    subtotal: mfgSubtotal,
+    total: mfgSubtotal,
+    totalWeightGrams,
+    totalWeightLabel: formatWeightFromGrams(totalWeightGrams),
+    batchAllocations: ownedAllocations,
+  };
+}
+
+async function loadOrderItemsForOrders(supabaseAdmin: any, orderIds: string[]) {
+  const map = new Map<string, any[]>();
+  const cleanIds = Array.from(new Set(orderIds.filter(Boolean)));
+  if (cleanIds.length === 0) return map;
+  const { data, error } = await supabaseAdmin
+    .from("order_items")
+    .select("*")
+    .in("order_id", cleanIds)
+    .order("created_at", { ascending: true });
+  if (error || !Array.isArray(data)) return map;
+  for (const row of data) {
+    const oid = String(row.order_id ?? "");
+    if (!oid) continue;
+    const list = map.get(oid) ?? [];
+    list.push(row);
+    map.set(oid, list);
+  }
+  return map;
+}
+
+async function loadOrderStatusHistoryForOrder(supabaseAdmin: any, orderId: string) {
+  if (!orderId) return [];
+  const { data, error } = await supabaseAdmin
+    .from("new_order_status_history")
+    .select("*")
+    .eq("order_id", orderId)
+    .order("changed_at", { ascending: true });
+  if (error || !Array.isArray(data)) return [];
+  return data.map((h: any) => ({
+    id: String(h.id),
+    orderId: String(h.order_id),
+    orderItemId: h.order_item_id ? String(h.order_item_id) : null,
+    previousStatus: h.previous_status ? String(h.previous_status) : null,
+    newStatus: String(h.new_status),
+    changedByUserId: h.changed_by_user_id ? String(h.changed_by_user_id) : null,
+    changedByRole: String(h.changed_by_role || "system"),
+    changedAt: String(h.changed_at || ""),
+    notes: String(h.notes || ""),
+  }));
 }
 
 async function loadBatchAllocationsForOrders(supabaseAdmin: any, orderIds: string[]) {
@@ -300,6 +554,99 @@ async function loadBatchAllocationsForOrders(supabaseAdmin: any, orderIds: strin
     map.set(mapped.orderId, list);
   }
   return map;
+}
+
+async function loadManufacturerAvailableBatches(supabaseAdmin: any, manufacturerUserId: string, isSuperAdmin: boolean) {
+  const batches: Array<{
+    batchId: string;
+    batchNumber: string;
+    preservationRecordId: string | null;
+    productId: string;
+    productName: string;
+    source: "preservation" | "production_batches" | "new_production_batches";
+    status: string;
+    availableKg: number | null;
+    date: string;
+  }> = [];
+
+  const [presRes, prodBatchRes, newProdBatchRes] = await Promise.all([
+    isSuperAdmin
+      ? supabaseAdmin.from("new_preservation_records").select("*").order("preservation_start_date", { ascending: true })
+      : supabaseAdmin
+          .from("new_preservation_records")
+          .select("*")
+          .eq("manufacturer_id", manufacturerUserId)
+          .order("preservation_start_date", { ascending: true }),
+    isSuperAdmin
+      ? supabaseAdmin.from("production_batches").select("*").order("created_at", { ascending: false })
+      : supabaseAdmin
+          .from("production_batches")
+          .select("*")
+          .eq("owner_id", manufacturerUserId)
+          .order("created_at", { ascending: false }),
+    supabaseAdmin.from("new_production_batches").select("*").order("created_at", { ascending: false }),
+  ]);
+
+  const seenCodes = new Set<string>();
+  if (!presRes.error && Array.isArray(presRes.data)) {
+    for (const pr of presRes.data) {
+      const code = String(pr.preservation_batch_code || pr.batch_id || pr.id || "").trim();
+      if (!code || String(pr.fifo_status || "").toUpperCase() === "CANCELLED") continue;
+      seenCodes.add(code);
+      batches.push({
+        batchId: String(pr.batch_id || pr.id),
+        batchNumber: code,
+        preservationRecordId: String(pr.id),
+        productId: String(pr.product_id || ""),
+        productName: String(pr.product_name || "Pickle"),
+        source: "preservation",
+        status: String(pr.fifo_status || pr.maturation_status || "RELEASED"),
+        availableKg: pr.available_quantity_kg != null ? Number(pr.available_quantity_kg) : null,
+        date: String(pr.preservation_start_date || pr.created_at || "").slice(0, 10),
+      });
+    }
+  }
+
+  if (!prodBatchRes.error && Array.isArray(prodBatchRes.data)) {
+    for (const pb of prodBatchRes.data) {
+      const code = String(pb.id || "").trim();
+      if (!code || seenCodes.has(code)) continue;
+      seenCodes.add(code);
+      batches.push({
+        batchId: code,
+        batchNumber: code,
+        preservationRecordId: null,
+        productId: String(pb.product_id || ""),
+        productName: String(pb.product_name || "Pickle"),
+        source: "production_batches",
+        status: String(pb.status || "ACTIVE"),
+        availableKg: pb.actual_kg != null ? Number(pb.actual_kg) : Number(pb.target_kg ?? 0),
+        date: String(pb.started_at || pb.created_at || "").slice(0, 10),
+      });
+    }
+  }
+
+  if (!newProdBatchRes.error && Array.isArray(newProdBatchRes.data)) {
+    for (const npb of newProdBatchRes.data) {
+      const code = String(npb.batch_id || npb.id || "").trim();
+      if (!code || seenCodes.has(code)) continue;
+      // If verified_by exists and isn't caller (unless superAdmin or no owner column), filter safely when possible
+      seenCodes.add(code);
+      batches.push({
+        batchId: String(npb.batch_id || npb.id),
+        batchNumber: code,
+        preservationRecordId: null,
+        productId: String(npb.product_id || ""),
+        productName: String(npb.pickle_name || "Pickle"),
+        source: "new_production_batches",
+        status: String(npb.status || "VERIFIED_AND_STARTED"),
+        availableKg: null,
+        date: String(npb.verified_date || npb.created_at || "").slice(0, 10),
+      });
+    }
+  }
+
+  return batches;
 }
 
 async function generateInvoicePdfBytes(invoice: Record<string, any>): Promise<Uint8Array> {
@@ -371,7 +718,9 @@ async function generateInvoicePdfBytes(invoice: Record<string, any>): Promise<Ui
 }
 
 function buildInvoiceSnapshot(order: any, mfgInfo: any) {
-  const paid = String(order.paymentStatus || "").toUpperCase() === "SUCCESS" || String(order.paymentStatus || "").toUpperCase() === "PAID";
+  const paid =
+    String(order.paymentStatus || "").toUpperCase() === "SUCCESS" ||
+    String(order.paymentStatus || "").toUpperCase() === "PAID";
   return {
     invoiceNumber: order.invoiceNumber,
     orderId: order.id,
@@ -398,6 +747,7 @@ function buildInvoiceSnapshot(order: any, mfgInfo: any) {
       quantity: it.quantity,
       unitPrice: it.unitPrice,
       lineTotal: it.lineTotal,
+      ...(it.batchNumber ? { batchNumber: it.batchNumber } : {}),
     })),
     subtotal: order.subtotal,
     taxAmount: order.tax,
@@ -413,44 +763,21 @@ function buildInvoiceSnapshot(order: any, mfgInfo: any) {
   };
 }
 
-async function upsertNotification(
-  supabaseAdmin: any,
-  payload: {
-    userId: string;
-    role: string;
-    icon: string;
-    title: string;
-    body: string;
-    targetRoute: string;
-    eventKey: string;
-  }
-) {
-  if (!payload.userId) return;
-  const nowLabel = new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
-  const digestBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(payload.eventKey));
-  const hex = Array.from(new Uint8Array(digestBuf))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("")
-    .slice(0, 14);
-  const fullRow = {
-    id: `N-${hex}`,
-    user_id: payload.userId,
-    role: payload.role,
-    icon: payload.icon,
-    title: payload.title,
-    body: payload.body,
-    time_label: nowLabel,
-    target_route: payload.targetRoute,
-    unread: true,
-    event_key: payload.eventKey,
+function buildManufacturerSummary(orders: any[]) {
+  return {
+    totalOrders: orders.length,
+    newOrders: orders.filter((o) => o.status === "NEW_ORDER").length,
+    confirmed: orders.filter((o) => o.status === "CONFIRMED").length,
+    preparing: orders.filter((o) => o.status === "PREPARING").length,
+    readyForDispatch: orders.filter((o) => o.status === "READY_FOR_DISPATCH").length,
+    pickedUp: orders.filter((o) => o.status === "PICKED_UP" || o.status === "DISPATCHED").length,
+    inTransit: orders.filter((o) => o.status === "IN_TRANSIT" || o.status === "OUT_FOR_DELIVERY").length,
+    delivered: orders.filter((o) => o.status === "DELIVERED").length,
+    cancelled: orders.filter((o) => ["CANCELLED", "REJECTED", "RETURNED"].includes(o.status)).length,
+    inProgress: orders.filter((o) =>
+      ["CONFIRMED", "PREPARING", "READY_FOR_DISPATCH"].includes(o.status)
+    ).length,
   };
-  const { error } = await supabaseAdmin
-    .from("notifications")
-    .upsert(fullRow, { onConflict: "id", ignoreDuplicates: true });
-  if (error && isIgnorableSchemaError(error)) {
-    const { event_key: _ignored, ...legacyRow } = fullRow;
-    await supabaseAdmin.from("notifications").upsert(legacyRow, { onConflict: "id", ignoreDuplicates: true });
-  }
 }
 
 Deno.serve(async (req: Request) => {
@@ -469,7 +796,7 @@ Deno.serve(async (req: Request) => {
     .toLowerCase();
 
   try {
-    // 1. Place Customer Order (COD / Direct)
+    // 1. Place Customer Order (Single order preserving multi-manufacturer items via order_items)
     if (action === "place") {
       const rawItems = Array.isArray(body.items) ? body.items : [];
       const address = String(body.address ?? "").trim().slice(0, 600);
@@ -501,11 +828,11 @@ Deno.serve(async (req: Request) => {
       const [{ data: catalogRows }, { data: lotRows }] = await Promise.all([
         supabaseAdmin
           .from("customer_products")
-          .select("id, name, maker, weight_label, price, image, image_url, is_available, manual_out_of_stock")
+          .select("*")
           .in("id", productIds),
         supabaseAdmin
           .from("finished_inventory_lots")
-          .select("product_id, accepted_jars, reserved_jars, sold_jars, published_to_customer_shop, expiry_date, release_status")
+          .select("*")
           .in("product_id", productIds),
       ]);
 
@@ -517,9 +844,10 @@ Deno.serve(async (req: Request) => {
         if (!pid) continue;
         const entry = lotStatsByProduct.get(pid) || { hasLots: false, sellableJars: 0 };
         entry.hasLots = true;
-        const published = lot.published_to_customer_shop !== false;
+        const published = lot.published_to_customer_shop !== false && lot.published_to_shop !== false;
         const notExpired = !lot.expiry_date || String(lot.expiry_date) >= todayIso;
-        const released = !lot.release_status || String(lot.release_status).toUpperCase() === "RELEASED";
+        const releaseStr = String(lot.release_status ?? lot.status ?? "").toUpperCase();
+        const released = !releaseStr || releaseStr === "RELEASED" || releaseStr === "PUBLISHED";
         if (published && notExpired && released) {
           const remaining = Math.max(
             0,
@@ -535,6 +863,7 @@ Deno.serve(async (req: Request) => {
         productIds
       );
 
+      const allOrderItems: any[] = [];
       const itemsByMfg = new Map<string, any[]>();
       const requestedQtyByProduct = new Map<string, number>();
       const unavailableItems: Array<{ productId: string; name: string; reason: string }> = [];
@@ -588,7 +917,6 @@ Deno.serve(async (req: Request) => {
         const sizeLabel = String(it?.sizeLabel || cat?.weight_label || "500 g").trim();
         const weightGrams = parseSizeWeightGrams(sizeLabel);
 
-        // Strictly prefer authoritative server-side catalog pricing over client-submitted unitPrice
         let unitPrice = 0;
         if (cat && Number(cat.price) > 0) {
           const baseGrams = parseSizeWeightGrams(cat.weight_label || "500 g");
@@ -607,9 +935,7 @@ Deno.serve(async (req: Request) => {
           );
         }
 
-        const bucketKey = assignedMfg?.userId ?? "UNASSIGNED";
-        const list = itemsByMfg.get(bucketKey) ?? [];
-        list.push({
+        const normalizedItem = {
           productId: pid,
           name: itemName,
           maker: String(assignedMfg?.businessName || cat?.maker || it?.maker || "MA INTI PACHALLU"),
@@ -620,7 +946,13 @@ Deno.serve(async (req: Request) => {
           lineTotal: unitPrice * qty,
           image: String(it?.image || cat?.image || cat?.image_url || ""),
           manufacturerId: assignedMfg?.userId ?? null,
-        });
+          manufacturerProfileId: assignedMfg?.profileId ?? null,
+        };
+        allOrderItems.push(normalizedItem);
+
+        const bucketKey = assignedMfg?.userId ?? "UNASSIGNED";
+        const list = itemsByMfg.get(bucketKey) ?? [];
+        list.push(normalizedItem);
         itemsByMfg.set(bucketKey, list);
       }
 
@@ -644,154 +976,196 @@ Deno.serve(async (req: Request) => {
       const nowIso = new Date().toISOString();
       const dateLabel = nowIso.slice(0, 10);
       const expectedDate = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
-      const checkoutGroupId =
-        itemsByMfg.size > 1 ? `GRP-${Date.now()}-${Math.floor(100 + Math.random() * 899)}` : null;
 
-      const createdOrders: any[] = [];
-      let bucketIdx = 0;
+      const subtotal = allOrderItems.reduce((s, i) => s + i.lineTotal, 0);
+      const discount = promoCode.length > 0 ? Math.round(subtotal * 0.1) : 0;
+      const total = Math.max(0, subtotal - discount + deliveryCharge);
+      const orderNumber = `PP-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}${Math.floor(
+        10 + Math.random() * 89
+      )}`;
+      const orderId = orderNumber;
+      const invoiceNumber = generateInvoiceNumber(orderNumber);
 
-      const rollbackCreatedOrders = async (extraOrderId?: string) => {
-        const idsToRollback = [
-          ...createdOrders.map((o) => String(o.id)),
-          ...(extraOrderId ? [extraOrderId] : []),
-        ];
-        for (const rid of idsToRollback) {
+      const firstMfgId = allOrderItems[0]?.manufacturerId ?? primaryMfg?.userId ?? null;
+      const primaryOrderMfg = (firstMfgId && directory.get(firstMfgId)) || primaryMfg;
+
+      async function rollbackCreatedOrders(adminClient: any, createdOrderIds: string[]) {
+        for (const oid of createdOrderIds) {
           try {
-            await supabaseAdmin.rpc("new_release_order_stock", { p_order_id: rid });
+            await adminClient.rpc("new_release_order_stock", { p_order_id: oid });
           } catch {}
           try {
-            await supabaseAdmin.rpc("new_restore_fifo_allocations_on_cancel", { p_order_id: rid });
+            await adminClient.rpc("new_restore_fifo_allocations_on_cancel", { p_order_id: oid });
           } catch {}
           try {
-            await supabaseAdmin.from("order_items").delete().eq("order_id", rid);
+            await adminClient.from("order_items").delete().eq("order_id", oid);
           } catch {}
           try {
-            await supabaseAdmin.from("new_order_invoices").delete().eq("order_id", rid);
+            await adminClient.from("new_order_invoices").delete().eq("order_id", oid);
           } catch {}
           try {
-            await supabaseAdmin.from("customer_orders").delete().eq("id", rid);
+            await adminClient.from("customer_orders").delete().eq("id", oid);
           } catch {}
         }
+      }
+
+      const rollbackOrder = () => rollbackCreatedOrders(supabaseAdmin, [orderId]);
+
+      // Atomic FEFO stock reservation if RPC deployed
+      try {
+        const { data: resData, error: resErr } = await supabaseAdmin.rpc(
+          "new_reserve_order_stock_fefo",
+          {
+            p_order_id: orderId,
+            p_items: allOrderItems.map((i) => ({
+              product_id: i.productId,
+              size_label: i.sizeLabel,
+              quantity: i.quantity,
+            })),
+          }
+        );
+        if (!resErr && resData && typeof resData === "object" && (resData as any).ok === false) {
+          await rollbackOrder();
+          return jsonResponse(
+            { ok: false, code: "INSUFFICIENT_STOCK", error: String((resData as any).error || "Insufficient stock.") },
+            409
+          );
+        }
+      } catch {
+        // Non-fatal if FEFO RPC not deployed
+      }
+
+      const initialTimeline = buildOrderTrackingTimeline({ status: "NEW_ORDER", createdAt: nowIso });
+      const fullOrderPayload: Record<string, any> = {
+        id: orderId,
+        order_number: orderNumber,
+        user_id: callerId,
+        customer_profile_id: customerSnap.profileId,
+        customer_name: custName,
+        customer_phone: custPhone,
+        customer_email: custEmail,
+        manufacturer_id: primaryOrderMfg?.userId ?? null,
+        manufacturer_profile_id: primaryOrderMfg?.profileId ?? null,
+        date_label: dateLabel,
+        status: "NEW_ORDER",
+        expected_date: expectedDate,
+        items: allOrderItems,
+        subtotal,
+        delivery_charge: deliveryCharge,
+        discount,
+        tax: 0,
+        total,
+        address,
+        payment_method: paymentMethod,
+        payment_status: "PENDING",
+        invoice_number: invoiceNumber,
+        timeline: initialTimeline,
       };
 
-      for (const [mfgKey, bucketItems] of itemsByMfg.entries()) {
-        const subtotal = bucketItems.reduce((s, i) => s + i.lineTotal, 0);
-        const discount = promoCode.length > 0 ? Math.round(subtotal * 0.1) : 0;
-        const bucketDelivery = bucketIdx === 0 ? deliveryCharge : 0;
-        bucketIdx += 1;
-        const total = Math.max(0, subtotal - discount + bucketDelivery);
-        const orderNumber = `PP-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}${Math.floor(
-          10 + Math.random() * 89
-        )}`;
-        const orderId = orderNumber;
-        const invoiceNumber = generateInvoiceNumber(orderNumber);
-        const mfgInfo = mfgKey !== "UNASSIGNED" ? directory.get(mfgKey) || primaryMfg : primaryMfg;
+      let insertedRow: any = null;
+      const insRes = await supabaseAdmin
+        .from("customer_orders")
+        .insert(fullOrderPayload)
+        .select("*")
+        .maybeSingle();
 
-        // Atomic FEFO stock reservation if RPC deployed
-        try {
-          const { data: resData, error: resErr } = await supabaseAdmin.rpc(
-            "new_reserve_order_stock_fefo",
-            {
-              p_order_id: orderId,
-              p_items: bucketItems.map((i) => ({ product_id: i.productId, quantity: i.quantity })),
-            }
-          );
-          if (!resErr && resData && typeof resData === "object" && (resData as any).ok === false) {
-            await rollbackCreatedOrders();
-            return jsonResponse(
-              { ok: false, code: "INSUFFICIENT_STOCK", error: String((resData as any).error || "Insufficient stock.") },
-              409
-            );
-          }
-        } catch {
-          // Non-fatal if FEFO RPC not deployed
-        }
-
-        const initialTimeline = buildOrderTrackingTimeline({ status: "NEW_ORDER", createdAt: nowIso });
-        const fullOrderPayload: Record<string, any> = {
-          id: orderId,
-          order_number: orderNumber,
-          checkout_group_id: checkoutGroupId,
-          user_id: callerId,
-          customer_profile_id: callerId,
-          customer_name: custName,
-          customer_phone: custPhone,
-          customer_email: custEmail,
-          manufacturer_id: mfgInfo?.userId ?? null,
-          manufacturer_profile_id: mfgInfo?.profileId ?? null,
-          date_label: dateLabel,
-          status: "NEW_ORDER",
-          expected_date: expectedDate,
-          items: bucketItems,
-          subtotal,
-          delivery_charge: bucketDelivery,
-          discount,
-          tax: 0,
-          total,
-          address,
-          payment_method: paymentMethod,
-          payment_status: "PENDING",
-          invoice_number: invoiceNumber,
-          timeline: initialTimeline,
-        };
-
-        let insertedRow: any = null;
-        const insRes = await supabaseAdmin
+      if (!insRes.error && insRes.data) {
+        insertedRow = insRes.data;
+      } else if (insRes.error && (isIgnorableSchemaError(insRes.error) || /check constraint/i.test(insRes.error.message || ""))) {
+        const fbRes = await supabaseAdmin
           .from("customer_orders")
-          .insert(fullOrderPayload)
+          .insert({
+            id: orderId,
+            user_id: callerId,
+            date_label: dateLabel,
+            status: "PENDING",
+            expected_date: expectedDate,
+            items: allOrderItems,
+            subtotal,
+            discount,
+            tax: 0,
+            total,
+            address,
+            payment_method: paymentMethod,
+            timeline: initialTimeline,
+          })
           .select("*")
           .maybeSingle();
-
-        if (!insRes.error && insRes.data) {
-          insertedRow = insRes.data;
-        } else if (insRes.error && (isIgnorableSchemaError(insRes.error) || /check constraint/i.test(insRes.error.message || ""))) {
-          const fbRes = await supabaseAdmin
-            .from("customer_orders")
-            .insert({
-              id: orderId,
-              user_id: callerId,
-              date_label: dateLabel,
-              status: "PENDING",
-              expected_date: expectedDate,
-              items: bucketItems,
-              subtotal,
-              discount,
-              tax: 0,
-              total,
-              address,
-              payment_method: paymentMethod,
-              timeline: initialTimeline,
-            })
-            .select("*")
-            .maybeSingle();
-          if (fbRes.error) {
-            await rollbackCreatedOrders(orderId);
-            return jsonResponse({ ok: false, error: fbRes.error.message }, 500);
-          }
-          insertedRow = { ...fullOrderPayload, ...fbRes.data };
-        } else if (insRes.error) {
-          await rollbackCreatedOrders(orderId);
-          return jsonResponse({ ok: false, error: insRes.error.message }, 500);
+        if (fbRes.error) {
+          await rollbackOrder();
+          return jsonResponse({ ok: false, error: fbRes.error.message }, 500);
         }
+        insertedRow = { ...fullOrderPayload, ...fbRes.data };
+      } else if (insRes.error) {
+        await rollbackOrder();
+        return jsonResponse({ ok: false, error: insRes.error.message }, 500);
+      }
 
-        // Persist normalized order_items rows (non-fatal if schema differs)
-        try {
+      // Persist full normalized order_items with per-item manufacturer attribution (catalog-backed products only)
+      const catalogBackedItems = allOrderItems.filter((it) => catalogMap.has(it.productId));
+      const fullItemRows = catalogBackedItems.map((it) => ({
+        order_id: orderId,
+        product_id: it.productId,
+        product_name: it.name,
+        maker: it.maker,
+        size_label: it.sizeLabel,
+        unit_price: it.unitPrice,
+        quantity: it.quantity,
+        image: it.image,
+        manufacturer_id: it.manufacturerId,
+        manufacturer_profile_id: it.manufacturerProfileId ?? it.manufacturerId,
+        weight_grams: it.weightGrams,
+        item_subtotal: it.lineTotal,
+        item_status: "NEW_ORDER",
+      }));
+      const { error: oiErr } =
+        fullItemRows.length > 0
+          ? await supabaseAdmin.from("order_items").insert(fullItemRows)
+          : { error: null };
+      if (oiErr && isIgnorableSchemaError(oiErr)) {
+        const compatItemRows = catalogBackedItems.map((it) => ({
+          order_id: orderId,
+          product_id: it.productId,
+          product_name: it.name,
+          maker: it.maker,
+          size_label: it.sizeLabel,
+          unit_price: it.unitPrice,
+          quantity: it.quantity,
+          image: it.image,
+          manufacturer_id: it.manufacturerId,
+          weight_grams: it.weightGrams,
+          item_subtotal: it.lineTotal,
+        }));
+        const { error: oiCompatErr } = await supabaseAdmin.from("order_items").insert(compatItemRows);
+        if (oiCompatErr && isIgnorableSchemaError(oiCompatErr)) {
           await supabaseAdmin.from("order_items").insert(
-            bucketItems.map((it) => ({
+            catalogBackedItems.map((it) => ({
               order_id: orderId,
               product_id: it.productId,
               product_name: it.name,
+              maker: it.maker,
               size_label: it.sizeLabel,
               unit_price: it.unitPrice,
               quantity: it.quantity,
-              item_subtotal: it.lineTotal,
+              image: it.image,
             }))
           );
-        } catch {
-          // Non-fatal schema tolerance
         }
+      }
 
-        // Atomic FIFO preservation batch allocation via RPC
+      // Log initial status history entry
+      await insertOrderStatusHistory(supabaseAdmin, {
+        orderId,
+        previousStatus: null,
+        newStatus: "NEW_ORDER",
+        changedByUserId: callerId,
+        changedByRole: "customer",
+        notes: `Order placed via ${paymentMethod}`,
+        changedAt: nowIso,
+      });
+
+      // Atomic FIFO preservation batch allocation per manufacturer bucket
+      for (const [mfgKey, bucketItems] of itemsByMfg.entries()) {
         const fifoItems = bucketItems
           .map((item) => ({
             productId: item.productId,
@@ -805,12 +1179,12 @@ Deno.serve(async (req: Request) => {
             {
               p_order_id: orderId,
               p_order_number: orderNumber,
-              p_manufacturer_id: mfgInfo?.userId ?? null,
+              p_manufacturer_id: mfgKey !== "UNASSIGNED" ? mfgKey : null,
               p_items: fifoItems,
             }
           );
           if (fifoErr && /INSUFFICIENT_FIFO_STOCK/i.test(fifoErr.message || "")) {
-            await rollbackCreatedOrders(orderId);
+            await rollbackOrder();
             return jsonResponse(
               {
                 ok: false,
@@ -821,86 +1195,97 @@ Deno.serve(async (req: Request) => {
             );
           }
         }
+      }
 
-        const hydrated = hydrateManagedOrderRow(insertedRow, directory, mfgInfo);
-        const invSnap = buildInvoiceSnapshot(hydrated, mfgInfo);
-        const canonicalInvoicePayload = {
-          order_id: orderId,
-          order_number: orderNumber,
-          invoice_number: invoiceNumber,
-          customer_user_id: callerId,
-          manufacturer_user_id: mfgInfo?.userId ?? null,
-          invoice_date: nowIso,
-          manufacturer_snapshot: invSnap.manufacturer ?? {},
-          customer_snapshot: invSnap.customer ?? {},
-          items_snapshot: invSnap.items ?? [],
-          subtotal,
-          tax_amount: 0,
-          delivery_charge: bucketDelivery,
-          discount_amount: discount,
-          grand_total: total,
-          amount_paid: 0,
-          amount_due: total,
-          payment_method: paymentMethod,
-          payment_status: "PENDING",
-          updated_at: nowIso,
-        };
-        const { error: invWithSnapErr } = await supabaseAdmin
+      const [allocMap, orderItemsMap] = await Promise.all([
+        loadBatchAllocationsForOrders(supabaseAdmin, [orderId]),
+        loadOrderItemsForOrders(supabaseAdmin, [orderId]),
+      ]);
+      const hydrated = hydrateManagedOrderRow(
+        insertedRow,
+        directory,
+        primaryOrderMfg,
+        orderItemsMap.get(orderId),
+        allocMap.get(orderId)
+      );
+      const mfgInfo = primaryOrderMfg;
+      const invSnap = buildInvoiceSnapshot(hydrated, mfgInfo);
+      const canonicalInvoicePayload = {
+        order_id: orderId,
+        order_number: orderNumber,
+        invoice_number: invoiceNumber,
+        customer_user_id: callerId,
+        manufacturer_user_id: mfgInfo?.userId ?? null,
+        invoice_date: nowIso,
+        manufacturer_snapshot: invSnap.manufacturer ?? {},
+        customer_snapshot: invSnap.customer ?? {},
+        items_snapshot: invSnap.items ?? [],
+        subtotal,
+        tax_amount: 0,
+        delivery_charge: deliveryCharge,
+        discount_amount: discount,
+        grand_total: total,
+        amount_paid: 0,
+        amount_due: total,
+        payment_method: paymentMethod,
+        payment_status: "PENDING",
+        updated_at: nowIso,
+      };
+      const { error: invWithSnapErr } = await supabaseAdmin
+        .from("new_order_invoices")
+        .upsert(
+          {
+            ...canonicalInvoicePayload,
+            invoice_snapshot: invSnap,
+          },
+          { onConflict: "order_id" }
+        );
+      if (invWithSnapErr) {
+        await supabaseAdmin
           .from("new_order_invoices")
-          .upsert(
-            {
-              ...canonicalInvoicePayload,
-              invoice_snapshot: invSnap,
-            },
-            { onConflict: "order_id" }
-          );
-        if (invWithSnapErr) {
-          // Graceful fallback before Phase 4A adds invoice_snapshot column to live DB
-          const { error: invFallbackErr } = await supabaseAdmin
-            .from("new_order_invoices")
-            .upsert(canonicalInvoicePayload, { onConflict: "order_id" });
-          if (invFallbackErr) {
-            console.warn(
-              "[new-customer-orders] Failed to persist new_order_invoices:",
-              invFallbackErr.message
-            );
-          }
-        }
+          .upsert(canonicalInvoicePayload, { onConflict: "order_id" });
+      }
 
-        const summaryText = bucketItems.map((i) => `${i.name} (${i.quantity}x${i.sizeLabel})`).join(", ");
-        await upsertNotification(supabaseAdmin, {
-          userId: callerId,
-          role: "customer",
-          icon: "bag-check-outline",
-          title: `Order ${orderNumber} Placed`,
-          body: `Your order for ${summaryText} (Rs. ${total}) has been sent to ${mfgInfo?.businessName || "your manufacturer"}.`,
-          targetRoute: `/customer/order/${orderId}`,
-          eventKey: `order:${orderId}:customer:NEW_ORDER`,
+      const summaryText = allOrderItems.map((i) => `${i.name} (${i.quantity}x${i.sizeLabel})`).join(", ");
+      await upsertDeduplicatedNotification(supabaseAdmin, {
+        userId: callerId,
+        role: "customer",
+        icon: "bag-check-outline",
+        title: `Order ${orderNumber} Placed`,
+        body: `Your order for ${summaryText} (Rs. ${total}) has been received and routed for fulfillment.`,
+        targetRoute: `/customer/order/${orderId}`,
+        eventKey: `order:${orderId}:customer:NEW_ORDER`,
+        orderId,
+        notificationType: "ORDER_PLACED",
+      });
+
+      // Notify EVERY distinct manufacturer represented in this order
+      for (const [mfgKey, bucketItems] of itemsByMfg.entries()) {
+        if (!mfgKey || mfgKey === "UNASSIGNED") continue;
+        const mfgSummary = bucketItems.map((i) => `${i.name} (${i.quantity}x${i.sizeLabel})`).join(", ");
+        const mfgSubtotal = bucketItems.reduce((s, i) => s + i.lineTotal, 0);
+        await upsertDeduplicatedNotification(supabaseAdmin, {
+          userId: mfgKey,
+          role: "manufacturer",
+          icon: "receipt-outline",
+          title: `New Customer Order ${orderNumber}`,
+          body: `${custName} ordered ${mfgSummary} · Rs. ${mfgSubtotal} (${paymentMethod}).`,
+          targetRoute: `/manufacturer/newCustomerOrderDetails?orderId=${encodeURIComponent(orderId)}`,
+          eventKey: `order:${orderId}:manufacturer:${mfgKey}:NEW_ORDER`,
+          orderId,
+          notificationType: "ORDER_PLACED",
         });
-        if (mfgInfo?.userId) {
-          await upsertNotification(supabaseAdmin, {
-            userId: mfgInfo.userId,
-            role: "manufacturer",
-            icon: "receipt-outline",
-            title: `New Customer Order ${orderNumber}`,
-            body: `${custName} ordered ${summaryText} · Total Rs. ${total} (${paymentMethod}).`,
-            targetRoute: `/manufacturer/newCustomerOrderDetails?orderId=${encodeURIComponent(orderId)}`,
-            eventKey: `order:${orderId}:manufacturer:NEW_ORDER`,
-          });
-        }
-
-        createdOrders.push(hydrated);
       }
 
       await supabaseAdmin.from("customer_cart_items").delete().eq("user_id", callerId);
 
       return jsonResponse(
-        { ok: true, order: createdOrders[0], orders: createdOrders, checkoutGroupId },
+        { ok: true, order: hydrated, orders: [hydrated], checkoutGroupId: null },
         201
       );
     }
 
-    // 2. Customer My Orders
+    // 2. Customer My Orders (includes real batch numbers & batch allocations)
     if (action === "my_orders") {
       const { byUserId, primary } = await loadApprovedManufacturerDirectory(supabaseAdmin);
       const { data: rows, error } = await supabaseAdmin
@@ -909,13 +1294,28 @@ Deno.serve(async (req: Request) => {
         .eq("user_id", callerId)
         .order("created_at", { ascending: false });
       if (error) return jsonResponse({ ok: false, error: error.message }, 500);
+
+      const orderIds = (rows ?? []).map((r: any) => String(r.id));
+      const [orderItemsMap, allocMap] = await Promise.all([
+        loadOrderItemsForOrders(supabaseAdmin, orderIds),
+        loadBatchAllocationsForOrders(supabaseAdmin, orderIds),
+      ]);
+
       return jsonResponse({
         ok: true,
-        orders: (rows ?? []).map((row: any) => hydrateManagedOrderRow(row, byUserId, primary)),
+        orders: (rows ?? []).map((row: any) =>
+          hydrateManagedOrderRow(
+            row,
+            byUserId,
+            primary,
+            orderItemsMap.get(String(row.id)),
+            allocMap.get(String(row.id))
+          )
+        ),
       });
     }
 
-    // 3. Manufacturer Customer Orders (strictly approved Manufacturer / Super Admin)
+    // 3. Manufacturer Customer Orders (item-level + order-level matching, real batches, 8-state KPI summary)
     if (action === "manufacturer_orders") {
       const actor = await resolveActorContext(supabaseAdmin, user);
       if (!actor.isSuperAdmin && !actor.manufacturerApproved) {
@@ -936,7 +1336,16 @@ Deno.serve(async (req: Request) => {
         if (error) return jsonResponse({ ok: false, error: error.message }, 500);
         rows = data ?? [];
       } else {
-        const q = isPrimaryMfg
+        // Find all order_ids where caller owns at least one item in order_items
+        const { data: itemOrderRows } = await supabaseAdmin
+          .from("order_items")
+          .select("order_id")
+          .eq("manufacturer_id", callerId);
+        const itemOrderIds = Array.from(
+          new Set((itemOrderRows ?? []).map((r: any) => String(r.order_id)).filter(Boolean))
+        );
+
+        const qOrderLevel = isPrimaryMfg
           ? supabaseAdmin
               .from("customer_orders")
               .select("*")
@@ -947,22 +1356,55 @@ Deno.serve(async (req: Request) => {
               .select("*")
               .eq("manufacturer_id", callerId)
               .order("created_at", { ascending: false });
-        const { data, error } = await q;
-        if (!error) rows = data ?? [];
-        else if (isIgnorableSchemaError(error) && isPrimaryMfg) {
+
+        const [orderLevelRes, itemOrdersRes] = await Promise.all([
+          qOrderLevel,
+          itemOrderIds.length > 0
+            ? supabaseAdmin
+                .from("customer_orders")
+                .select("*")
+                .in("id", itemOrderIds)
+                .order("created_at", { ascending: false })
+            : Promise.resolve({ data: [], error: null }),
+        ]);
+
+        if (orderLevelRes.error && isIgnorableSchemaError(orderLevelRes.error) && isPrimaryMfg) {
           const fb = await supabaseAdmin
             .from("customer_orders")
             .select("*")
             .order("created_at", { ascending: false });
           rows = fb.data ?? [];
-        } else if (error) {
-          return jsonResponse({ ok: false, error: error.message }, 500);
+        } else if (orderLevelRes.error) {
+          return jsonResponse({ ok: false, error: orderLevelRes.error.message }, 500);
+        } else {
+          const deduped = new Map<string, any>();
+          for (const r of orderLevelRes.data ?? []) deduped.set(String(r.id), r);
+          for (const r of itemOrdersRes.data ?? []) deduped.set(String(r.id), r);
+          rows = Array.from(deduped.values()).sort(
+            (a, b) => Date.parse(b.created_at || "") - Date.parse(a.created_at || "")
+          );
         }
       }
 
-      const allHydrated = rows.map((row) =>
-        hydrateManagedOrderRow(row, byUserId, byUserId.get(callerId) || primary)
-      );
+      const orderIds = rows.map((r) => String(r.id));
+      const [orderItemsMap, allocMap] = await Promise.all([
+        loadOrderItemsForOrders(supabaseAdmin, orderIds),
+        loadBatchAllocationsForOrders(supabaseAdmin, orderIds),
+      ]);
+
+      const allHydrated = rows.map((row) => {
+        const oid = String(row.id);
+        const h = hydrateManagedOrderRow(
+          row,
+          byUserId,
+          byUserId.get(callerId) || primary,
+          orderItemsMap.get(oid),
+          allocMap.get(oid)
+        );
+        return actor.isSuperAdmin
+          ? h
+          : projectOrderForManufacturer(h, callerId, isPrimaryMfg, byUserId);
+      });
 
       const statusParam = String(body.status ?? "ALL").trim().toUpperCase();
       const pickleParam = String(body.pickle ?? "").trim().toLowerCase();
@@ -1026,61 +1468,216 @@ Deno.serve(async (req: Request) => {
         }
       }
 
-      const allocMap = await loadBatchAllocationsForOrders(
-        supabaseAdmin,
-        filtered.map((o) => o.id)
-      );
-
       return jsonResponse({
         ok: true,
-        orders: filtered.map((o) => ({ ...o, batchAllocations: allocMap.get(o.id) ?? [] })),
+        orders: filtered,
         pickleOptions: Array.from(pickleOptionMap.values()).sort(
           (a, b) => b.orderCount - a.orderCount || a.name.localeCompare(b.name)
         ),
         customerOptions: Array.from(customerOptionMap.values()).sort((a, b) =>
           a.name.localeCompare(b.name)
         ),
-        summary: {
-          totalOrders: allHydrated.length,
-          newOrders: allHydrated.filter((o) => o.status === "NEW_ORDER").length,
-          inProgress: allHydrated.filter((o) =>
-            ["CONFIRMED", "PREPARING", "READY_FOR_DISPATCH"].includes(o.status)
-          ).length,
-          inTransit: allHydrated.filter((o) =>
-            ["DISPATCHED", "OUT_FOR_DELIVERY"].includes(o.status)
-          ).length,
-          delivered: allHydrated.filter((o) => o.status === "DELIVERED").length,
-        },
+        summary: buildManufacturerSummary(allHydrated),
       });
     }
 
-    // 4. Manufacturer Update Order Status
-    if (action === "update_status") {
+    // 3b. Real Manufacturer Batches for Stage 3 (PREPARING) Assignment Picker
+    if (action === "manufacturer_batches") {
       const actor = await resolveActorContext(supabaseAdmin, user);
       if (!actor.isSuperAdmin && !actor.manufacturerApproved) {
         return jsonResponse(
-          { ok: false, error: "Only approved Manufacturers can update order fulfillment status." },
+          { ok: false, error: "Only approved Manufacturer accounts can list batches." },
+          403
+        );
+      }
+      const batches = await loadManufacturerAvailableBatches(
+        supabaseAdmin,
+        callerId,
+        actor.isSuperAdmin
+      );
+      return jsonResponse({ ok: true, batches });
+    }
+
+    // 4. Manufacturer Update Order Status &/or Assign Real Batches
+    if (action === "update_status" || action === "assign_batches") {
+      const actor = await resolveActorContext(supabaseAdmin, user);
+      if (!actor.isSuperAdmin && !actor.manufacturerApproved) {
+        return jsonResponse(
+          { ok: false, error: "Only approved Manufacturers can update order fulfillment." },
           403
         );
       }
       const orderId = String(body.orderId ?? "").trim();
       if (!orderId) return jsonResponse({ ok: false, error: "Order ID is required." }, 400);
 
-      const { data: existingRow, error: fetchErr } = await supabaseAdmin
-        .from("customer_orders")
-        .select("*")
-        .eq("id", orderId)
-        .maybeSingle();
-      if (fetchErr || !existingRow) return jsonResponse({ ok: false, error: "Customer order not found." }, 404);
+      const [{ data: existingRow, error: fetchErr }, orderItemsRes] = await Promise.all([
+        supabaseAdmin.from("customer_orders").select("*").eq("id", orderId).maybeSingle(),
+        supabaseAdmin.from("order_items").select("*").eq("order_id", orderId),
+      ]);
+      if (fetchErr || !existingRow) {
+        return jsonResponse({ ok: false, error: "Customer order not found." }, 404);
+      }
 
       const { byUserId, primary } = await loadApprovedManufacturerDirectory(supabaseAdmin);
       const isPrimaryMfg = primary?.userId === callerId;
       const rowMfgId = existingRow.manufacturer_id ? String(existingRow.manufacturer_id) : null;
-      if (!actor.isSuperAdmin && rowMfgId && rowMfgId !== callerId) {
+      const itemRows = Array.isArray(orderItemsRes.data) ? orderItemsRes.data : [];
+      const hasOwnedItems = itemRows.some((oi: any) => String(oi.manufacturer_id ?? "") === callerId);
+      const isAssigned =
+        actor.isSuperAdmin ||
+        rowMfgId === callerId ||
+        hasOwnedItems ||
+        (!rowMfgId && isPrimaryMfg);
+
+      if (!isAssigned) {
         return jsonResponse({ ok: false, error: "Forbidden: another manufacturer's order." }, 403);
       }
-      if (!actor.isSuperAdmin && !rowMfgId && !isPrimaryMfg) {
-        return jsonResponse({ ok: false, error: "This order is not assigned to your account." }, 403);
+
+      // Validate and apply real batch assignments if provided
+      const batchAssignments: Array<{
+        productId: string;
+        sizeLabel?: string;
+        batchId?: string;
+        batchNumber?: string;
+        preservationRecordId?: string;
+      }> = Array.isArray(body.batchAssignments) ? body.batchAssignments : [];
+
+      const nowIso = new Date().toISOString();
+      const linkedBatchDescriptions: string[] = [];
+
+      if (batchAssignments.length > 0) {
+        const realBatches = await loadManufacturerAvailableBatches(
+          supabaseAdmin,
+          callerId,
+          actor.isSuperAdmin
+        );
+        const batchByNumber = new Map<string, typeof realBatches[0]>();
+        const batchById = new Map<string, typeof realBatches[0]>();
+        for (const b of realBatches) {
+          if (b.batchNumber) batchByNumber.set(b.batchNumber, b);
+          if (b.batchId) batchById.set(b.batchId, b);
+        }
+
+        const updatedJsonItems = Array.isArray(existingRow.items) ? [...existingRow.items] : [];
+
+        for (const assign of batchAssignments) {
+          const pid = String(assign.productId ?? "").trim();
+          const requestedNumber = String(assign.batchNumber ?? "").trim();
+          const requestedId = String(assign.batchId ?? "").trim();
+          if (!pid) continue;
+
+          if (!requestedNumber && !requestedId) {
+            // Allow clearing/leaving unassigned? Do not assign fake values; only clear or skip
+            continue;
+          }
+
+          const verifiedBatch =
+            (requestedNumber && batchByNumber.get(requestedNumber)) ||
+            (requestedId && batchById.get(requestedId));
+          if (!verifiedBatch) {
+            return jsonResponse(
+              {
+                ok: false,
+                error: `Batch "${requestedNumber || requestedId}" was not found in your verified production/preservation records.`,
+              },
+              400
+            );
+          }
+
+          // Update normalized order_items rows for caller's items matching this product
+          let itemQ = supabaseAdmin
+            .from("order_items")
+            .update({
+              batch_id: verifiedBatch.batchId,
+              batch_number: verifiedBatch.batchNumber,
+              preservation_record_id: verifiedBatch.preservationRecordId,
+              updated_at: nowIso,
+            })
+            .eq("order_id", orderId)
+            .eq("product_id", pid);
+
+          if (!actor.isSuperAdmin) {
+            itemQ = itemQ.or(`manufacturer_id.eq.${callerId},manufacturer_id.is.null`);
+          }
+          if (assign.sizeLabel) {
+            itemQ = itemQ.eq("size_label", assign.sizeLabel);
+          }
+          await itemQ;
+
+          // Sync into JSONB items mirror for older consumers
+          for (let i = 0; i < updatedJsonItems.length; i++) {
+            const ji = updatedJsonItems[i];
+            if (
+              String(ji.productId ?? ji.product_id ?? "") === pid &&
+              (!assign.sizeLabel || String(ji.sizeLabel ?? ji.size_label ?? "") === assign.sizeLabel)
+            ) {
+              updatedJsonItems[i] = {
+                ...ji,
+                batchId: verifiedBatch.batchId,
+                batchNumber: verifiedBatch.batchNumber,
+                preservationRecordId: verifiedBatch.preservationRecordId,
+              };
+            }
+          }
+
+          linkedBatchDescriptions.push(`${verifiedBatch.productName}: ${verifiedBatch.batchNumber}`);
+        }
+
+        await supabaseAdmin
+          .from("customer_orders")
+          .update({ items: updatedJsonItems, updated_at: nowIso })
+          .eq("id", orderId);
+
+        existingRow.items = updatedJsonItems;
+      }
+
+      if (action === "assign_batches") {
+        await insertOrderStatusHistory(supabaseAdmin, {
+          orderId,
+          previousStatus: normalizeOrderStatus(existingRow.status),
+          newStatus: normalizeOrderStatus(existingRow.status),
+          changedByUserId: callerId,
+          changedByRole: actor.isSuperAdmin ? "admin" : "manufacturer",
+          notes:
+            linkedBatchDescriptions.length > 0
+              ? `Batch linked: ${linkedBatchDescriptions.join("; ")}`
+              : "Batch assignment updated",
+          changedAt: nowIso,
+        });
+
+        if (linkedBatchDescriptions.length > 0) {
+          await upsertDeduplicatedNotification(supabaseAdmin, {
+            userId: String(existingRow.user_id),
+            role: "customer",
+            icon: "layers-outline",
+            title: `Batch Assigned · Order ${existingRow.order_number || orderId}`,
+            body: `Fresh batch allocated for your pickles: ${linkedBatchDescriptions.join(", ")}.`,
+            targetRoute: `/customer/order/${orderId}`,
+            eventKey: `order:${orderId}:customer:BATCH:${linkedBatchDescriptions.join("|")}`,
+            orderId,
+            notificationType: "BATCH_ASSIGNED",
+          });
+        }
+
+        const [orderItemsMap, allocMap, historyList] = await Promise.all([
+          loadOrderItemsForOrders(supabaseAdmin, [orderId]),
+          loadBatchAllocationsForOrders(supabaseAdmin, [orderId]),
+          loadOrderStatusHistoryForOrder(supabaseAdmin, orderId),
+        ]);
+        const hydrated = hydrateManagedOrderRow(
+          existingRow,
+          byUserId,
+          byUserId.get(callerId) || primary,
+          orderItemsMap.get(orderId),
+          allocMap.get(orderId),
+          historyList
+        );
+        return jsonResponse({
+          ok: true,
+          order: actor.isSuperAdmin
+            ? hydrated
+            : projectOrderForManufacturer(hydrated, callerId, isPrimaryMfg, byUserId),
+        });
       }
 
       const fromStatus = normalizeOrderStatus(existingRow.status);
@@ -1089,15 +1686,17 @@ Deno.serve(async (req: Request) => {
         fromStatus,
         toStatus,
         actorRole: actor.isSuperAdmin ? "admin" : "manufacturer",
+        deliveryConfirmationSource: body.deliveryConfirmationSource,
       });
       if (!validation.allowed) return jsonResponse({ ok: false, error: validation.error }, 400);
 
-      const nowIso = new Date().toISOString();
       const stageTsCol: Record<string, string> = {
         CONFIRMED: "confirmed_at",
         PREPARING: "preparing_at",
         READY_FOR_DISPATCH: "ready_for_dispatch_at",
+        PICKED_UP: "picked_up_at",
         DISPATCHED: "dispatched_at",
+        IN_TRANSIT: "out_for_delivery_at",
         OUT_FOR_DELIVERY: "out_for_delivery_at",
         DELIVERED: "delivered_at",
         CANCELLED: "cancelled_at",
@@ -1105,8 +1704,15 @@ Deno.serve(async (req: Request) => {
         RETURNED: "returned_at",
       };
 
-      const patch: Record<string, any> = { status: toStatus, manufacturer_id: rowMfgId || callerId };
+      const patch: Record<string, any> = {
+        status: toStatus,
+        manufacturer_id: rowMfgId || callerId,
+        updated_at: nowIso,
+      };
       if (stageTsCol[toStatus]) patch[stageTsCol[toStatus]] = nowIso;
+      if (toStatus === "PICKED_UP" && !existingRow.dispatched_at) {
+        patch.dispatched_at = nowIso;
+      }
       if (typeof body.courierPartner === "string" && body.courierPartner.trim()) {
         patch.courier_partner = body.courierPartner.trim();
       }
@@ -1128,7 +1734,24 @@ Deno.serve(async (req: Request) => {
       }
 
       const merged = { ...existingRow, ...patch };
-      patch.timeline = buildOrderTrackingTimeline(merged);
+      patch.timeline = buildOrderTrackingTimeline({
+        ...merged,
+        createdAt: existingRow.created_at,
+        confirmedAt: merged.confirmed_at,
+        preparingAt: merged.preparing_at,
+        readyForDispatchAt: merged.ready_for_dispatch_at,
+        pickedUpAt: merged.picked_up_at,
+        dispatchedAt: merged.dispatched_at,
+        outForDeliveryAt: merged.out_for_delivery_at,
+        deliveredAt: merged.delivered_at,
+        cancelledAt: merged.cancelled_at,
+        rejectedAt: merged.rejected_at,
+        returnedAt: merged.returned_at,
+        courierPartner: merged.courier_partner,
+        trackingId: merged.tracking_id,
+        deliveryConfirmationSource: merged.delivery_confirmation_source,
+        deliveryProofNote: merged.delivery_proof_note,
+      });
 
       let savedRow: any = null;
       const updRes = await supabaseAdmin
@@ -1146,6 +1769,8 @@ Deno.serve(async (req: Request) => {
           CONFIRMED: "CONFIRMED",
           PREPARING: "PACKING",
           READY_FOR_DISPATCH: "PACKING",
+          PICKED_UP: "SHIPPED",
+          IN_TRANSIT: "IN_TRANSIT",
           DISPATCHED: "SHIPPED",
           OUT_FOR_DELIVERY: "IN_TRANSIT",
           DELIVERED: "DELIVERED",
@@ -1164,6 +1789,44 @@ Deno.serve(async (req: Request) => {
       } else if (updRes.error) {
         return jsonResponse({ ok: false, error: updRes.error.message }, 500);
       }
+
+      // Sync item_status & tracking on caller's order_items
+      try {
+        const itemPatch: Record<string, any> = { item_status: toStatus, updated_at: nowIso };
+        if (patch.courier_partner) itemPatch.courier_partner = patch.courier_partner;
+        if (patch.tracking_id) itemPatch.tracking_id = patch.tracking_id;
+        let itemUpd = supabaseAdmin.from("order_items").update(itemPatch).eq("order_id", orderId);
+        if (!actor.isSuperAdmin) {
+          itemUpd = itemUpd.or(`manufacturer_id.eq.${callerId},manufacturer_id.is.null`);
+        }
+        await itemUpd;
+      } catch {
+        // Non-fatal pre-migration
+      }
+
+      // Immutable status history record
+      const historyNoteParts = [
+        body.dispatchNotes ? String(body.dispatchNotes).trim() : "",
+        body.deliveryProofNote ? String(body.deliveryProofNote).trim() : "",
+        linkedBatchDescriptions.length > 0 ? `Batches: ${linkedBatchDescriptions.join("; ")}` : "",
+        patch.tracking_id ? `Tracking: ${patch.tracking_id}` : "",
+      ].filter(Boolean);
+
+      await insertOrderStatusHistory(supabaseAdmin, {
+        orderId,
+        previousStatus: fromStatus,
+        newStatus: toStatus,
+        changedByUserId: callerId,
+        changedByRole: actor.isSuperAdmin ? "admin" : "manufacturer",
+        notes: historyNoteParts.join(" · "),
+        metadata: {
+          courierPartner: patch.courier_partner ?? null,
+          trackingId: patch.tracking_id ?? null,
+          deliveryConfirmationSource: patch.delivery_confirmation_source ?? null,
+          batchAssignments: linkedBatchDescriptions,
+        },
+        changedAt: nowIso,
+      });
 
       if (validation.shouldFinalizeStock) {
         try {
@@ -1184,21 +1847,71 @@ Deno.serve(async (req: Request) => {
         } catch {}
       }
 
-      const hydrated = hydrateManagedOrderRow(savedRow, byUserId, byUserId.get(callerId) || primary);
-      const allocMap = await loadBatchAllocationsForOrders(supabaseAdmin, [hydrated.id]);
-      (hydrated as any).batchAllocations = allocMap.get(hydrated.id) ?? [];
+      const [orderItemsMap, allocMap, historyList] = await Promise.all([
+        loadOrderItemsForOrders(supabaseAdmin, [orderId]),
+        loadBatchAllocationsForOrders(supabaseAdmin, [orderId]),
+        loadOrderStatusHistoryForOrder(supabaseAdmin, orderId),
+      ]);
 
-      await upsertNotification(supabaseAdmin, {
+      const hydrated = hydrateManagedOrderRow(
+        savedRow,
+        byUserId,
+        byUserId.get(callerId) || primary,
+        orderItemsMap.get(orderId),
+        allocMap.get(orderId),
+        historyList
+      );
+
+      // Update invoice payment status if COD Delivered
+      if (toStatus === "DELIVERED" && /cash|cod/i.test(String(existingRow.payment_method ?? ""))) {
+        try {
+          await supabaseAdmin
+            .from("new_order_invoices")
+            .update({
+              payment_status: "SUCCESS",
+              amount_paid: hydrated.total,
+              amount_due: 0,
+              updated_at: nowIso,
+            })
+            .eq("order_id", orderId);
+        } catch {}
+      }
+
+      const trackingSnippet = hydrated.trackingId
+        ? ` (${hydrated.courierPartner ? `${hydrated.courierPartner} · ` : ""}Tracking: ${hydrated.trackingId})`
+        : "";
+      await upsertDeduplicatedNotification(supabaseAdmin, {
         userId: hydrated.customerId,
         role: "customer",
-        icon: "notifications-outline",
+        icon: toStatus === "DELIVERED" ? "checkmark-done-circle-outline" : "notifications-outline",
         title: `Order ${hydrated.orderNumber} ${getOrderStatusLabel(toStatus)}`,
-        body: `Your order status is now ${getOrderStatusLabel(toStatus)}.`,
+        body: `Your order status is now ${getOrderStatusLabel(toStatus)}${trackingSnippet}.`,
         targetRoute: `/customer/order/${hydrated.id}`,
         eventKey: `order:${hydrated.id}:customer:${toStatus}`,
+        orderId: hydrated.id,
+        notificationType: `ORDER_${toStatus}`,
       });
 
-      return jsonResponse({ ok: true, order: hydrated });
+      if (linkedBatchDescriptions.length > 0) {
+        await upsertDeduplicatedNotification(supabaseAdmin, {
+          userId: hydrated.customerId,
+          role: "customer",
+          icon: "layers-outline",
+          title: `Batch Assigned · Order ${hydrated.orderNumber}`,
+          body: `Batch details linked: ${linkedBatchDescriptions.join(", ")}.`,
+          targetRoute: `/customer/order/${hydrated.id}`,
+          eventKey: `order:${hydrated.id}:customer:BATCH:${linkedBatchDescriptions.join("|")}`,
+          orderId: hydrated.id,
+          notificationType: "BATCH_ASSIGNED",
+        });
+      }
+
+      return jsonResponse({
+        ok: true,
+        order: actor.isSuperAdmin
+          ? hydrated
+          : projectOrderForManufacturer(hydrated, callerId, isPrimaryMfg, byUserId),
+      });
     }
 
     // 5. Customer Cancel Order
@@ -1232,12 +1945,15 @@ Deno.serve(async (req: Request) => {
 
       const updRes = await supabaseAdmin
         .from("customer_orders")
-        .update({ status: "CANCELLED", cancelled_at: nowIso, timeline })
+        .update({ status: "CANCELLED", cancelled_at: nowIso, timeline, updated_at: nowIso })
         .eq("id", orderId)
         .select("*")
         .maybeSingle();
 
       const savedRow = updRes.data || { ...existingRow, status: "CANCELLED", cancelled_at: nowIso, timeline };
+      try {
+        await supabaseAdmin.from("order_items").update({ item_status: "CANCELLED", updated_at: nowIso }).eq("order_id", orderId);
+      } catch {}
       try {
         await supabaseAdmin.rpc("new_release_order_stock", { p_order_id: orderId });
       } catch {}
@@ -1245,51 +1961,93 @@ Deno.serve(async (req: Request) => {
         await supabaseAdmin.rpc("new_restore_fifo_allocations_on_cancel", { p_order_id: orderId });
       } catch {}
 
-      const { byUserId, primary } = await loadApprovedManufacturerDirectory(supabaseAdmin);
-      const hydrated = hydrateManagedOrderRow(savedRow, byUserId, primary);
+      await insertOrderStatusHistory(supabaseAdmin, {
+        orderId,
+        previousStatus: fromStatus,
+        newStatus: "CANCELLED",
+        changedByUserId: callerId,
+        changedByRole: "customer",
+        notes: "Cancelled by customer",
+        changedAt: nowIso,
+      });
 
-      if (hydrated.manufacturerId) {
-        await upsertNotification(supabaseAdmin, {
-          userId: hydrated.manufacturerId,
+      const { byUserId, primary } = await loadApprovedManufacturerDirectory(supabaseAdmin);
+      const [orderItemsMap, allocMap, historyList] = await Promise.all([
+        loadOrderItemsForOrders(supabaseAdmin, [orderId]),
+        loadBatchAllocationsForOrders(supabaseAdmin, [orderId]),
+        loadOrderStatusHistoryForOrder(supabaseAdmin, orderId),
+      ]);
+      const hydrated = hydrateManagedOrderRow(
+        savedRow,
+        byUserId,
+        primary,
+        orderItemsMap.get(orderId),
+        allocMap.get(orderId),
+        historyList
+      );
+
+      // Notify every distinct manufacturer on this order
+      const distinctMfgs = new Set<string>();
+      if (hydrated.manufacturerId) distinctMfgs.add(String(hydrated.manufacturerId));
+      for (const it of hydrated.items) {
+        if (it.manufacturerId) distinctMfgs.add(String(it.manufacturerId));
+      }
+      for (const mfgUid of distinctMfgs) {
+        await upsertDeduplicatedNotification(supabaseAdmin, {
+          userId: mfgUid,
           role: "manufacturer",
           icon: "close-circle-outline",
           title: `Order ${hydrated.orderNumber} Cancelled by Customer`,
           body: `${hydrated.customerName} cancelled order ${hydrated.orderNumber}. Reserved stock released.`,
           targetRoute: `/manufacturer/newCustomerOrderDetails?orderId=${encodeURIComponent(hydrated.id)}`,
-          eventKey: `order:${hydrated.id}:manufacturer:CANCELLED`,
+          eventKey: `order:${hydrated.id}:manufacturer:${mfgUid}:CANCELLED`,
+          orderId: hydrated.id,
+          notificationType: "ORDER_CANCELLED",
         });
       }
 
       return jsonResponse({ ok: true, order: hydrated });
     }
 
-    // 6. Get Single Order / Invoice / Invoice PDF
+    // 6. Get Single Order / Invoice / Invoice PDF (Batch Numbers + Status History visible to Customer & Manufacturer)
     if (action === "get_order" || action === "get_invoice" || action === "invoice_pdf") {
       const orderId = String(body.orderId ?? url.searchParams.get("orderId") ?? "").trim();
       if (!orderId) return jsonResponse({ ok: false, error: "Order ID is required." }, 400);
 
-      const { data: row, error } = await supabaseAdmin
-        .from("customer_orders")
-        .select("*")
-        .eq("id", orderId)
-        .maybeSingle();
+      const [{ data: row, error }, orderItemsMap, allocMap, historyList] = await Promise.all([
+        supabaseAdmin.from("customer_orders").select("*").eq("id", orderId).maybeSingle(),
+        loadOrderItemsForOrders(supabaseAdmin, [orderId]),
+        loadBatchAllocationsForOrders(supabaseAdmin, [orderId]),
+        loadOrderStatusHistoryForOrder(supabaseAdmin, orderId),
+      ]);
       if (error || !row) return jsonResponse({ ok: false, error: "Order not found." }, 404);
 
       const actor = await resolveActorContext(supabaseAdmin, user);
       const { byUserId, primary } = await loadApprovedManufacturerDirectory(supabaseAdmin);
+      const isPrimaryMfg = primary?.userId === callerId;
       const isOwner = String(row.user_id) === callerId;
+      const itemRows = orderItemsMap.get(orderId) ?? [];
+      const hasOwnedItems = itemRows.some((oi: any) => String(oi.manufacturer_id ?? "") === callerId);
       const isAssignedMfg =
         (row.manufacturer_id && String(row.manufacturer_id) === callerId) ||
-        (!row.manufacturer_id && actor.manufacturerApproved && primary?.userId === callerId);
+        hasOwnedItems ||
+        (!row.manufacturer_id && actor.manufacturerApproved && isPrimaryMfg);
 
       if (!isOwner && !isAssignedMfg && !actor.isSuperAdmin) {
         return jsonResponse({ ok: false, error: "You are not authorized to access this order." }, 403);
       }
 
-      const order = hydrateManagedOrderRow(row, byUserId, primary);
-      if (isAssignedMfg || actor.isSuperAdmin) {
-        const allocMap = await loadBatchAllocationsForOrders(supabaseAdmin, [order.id]);
-        (order as any).batchAllocations = allocMap.get(order.id) ?? [];
+      let order = hydrateManagedOrderRow(
+        row,
+        byUserId,
+        primary,
+        itemRows,
+        allocMap.get(orderId) ?? [],
+        historyList
+      );
+
+      if (!isOwner && !actor.isSuperAdmin && isAssignedMfg) {
+        order = projectOrderForManufacturer(order, callerId, isPrimaryMfg, byUserId);
       }
 
       let invRow: Record<string, any> | null = null;
@@ -1317,7 +2075,9 @@ Deno.serve(async (req: Request) => {
       const mfgInfo = (order.manufacturerId && byUserId.get(order.manufacturerId)) || primary;
       const fallbackSnapshot = buildInvoiceSnapshot(order, mfgInfo);
       const invoice =
-        invRow?.invoice_snapshot && typeof invRow.invoice_snapshot === "object"
+        invRow?.invoice_snapshot &&
+        typeof invRow.invoice_snapshot === "object" &&
+        Object.keys(invRow.invoice_snapshot).length > 0
           ? invRow.invoice_snapshot
           : invRow && invRow.invoice_number
           ? {
@@ -1396,6 +2156,8 @@ Deno.serve(async (req: Request) => {
           time: String(n.time_label || ""),
           targetRoute: n.target_route ? String(n.target_route) : undefined,
           unread: Boolean(n.unread),
+          orderId: n.order_id ? String(n.order_id) : undefined,
+          notificationType: n.notification_type ? String(n.notification_type) : undefined,
           createdAt: n.created_at,
         })),
       });

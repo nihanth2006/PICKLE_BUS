@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
@@ -12,10 +12,11 @@ import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { EmptyState } from '@/components/common/EmptyState';
 import { useAppStore } from '@/store/useAppStore';
-import { supabase } from '@/lib/supabase';
+import { createUniqueRealtimeTopic, supabase } from '@/lib/supabase';
 import { mergeNotificationsWithProcurement } from '@/services/procurementWorkflow';
 import {
   fetchNotificationInbox,
+  markAllPersistedNotificationsRead,
   markPersistedNotificationRead,
   type PersistedNotificationItem,
 } from '@/services/newCustomerOrderService';
@@ -48,22 +49,40 @@ export default function NotificationsScreen() {
     }, [role, loadPersisted, loadMarketplaceData])
   );
 
+  const loadPersistedRef = useRef(loadPersisted);
+  loadPersistedRef.current = loadPersisted;
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        loadPersistedRef.current();
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, []);
+
   useEffect(() => {
     if (!supabase || !customerUser?.id) return;
     const channel = supabase
-      .channel(`user-notifs-${customerUser.id}`)
+      .channel(createUniqueRealtimeTopic(`user-notifs-${customerUser.id}`))
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${customerUser.id}` },
         () => {
-          loadPersisted();
+          loadPersistedRef.current();
         }
       )
       .subscribe();
     return () => {
-      supabase?.removeChannel(channel);
+      try {
+        supabase?.removeChannel(channel)?.catch?.(() => {});
+      } catch {
+        // Ignore teardown race during unmount
+      }
     };
-  }, [customerUser?.id, loadPersisted]);
+  }, [customerUser?.id]);
 
   const items = useMemo(() => {
     const base = mergeNotificationsWithProcurement(notifications, procurementNotifications, role);
@@ -77,6 +96,7 @@ export default function NotificationsScreen() {
       targetRoute?: string;
       unread: boolean;
       persisted?: boolean;
+      notificationType?: string;
     }> = [];
 
     for (const p of persistedItems) {
@@ -97,6 +117,9 @@ export default function NotificationsScreen() {
 
   const handleMarkAllRead = () => {
     markAllNotificationsRead(role);
+    const inboxRole =
+      role === 'customer' || role === 'manufacturer' || role === 'supplier' ? role : undefined;
+    markAllPersistedNotificationsRead(inboxRole);
     for (const p of persistedItems) {
       if (p.unread) {
         markPersistedNotificationRead(p.id);
@@ -138,9 +161,9 @@ export default function NotificationsScreen() {
             />
           </View>
         ) : (
-          items.map((item) => (
+          items.map((item, idx) => (
             <Pressable
-              key={item.id}
+              key={`${item.id || 'notif'}-${idx}`}
               accessibilityRole="button"
               accessibilityLabel={`${item.title}. ${item.body}`}
               onPress={() => {
@@ -172,7 +195,16 @@ export default function NotificationsScreen() {
                 />
               </View>
               <View style={styles.copy}>
-                <Text style={styles.title}>{item.title}</Text>
+                <View style={styles.titleRow}>
+                  <Text style={styles.title}>{item.title}</Text>
+                  {Boolean(item.notificationType) && (
+                    <View style={styles.typeBadge}>
+                      <Text style={styles.typeBadgeText}>
+                        {String(item.notificationType).replace(/^ORDER_/, '').replace(/_/g, ' ')}
+                      </Text>
+                    </View>
+                  )}
+                </View>
                 <Text style={styles.body}>{item.body}</Text>
                 <Text style={styles.time}>{item.time}</Text>
               </View>
@@ -286,10 +318,31 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 3,
   },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   title: {
+    flex: 1,
     fontFamily: Fonts.sansBold,
     fontSize: 13,
     color: Burgundy.cream,
+  },
+  typeBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+    backgroundColor: Burgundy.goldSoft,
+    borderWidth: 1,
+    borderColor: Burgundy.glassBorderStrong,
+  },
+  typeBadgeText: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 8.5,
+    color: Burgundy.goldLight,
+    letterSpacing: 0.4,
   },
   body: {
     fontFamily: Fonts.sans,

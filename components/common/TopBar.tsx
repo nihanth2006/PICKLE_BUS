@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useState } from 'react';
+import { AppState, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -9,11 +9,13 @@ import {
   Radii,
 } from '@/constants/theme';
 import { useAppStore } from '@/store/useAppStore';
+import { createUniqueRealtimeTopic, supabase } from '@/lib/supabase';
 import { BrandMark } from './BrandMark';
 import { NewUserProfileAvatar } from './newUserProfileAvatar';
 import { NewSignOutConfirmation } from './newSignOutConfirmation';
 import { performConfirmedSignOut } from '@/services/newAuthSessionHelper';
 import { countUnreadNotificationsForRole } from '@/services/procurementWorkflow';
+import { fetchNotificationInbox } from '@/services/newCustomerOrderService';
 
 interface TopBarProps {
   title?: string;
@@ -51,12 +53,68 @@ export function TopBar({
   const [customerAccountModalOpen, setCustomerAccountModalOpen] = useState(false);
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [persistedUnreadIds, setPersistedUnreadIds] = useState<string[]>([]);
 
-  const unreadCount = countUnreadNotificationsForRole(
+  const loadPersistedUnreadCount = useCallback(async () => {
+    if (!customerUser?.id) {
+      setPersistedUnreadIds([]);
+      return;
+    }
+    const inboxRole =
+      role === 'customer' || role === 'manufacturer' || role === 'supplier' ? role : undefined;
+    try {
+      const inbox = await fetchNotificationInbox(inboxRole);
+      setPersistedUnreadIds(inbox.filter((n) => n.unread).map((n) => n.id));
+    } catch {
+      // non-fatal
+    }
+  }, [customerUser?.id, role]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadPersistedUnreadCount();
+    }, [loadPersistedUnreadCount])
+  );
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        loadPersistedUnreadCount();
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [loadPersistedUnreadCount]);
+
+  useEffect(() => {
+    if (!supabase || !customerUser?.id) return;
+    const channel = supabase
+      .channel(createUniqueRealtimeTopic(`topbar-notifs-${customerUser.id}`))
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${customerUser.id}` },
+        () => {
+          loadPersistedUnreadCount();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      try {
+        supabase?.removeChannel(channel)?.catch?.(() => {});
+      } catch {
+        // Ignore teardown race during unmount
+      }
+    };
+  }, [customerUser?.id, loadPersistedUnreadCount]);
+
+  const localUnreadCount = countUnreadNotificationsForRole(
     notifications,
     procurementNotifications,
     role
   );
+  const unreadCount = Math.max(localUnreadCount, persistedUnreadIds.length);
   const cartCount = cart.reduce((sum, i) => sum + i.quantity, 0);
 
   const handleBack = () => {

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Modal,
   Pressable,
   RefreshControl,
@@ -11,16 +12,20 @@ import {
   View,
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { BrandPalette, Burgundy, Fonts, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
 import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
 import { FrostedBackdrop } from '@/components/common/FrostedBackdrop';
 import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
-import { supabase } from '@/lib/supabase';
+import { createUniqueRealtimeTopic, supabase } from '@/lib/supabase';
 import { useAppStore } from '@/store/useAppStore';
+import { getProductImageSource } from '@/data/mock/images';
 import {
+  BATCH_NOT_ASSIGNED_LABEL,
   filterManufacturerCustomerOrders,
+  getItemBatchDisplayLabel,
   getOrderStatusLabel,
   type CanonicalOrderStatus,
   type ManagedCustomerOrder,
@@ -33,11 +38,22 @@ const STATUS_FILTERS: Array<{ key: 'ALL' | CanonicalOrderStatus; label: string }
   { key: 'CONFIRMED', label: 'Confirmed' },
   { key: 'PREPARING', label: 'Preparing' },
   { key: 'READY_FOR_DISPATCH', label: 'Ready for Dispatch' },
-  { key: 'DISPATCHED', label: 'Dispatched' },
-  { key: 'OUT_FOR_DELIVERY', label: 'Out for Delivery' },
+  { key: 'PICKED_UP', label: 'Picked Up' },
+  { key: 'IN_TRANSIT', label: 'In Transit' },
   { key: 'DELIVERED', label: 'Delivered' },
   { key: 'CANCELLED', label: 'Cancelled' },
   { key: 'RETURNED', label: 'Returned' },
+];
+
+type SortByOption = 'latest' | 'oldest' | 'order_id' | 'status' | 'pickle' | 'customer';
+
+const SORT_OPTIONS: Array<{ key: SortByOption; label: string }> = [
+  { key: 'latest', label: 'Latest' },
+  { key: 'oldest', label: 'Oldest' },
+  { key: 'status', label: 'Status' },
+  { key: 'order_id', label: 'Order ID' },
+  { key: 'pickle', label: 'Pickle' },
+  { key: 'customer', label: 'Customer' },
 ];
 
 function statusTone(status: CanonicalOrderStatus): 'green' | 'amber' | 'red' | 'blue' {
@@ -48,6 +64,8 @@ function statusTone(status: CanonicalOrderStatus): 'green' | 'amber' | 'red' | '
     case 'CONFIRMED':
     case 'PREPARING':
     case 'READY_FOR_DISPATCH':
+    case 'PICKED_UP':
+    case 'IN_TRANSIT':
     case 'DISPATCHED':
     case 'OUT_FOR_DELIVERY':
       return 'amber';
@@ -75,15 +93,22 @@ export default function ManufacturerCustomerOrdersScreen() {
   const [summary, setSummary] = useState({
     totalOrders: 0,
     newOrders: 0,
+    confirmed: 0,
+    preparing: 0,
+    readyForDispatch: 0,
+    pickedUp: 0,
     inProgress: 0,
     inTransit: 0,
     delivered: 0,
+    cancelled: 0,
   });
 
-  // Filters: Status + EXACTLY TWO primary sorting/filtering controls (Sort by Pickle & Sort by Customer)
+  // Filters: Status + Sort by Pickle + Sort by Customer + Search + Sort Mode
   const [selectedStatus, setSelectedStatus] = useState<'ALL' | CanonicalOrderStatus>('ALL');
   const [selectedPickle, setSelectedPickle] = useState<string>('');
-  const [customerSearch, setCustomerSearch] = useState<string>('');
+  const [customerFilter, setCustomerFilter] = useState<string>('');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [sortBy, setSortBy] = useState<SortByOption>('latest');
   const [picklePickerOpen, setPicklePickerOpen] = useState(false);
   const [pickleSearch, setPickleSearch] = useState('');
   const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
@@ -116,11 +141,23 @@ export default function ManufacturerCustomerOrdersScreen() {
     }, [loadOrders])
   );
 
-  // Supabase Realtime subscription so newly placed Customer orders appear immediately
+  // Foreground resume sync
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        loadOrders(true);
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [loadOrders]);
+
+  // Supabase Realtime subscription so newly placed orders, item batches & notifications sync immediately
   useEffect(() => {
     if (!supabase || !customerUser?.id) return;
     const channel = supabase
-      .channel(`mfg-customer-orders-${customerUser.id}`)
+      .channel(createUniqueRealtimeTopic(`mfg-customer-orders-${customerUser.id}`))
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'customer_orders' },
@@ -128,10 +165,28 @@ export default function ManufacturerCustomerOrdersScreen() {
           loadOrders(true);
         }
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'order_items' },
+        () => {
+          loadOrders(true);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${customerUser.id}` },
+        () => {
+          loadOrders(true);
+        }
+      )
       .subscribe();
 
     return () => {
-      supabase?.removeChannel(channel);
+      try {
+        supabase?.removeChannel(channel)?.catch?.(() => {});
+      } catch {
+        // Ignore teardown race during unmount
+      }
     };
   }, [customerUser?.id, loadOrders]);
 
@@ -140,9 +195,11 @@ export default function ManufacturerCustomerOrdersScreen() {
       filterManufacturerCustomerOrders(allOrders, {
         status: selectedStatus,
         pickleFilter: selectedPickle,
-        customerFilter: customerSearch,
+        customerFilter,
+        searchQuery,
+        sortBy,
       }),
-    [allOrders, selectedStatus, selectedPickle, customerSearch]
+    [allOrders, selectedStatus, selectedPickle, customerFilter, searchQuery, sortBy]
   );
 
   const filteredPickleOptions = useMemo(() => {
@@ -151,12 +208,16 @@ export default function ManufacturerCustomerOrdersScreen() {
     return pickleOptions.filter((p) => p.name.toLowerCase().includes(q));
   }, [pickleOptions, pickleSearch]);
 
-  const hasActiveSortFilters = Boolean(selectedPickle || customerSearch.trim() || selectedStatus !== 'ALL');
+  const hasActiveSortFilters = Boolean(
+    selectedPickle || customerFilter.trim() || searchQuery.trim() || selectedStatus !== 'ALL'
+  );
 
   const clearAllFilters = () => {
     setSelectedStatus('ALL');
     setSelectedPickle('');
-    setCustomerSearch('');
+    setCustomerFilter('');
+    setSearchQuery('');
+    setSortBy('latest');
   };
 
   return (
@@ -188,31 +249,85 @@ export default function ManufacturerCustomerOrdersScreen() {
           />
         }
       >
-        {/* Summary KPI Strip */}
-        <View style={styles.kpiRow}>
-          <View style={[styles.kpiCard, WebGlassStyle.card(16)]}>
-            <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
-            <Text style={styles.kpiVal}>{summary.newOrders}</Text>
-            <Text style={styles.kpiLabel}>New</Text>
+        {/* Dynamic 8-State KPI Summary Strip */}
+        <View style={styles.kpiGridWrap}>
+          <View style={styles.kpiRow}>
+            <Pressable
+              onPress={() => setSelectedStatus(selectedStatus === 'NEW_ORDER' ? 'ALL' : 'NEW_ORDER')}
+              style={[styles.kpiCard, WebGlassStyle.card(14), selectedStatus === 'NEW_ORDER' && styles.kpiCardActive]}
+            >
+              <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
+              <Text style={styles.kpiVal}>{summary.newOrders}</Text>
+              <Text style={styles.kpiLabel}>New</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setSelectedStatus(selectedStatus === 'CONFIRMED' ? 'ALL' : 'CONFIRMED')}
+              style={[styles.kpiCard, WebGlassStyle.card(14), selectedStatus === 'CONFIRMED' && styles.kpiCardActive]}
+            >
+              <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
+              <Text style={styles.kpiVal}>{summary.confirmed}</Text>
+              <Text style={styles.kpiLabel}>Confirmed</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setSelectedStatus(selectedStatus === 'PREPARING' ? 'ALL' : 'PREPARING')}
+              style={[styles.kpiCard, WebGlassStyle.card(14), selectedStatus === 'PREPARING' && styles.kpiCardActive]}
+            >
+              <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
+              <Text style={styles.kpiVal}>{summary.preparing}</Text>
+              <Text style={styles.kpiLabel}>Preparing</Text>
+            </Pressable>
+            <Pressable
+              onPress={() =>
+                setSelectedStatus(selectedStatus === 'READY_FOR_DISPATCH' ? 'ALL' : 'READY_FOR_DISPATCH')
+              }
+              style={[
+                styles.kpiCard,
+                WebGlassStyle.card(14),
+                selectedStatus === 'READY_FOR_DISPATCH' && styles.kpiCardActive,
+              ]}
+            >
+              <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
+              <Text style={styles.kpiVal}>{summary.readyForDispatch}</Text>
+              <Text style={styles.kpiLabel}>Ready</Text>
+            </Pressable>
           </View>
-          <View style={[styles.kpiCard, WebGlassStyle.card(16)]}>
-            <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
-            <Text style={styles.kpiVal}>{summary.inProgress}</Text>
-            <Text style={styles.kpiLabel}>Preparing</Text>
-          </View>
-          <View style={[styles.kpiCard, WebGlassStyle.card(16)]}>
-            <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
-            <Text style={styles.kpiVal}>{summary.inTransit}</Text>
-            <Text style={styles.kpiLabel}>In Transit</Text>
-          </View>
-          <View style={[styles.kpiCard, WebGlassStyle.card(16)]}>
-            <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
-            <Text style={styles.kpiVal}>{summary.delivered}</Text>
-            <Text style={styles.kpiLabel}>Delivered</Text>
+          <View style={styles.kpiRow}>
+            <Pressable
+              onPress={() => setSelectedStatus(selectedStatus === 'PICKED_UP' ? 'ALL' : 'PICKED_UP')}
+              style={[styles.kpiCard, WebGlassStyle.card(14), selectedStatus === 'PICKED_UP' && styles.kpiCardActive]}
+            >
+              <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
+              <Text style={styles.kpiVal}>{summary.pickedUp}</Text>
+              <Text style={styles.kpiLabel}>Picked Up</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setSelectedStatus(selectedStatus === 'IN_TRANSIT' ? 'ALL' : 'IN_TRANSIT')}
+              style={[styles.kpiCard, WebGlassStyle.card(14), selectedStatus === 'IN_TRANSIT' && styles.kpiCardActive]}
+            >
+              <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
+              <Text style={styles.kpiVal}>{summary.inTransit}</Text>
+              <Text style={styles.kpiLabel}>In Transit</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setSelectedStatus(selectedStatus === 'DELIVERED' ? 'ALL' : 'DELIVERED')}
+              style={[styles.kpiCard, WebGlassStyle.card(14), selectedStatus === 'DELIVERED' && styles.kpiCardActive]}
+            >
+              <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
+              <Text style={styles.kpiVal}>{summary.delivered}</Text>
+              <Text style={styles.kpiLabel}>Delivered</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setSelectedStatus(selectedStatus === 'CANCELLED' ? 'ALL' : 'CANCELLED')}
+              style={[styles.kpiCard, WebGlassStyle.card(14), selectedStatus === 'CANCELLED' && styles.kpiCardActive]}
+            >
+              <FrostedBackdrop intensity={22} variant="default" highlightOpacity={0.2} />
+              <Text style={styles.kpiVal}>{summary.cancelled}</Text>
+              <Text style={styles.kpiLabel}>Cancelled</Text>
+            </Pressable>
           </View>
         </View>
 
-        {/* EXACTLY TWO Primary Sorting & Filtering Controls: Sort by Pickle + Sort by Customer */}
+        {/* Sorting & Filtering Controls: Sort by Pickle, Sort by Customer, Multi-Field Search, Sort By */}
         <View style={[styles.filterPanel, WebGlassStyle.elevated(20)]}>
           <FrostedBackdrop intensity={28} variant="elevated" highlightOpacity={0.24} />
           <View style={styles.filterPanelHead}>
@@ -279,20 +394,20 @@ export default function ManufacturerCustomerOrdersScreen() {
               testID="sort-by-customer-btn"
               style={[
                 styles.sortControlBtn,
-                Boolean(customerSearch.trim()) && styles.sortControlBtnActive,
+                Boolean(customerFilter.trim()) && styles.sortControlBtnActive,
               ]}
             >
               <Ionicons
                 name="person-outline"
                 size={16}
-                color={customerSearch.trim() ? BrandPalette.white : BrandPalette.blue}
+                color={customerFilter.trim() ? BrandPalette.white : BrandPalette.blue}
               />
               <View style={{ flex: 1 }}>
                 <Text
                   numberOfLines={1}
                   style={[
                     styles.sortControlKicker,
-                    Boolean(customerSearch.trim()) && { color: 'rgba(255,255,255,0.85)' },
+                    Boolean(customerFilter.trim()) && { color: 'rgba(255,255,255,0.85)' },
                   ]}
                 >
                   SORT BY CUSTOMER
@@ -301,42 +416,65 @@ export default function ManufacturerCustomerOrdersScreen() {
                   numberOfLines={1}
                   style={[
                     styles.sortControlVal,
-                    Boolean(customerSearch.trim()) && { color: BrandPalette.white },
+                    Boolean(customerFilter.trim()) && { color: BrandPalette.white },
                   ]}
                 >
-                  {customerSearch.trim() || 'All Customers'}
+                  {customerFilter.trim() || 'All Customers'}
                 </Text>
               </View>
               <Ionicons
                 name="chevron-down"
                 size={16}
-                color={customerSearch.trim() ? BrandPalette.white : BrandPalette.textMuted}
+                color={customerFilter.trim() ? BrandPalette.white : BrandPalette.textMuted}
               />
             </Pressable>
           </View>
 
-          {/* Inline quick Customer Name search bar for fast Sort by Customer typing */}
+          {/* Search Order #, Customer, Pickle, Batch #, or Tracking ID */}
           <View style={styles.customerSearchWrap}>
             <Ionicons name="search-outline" size={16} color={BrandPalette.textMuted} />
             <TextInput
-              value={customerSearch}
-              onChangeText={setCustomerSearch}
-              placeholder="Search customer profile name or order #"
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Search order #, customer, pickle, batch # or tracking ID"
               placeholderTextColor={BrandPalette.textMuted}
               style={styles.customerSearchInput}
-              accessibilityLabel="Search orders by customer name"
+              accessibilityLabel="Search customer orders"
               testID="sort-by-customer-input"
             />
-            {Boolean(customerSearch) && (
+            {Boolean(searchQuery) && (
               <Pressable
-                onPress={() => setCustomerSearch('')}
+                onPress={() => setSearchQuery('')}
                 accessibilityRole="button"
-                accessibilityLabel="Clear customer search"
+                accessibilityLabel="Clear search"
               >
                 <Ionicons name="close-circle" size={17} color={BrandPalette.textMuted} />
               </Pressable>
             )}
           </View>
+
+          {/* Sort Mode Row */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.sortModeRow}
+          >
+            <Text style={styles.sortModeLabel}>Sort:</Text>
+            {SORT_OPTIONS.map((opt) => {
+              const active = sortBy === opt.key;
+              return (
+                <Pressable
+                  key={opt.key}
+                  onPress={() => setSortBy(opt.key)}
+                  style={[styles.sortModeChip, active && styles.sortModeChipActive]}
+                >
+                  <Text style={[styles.sortModeText, active && styles.sortModeTextActive]}>
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
         </View>
 
         {/* Status Filter Tabs */}
@@ -385,7 +523,7 @@ export default function ManufacturerCustomerOrdersScreen() {
             </Text>
             <Text style={styles.emptySub}>
               {hasActiveSortFilters
-                ? 'Try clearing the pickle, customer, or status filters to see all incoming orders.'
+                ? 'Try clearing the pickle, customer, search, or status filters to see all incoming orders.'
                 : 'When customers order your pickles, they will appear here in real time.'}
             </Text>
             {hasActiveSortFilters && (
@@ -438,26 +576,54 @@ export default function ManufacturerCustomerOrdersScreen() {
                   </Text>
                 </View>
 
-                {/* Pickle items summary */}
+                {/* Pickle items with product thumbnail + batch number */}
                 <View style={styles.itemsBox}>
-                  {order.items.map((item, idx) => (
-                    <Text
-                      key={`${order.id}-${item.productId}-${idx}`}
-                      style={styles.itemLine}
-                      numberOfLines={1}
-                    >
-                      • {item.name} ({item.sizeLabel}) × {item.quantity}
-                    </Text>
-                  ))}
-                  {Array.isArray(order.batchAllocations) && order.batchAllocations.length > 0 && (
-                    <View style={styles.fifoChipRow}>
-                      {order.batchAllocations.map((alloc) => (
-                        <View key={alloc.id} style={styles.fifoChip}>
-                          <Text style={styles.fifoChipText}>
-                            {alloc.batchCode} ({alloc.allocatedQuantityKg} {alloc.unit || 'kg'})
+                  {order.items.map((item, idx) => {
+                    const batchLabel = getItemBatchDisplayLabel(item, order.batchAllocations);
+                    const hasRealBatch = batchLabel !== BATCH_NOT_ASSIGNED_LABEL;
+                    return (
+                      <View
+                        key={`${order.id}-${item.productId}-${idx}`}
+                        style={styles.itemDetailRow}
+                      >
+                        <Image
+                          source={getProductImageSource(item.image)}
+                          style={styles.itemThumb}
+                          contentFit="cover"
+                        />
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <Text style={styles.itemLine} numberOfLines={1}>
+                            {item.name} ({item.sizeLabel}) × {item.quantity}
                           </Text>
+                          <View style={styles.batchTagRow}>
+                            <View
+                              style={[
+                                styles.batchTag,
+                                hasRealBatch ? styles.batchTagAssigned : styles.batchTagPending,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.batchTagText,
+                                  hasRealBatch ? styles.batchTagTextAssigned : styles.batchTagTextPending,
+                                ]}
+                              >
+                                {hasRealBatch ? `Batch: ${batchLabel}` : batchLabel}
+                              </Text>
+                            </View>
+                          </View>
                         </View>
-                      ))}
+                      </View>
+                    );
+                  })}
+                  {Boolean(order.courierPartner || order.trackingId) && (
+                    <View style={styles.trackingMiniBar}>
+                      <Ionicons name="car-outline" size={13} color={BrandPalette.blueDark} />
+                      <Text style={styles.trackingMiniText} numberOfLines={1}>
+                        {[order.courierPartner, order.trackingId ? `Tracking: ${order.trackingId}` : '']
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </Text>
                     </View>
                   )}
                 </View>
@@ -581,21 +747,21 @@ export default function ManufacturerCustomerOrdersScreen() {
             <ScrollView style={styles.modalScroll} showsVerticalScrollIndicator={false}>
               <Pressable
                 onPress={() => {
-                  setCustomerSearch('');
+                  setCustomerFilter('');
                   setCustomerPickerOpen(false);
                 }}
-                style={[styles.optionRow, !customerSearch.trim() && styles.optionRowActive]}
+                style={[styles.optionRow, !customerFilter.trim() && styles.optionRowActive]}
               >
                 <Text style={styles.optionName}>All Customers (Clear Customer Filter)</Text>
                 <Text style={styles.optionCount}>{allOrders.length} orders</Text>
               </Pressable>
               {customerOptions.map((c) => {
-                const active = customerSearch.trim().toLowerCase() === c.name.toLowerCase();
+                const active = customerFilter.trim().toLowerCase() === c.name.toLowerCase();
                 return (
                   <Pressable
                     key={`${c.customerId}-${c.name}`}
                     onPress={() => {
-                      setCustomerSearch(c.name);
+                      setCustomerFilter(c.name);
                       setCustomerPickerOpen(false);
                     }}
                     style={[styles.optionRow, active && styles.optionRowActive]}
@@ -631,6 +797,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  kpiGridWrap: { gap: 8 },
   kpiRow: { flexDirection: 'row', gap: 8 },
   kpiCard: {
     flex: 1,
@@ -638,14 +805,19 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     borderColor: BrandPalette.borderLight,
-    paddingVertical: 10,
-    paddingHorizontal: 8,
+    paddingVertical: 9,
+    paddingHorizontal: 6,
     alignItems: 'center',
     overflow: 'hidden',
     position: 'relative',
   },
-  kpiVal: { fontFamily: Fonts.serif, fontSize: 20, color: BrandPalette.blue },
-  kpiLabel: { fontFamily: Fonts.sans, fontSize: 10.5, color: BrandPalette.textSecondary, marginTop: 2 },
+  kpiCardActive: {
+    borderColor: BrandPalette.blue,
+    borderWidth: 1.5,
+    backgroundColor: BrandPalette.blueSoft,
+  },
+  kpiVal: { fontFamily: Fonts.serif, fontSize: 19, color: BrandPalette.blue },
+  kpiLabel: { fontFamily: Fonts.sans, fontSize: 10, color: BrandPalette.textSecondary, marginTop: 2, textAlign: 'center' },
   filterPanel: {
     backgroundColor: BrandPalette.white,
     borderRadius: 18,
@@ -716,9 +888,25 @@ const styles = StyleSheet.create({
   customerSearchInput: {
     flex: 1,
     fontFamily: Fonts.sans,
-    fontSize: 13,
+    fontSize: 12.5,
     color: BrandPalette.textDark,
   },
+  sortModeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  sortModeLabel: { fontFamily: Fonts.sansBold, fontSize: 11, color: BrandPalette.textMuted, marginRight: 2 },
+  sortModeChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: BrandPalette.borderLight,
+  },
+  sortModeChipActive: {
+    backgroundColor: BrandPalette.purple,
+    borderColor: BrandPalette.purple,
+  },
+  sortModeText: { fontFamily: Fonts.sansMedium, fontSize: 11, color: BrandPalette.textSecondary },
+  sortModeTextActive: { fontFamily: Fonts.sansBold, color: BrandPalette.white },
   statusRow: { gap: 8, paddingVertical: 2 },
   statusChip: {
     paddingHorizontal: 12,
@@ -778,33 +966,49 @@ const styles = StyleSheet.create({
     backgroundColor: BrandPalette.warmCream,
     borderRadius: 12,
     padding: 10,
-    gap: 4,
+    gap: 8,
     borderWidth: 1,
     borderColor: BrandPalette.borderCream,
   },
-  itemLine: { fontFamily: Fonts.sansMedium, fontSize: 12.5, color: BrandPalette.textDark },
-  fifoChipRow: {
+  itemDetailRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 10,
+  },
+  itemThumb: {
+    width: 40,
+    height: 40,
+    borderRadius: 8,
+    backgroundColor: '#E5E7EB',
+  },
+  itemLine: { fontFamily: Fonts.sansBold, fontSize: 12.5, color: BrandPalette.textDark },
+  batchTagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
+  batchTag: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  batchTagAssigned: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
+  },
+  batchTagPending: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
+  },
+  batchTagText: { fontFamily: Fonts.sansBold, fontSize: 10 },
+  batchTagTextAssigned: { color: '#065F46' },
+  batchTagTextPending: { color: '#92400E' },
+  trackingMiniBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 5,
-    marginTop: 5,
-    paddingTop: 5,
+    paddingTop: 6,
     borderTopWidth: 1,
     borderTopColor: 'rgba(15, 23, 42, 0.08)',
   },
-  fifoChip: {
-    paddingHorizontal: 7,
-    paddingVertical: 2.5,
-    borderRadius: Radii.pill,
-    backgroundColor: '#ECFDF5',
-    borderWidth: 1,
-    borderColor: '#A7F3D0',
-  },
-  fifoChipText: {
-    fontFamily: Fonts.sansBold,
-    fontSize: 10,
-    color: '#065F46',
-  },
+  trackingMiniText: { fontFamily: Fonts.sansMedium, fontSize: 11, color: BrandPalette.blueDark, flex: 1 },
   orderFootRow: {
     flexDirection: 'row',
     alignItems: 'center',

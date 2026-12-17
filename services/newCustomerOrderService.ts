@@ -21,7 +21,9 @@ import {
   type CanonicalOrderStatus,
   type DeliveryConfirmationSource,
   type ManagedCustomerOrder,
+  type OrderBatchAllocationSummary,
   type OrderItemSnapshot,
+  type OrderStatusHistoryEntry,
 } from './newCustomerOrderRules';
 
 export interface PlaceCustomerOrderPayload {
@@ -43,6 +45,26 @@ export interface PlaceCustomerOrderPayload {
   customerEmail?: string;
 }
 
+export interface ManufacturerBatchOption {
+  id: string;
+  batchNumber: string;
+  productId: string | null;
+  productName: string;
+  sourceTable: string;
+  availableQtyKg: number;
+  status: string;
+  preservationDate?: string;
+  expiryDate?: string;
+}
+
+export interface OrderBatchAssignmentInput {
+  productId: string;
+  sizeLabel?: string;
+  batchId?: string | null;
+  batchNumber: string;
+  preservationRecordId?: string | null;
+}
+
 export interface ManufacturerOrderListResponse {
   ok: boolean;
   orders: ManagedCustomerOrder[];
@@ -51,9 +73,14 @@ export interface ManufacturerOrderListResponse {
   summary: {
     totalOrders: number;
     newOrders: number;
+    confirmed: number;
+    preparing: number;
+    readyForDispatch: number;
+    pickedUp: number;
     inProgress: number;
     inTransit: number;
     delivered: number;
+    cancelled: number;
   };
   error?: string;
 }
@@ -68,29 +95,108 @@ export interface PersistedNotificationItem {
   targetRoute?: string;
   unread: boolean;
   createdAt?: string;
+  notificationType?: string;
+  orderId?: string | null;
+  eventKey?: string | null;
 }
 
-function mapRawOrderRowToManaged(row: any): ManagedCustomerOrder {
+function mapRawOrderRowToManaged(
+  row: any,
+  extra?: {
+    orderItems?: any[];
+    allocations?: any[];
+    history?: any[];
+  }
+): ManagedCustomerOrder {
   const status = normalizeOrderStatus(row.status);
-  const rawItems: any[] = Array.isArray(row.items) ? row.items : [];
+  const rawItems: any[] =
+    Array.isArray(row.items) && row.items.length > 0
+      ? row.items
+      : Array.isArray(extra?.orderItems)
+      ? extra.orderItems
+      : [];
+
+  const allocations: OrderBatchAllocationSummary[] = (extra?.allocations ?? []).map((a: any) => ({
+    id: String(a.id),
+    orderId: String(a.order_id),
+    orderNumber: String(a.order_number || row.order_number || row.id),
+    preservationRecordId: String(a.preservation_record_id || ''),
+    batchCode: String(a.batch_code || ''),
+    productionBatchId: a.production_batch_id ?? null,
+    productId: String(a.product_id || ''),
+    productName: String(a.product_name || ''),
+    preservationStartDate: String(a.preservation_start_date || ''),
+    allocatedQuantityKg: Number(a.allocated_quantity_kg ?? 0),
+    unit: String(a.unit || 'kg'),
+    allocationStatus: (a.allocation_status || 'ALLOCATED') as any,
+    dispatchReference: String(a.dispatch_reference || ''),
+    allocatedAt: String(a.allocated_at || a.created_at || ''),
+    dispatchedAt: a.dispatched_at ?? null,
+    restoredAt: a.restored_at ?? null,
+  }));
+
+  const dbItemByKey = new Map<string, any>();
+  for (const oi of extra?.orderItems ?? []) {
+    const pid = String(oi.product_id ?? '');
+    const sl = String(oi.size_label ?? '500 g');
+    if (pid) dbItemByKey.set(`${pid}::${sl}`, oi);
+  }
+
   const items: OrderItemSnapshot[] = rawItems.map((it: any) => {
+    const productId = String(it.productId ?? it.product_id ?? '');
     const sizeLabel = String(it.sizeLabel ?? it.size_label ?? '500 g');
+    const oi = dbItemByKey.get(`${productId}::${sizeLabel}`);
     const qty = Math.max(1, Math.floor(Number(it.quantity ?? 1)));
     const unitPrice = Math.max(0, Math.round(Number(it.unitPrice ?? it.unit_price ?? 0)));
     const weightGrams = Number(it.weightGrams ?? it.weight_grams ?? parseSizeWeightGrams(sizeLabel));
+    const allocMatch = allocations.find(
+      (a) =>
+        (a.productId && productId && a.productId === productId) ||
+        (a.productName &&
+          (it.name || it.product_name) &&
+          a.productName.toLowerCase() === String(it.name || it.product_name).toLowerCase())
+    );
+
+    const resolvedBatchNumber =
+      it.batchNumber ??
+      it.batch_number ??
+      oi?.batch_number ??
+      (allocMatch?.batchCode ? allocMatch.batchCode : null);
+
     return {
-      productId: String(it.productId ?? it.product_id ?? ''),
-      name: String(it.name ?? it.product_name ?? 'Pickle Jar'),
-      maker: String(it.maker ?? 'MA INTI PACHALLU'),
+      productId,
+      name: String(it.name ?? it.product_name ?? oi?.product_name ?? 'Pickle Jar'),
+      maker: String(it.maker ?? oi?.maker ?? 'MA INTI PACHALLU'),
       sizeLabel,
       weightGrams,
       unitPrice,
       quantity: qty,
-      lineTotal: Number(it.lineTotal ?? it.line_total ?? unitPrice * qty),
-      image: String(it.image ?? ''),
-      manufacturerId: it.manufacturerId ?? it.manufacturer_id ?? row.manufacturer_id ?? null,
+      lineTotal: Number(it.lineTotal ?? it.line_total ?? oi?.item_subtotal ?? unitPrice * qty),
+      image: String(it.image ?? oi?.image ?? ''),
+      manufacturerId: it.manufacturerId ?? it.manufacturer_id ?? oi?.manufacturer_id ?? row.manufacturer_id ?? null,
+      batchId: it.batchId ?? it.batch_id ?? oi?.batch_id ?? allocMatch?.productionBatchId ?? null,
+      batchNumber: resolvedBatchNumber ? String(resolvedBatchNumber) : null,
+      preservationRecordId:
+        it.preservationRecordId ??
+        it.preservation_record_id ??
+        oi?.preservation_record_id ??
+        allocMatch?.preservationRecordId ??
+        null,
+      itemStatus: it.itemStatus ?? it.item_status ?? oi?.item_status ?? status,
     };
   });
+
+  const statusHistory: OrderStatusHistoryEntry[] = (extra?.history ?? []).map((h: any) => ({
+    id: String(h.id),
+    orderId: String(h.order_id),
+    fromStatus: h.from_status ?? null,
+    toStatus: String(h.to_status),
+    actorRole: String(h.actor_role || 'system'),
+    actorUserId: h.actor_user_id ?? null,
+    notes: h.notes ? String(h.notes) : undefined,
+    metadata: typeof h.metadata === 'object' && h.metadata ? h.metadata : undefined,
+    createdAt: String(h.created_at ?? ''),
+  }));
 
   const totalWeightGrams = items.reduce((s, it) => s + it.weightGrams * it.quantity, 0);
   const createdAt = String(row.created_at ?? new Date().toISOString());
@@ -103,6 +209,7 @@ function mapRawOrderRowToManaged(row: any): ManagedCustomerOrder {
     confirmedAt: row.confirmed_at ?? null,
     preparingAt: row.preparing_at ?? null,
     readyForDispatchAt: row.ready_for_dispatch_at ?? null,
+    pickedUpAt: row.picked_up_at ?? null,
     dispatchedAt: row.dispatched_at ?? null,
     outForDeliveryAt: row.out_for_delivery_at ?? null,
     deliveredAt: row.delivered_at ?? null,
@@ -153,6 +260,7 @@ function mapRawOrderRowToManaged(row: any): ManagedCustomerOrder {
     confirmedAt: row.confirmed_at ?? null,
     preparingAt: row.preparing_at ?? null,
     readyForDispatchAt: row.ready_for_dispatch_at ?? null,
+    pickedUpAt: row.picked_up_at ?? null,
     dispatchedAt: row.dispatched_at ?? null,
     outForDeliveryAt: row.out_for_delivery_at ?? null,
     deliveredAt: row.delivered_at ?? null,
@@ -160,6 +268,8 @@ function mapRawOrderRowToManaged(row: any): ManagedCustomerOrder {
     rejectedAt: row.rejected_at ?? null,
     returnedAt: row.returned_at ?? null,
     timeline,
+    batchAllocations: allocations.length > 0 ? allocations : undefined,
+    statusHistory: statusHistory.length > 0 ? statusHistory : undefined,
   };
 }
 
@@ -342,7 +452,43 @@ export async function fetchCustomerMyOrders(): Promise<ManagedCustomerOrder[]> {
     if (error) {
       throw new Error(error.message || 'Unable to load your orders.');
     }
-    return (data ?? []).map(mapRawOrderRowToManaged);
+    const rows = data ?? [];
+    const orderIds = rows.map((r: any) => String(r.id)).filter(Boolean);
+    const itemsByOrder = new Map<string, any[]>();
+    const allocsByOrder = new Map<string, any[]>();
+    const histByOrder = new Map<string, any[]>();
+
+    if (orderIds.length > 0) {
+      const [oiRes, allocRes, histRes] = await Promise.all([
+        supabase.from('order_items').select('*').in('order_id', orderIds),
+        supabase.from('new_batch_allocations').select('*').in('order_id', orderIds),
+        supabase
+          .from('new_order_status_history')
+          .select('*')
+          .in('order_id', orderIds)
+          .order('created_at', { ascending: true }),
+      ]);
+      for (const r of oiRes.data ?? []) {
+        const oid = String(r.order_id);
+        itemsByOrder.set(oid, [...(itemsByOrder.get(oid) ?? []), r]);
+      }
+      for (const r of allocRes.data ?? []) {
+        const oid = String(r.order_id);
+        allocsByOrder.set(oid, [...(allocsByOrder.get(oid) ?? []), r]);
+      }
+      for (const r of histRes.data ?? []) {
+        const oid = String(r.order_id);
+        histByOrder.set(oid, [...(histByOrder.get(oid) ?? []), r]);
+      }
+    }
+
+    return rows.map((r: any) =>
+      mapRawOrderRowToManaged(r, {
+        orderItems: itemsByOrder.get(String(r.id)),
+        allocations: allocsByOrder.get(String(r.id)),
+        history: histByOrder.get(String(r.id)),
+      })
+    );
   }
 
   throw new Error(edgeRes.error || 'Unable to load your orders.');
@@ -363,14 +509,25 @@ export async function fetchCustomerOrderById(orderId: string): Promise<{
   }
 
   if (isEdgeFunctionUnavailable(edgeRes) && supabase && isSupabaseConfigured()) {
-    const [{ data: row, error }, { data: invRow }] = await Promise.all([
+    const [{ data: row, error }, { data: invRow }, oiRes, allocRes, histRes] = await Promise.all([
       supabase.from('customer_orders').select('*').eq('id', orderId).maybeSingle(),
       supabase.from('new_order_invoices').select('*').eq('order_id', orderId).maybeSingle(),
+      supabase.from('order_items').select('*').eq('order_id', orderId),
+      supabase.from('new_batch_allocations').select('*').eq('order_id', orderId),
+      supabase
+        .from('new_order_status_history')
+        .select('*')
+        .eq('order_id', orderId)
+        .order('created_at', { ascending: true }),
     ]);
     if (error || !row) {
       throw new Error(error?.message || 'Order not found.');
     }
-    const order = mapRawOrderRowToManaged(row);
+    const order = mapRawOrderRowToManaged(row, {
+      orderItems: oiRes.data ?? undefined,
+      allocations: allocRes.data ?? undefined,
+      history: histRes.data ?? undefined,
+    });
     const invoice = buildFallbackInvoice(order, invRow);
     return { order, invoice };
   }
@@ -435,6 +592,8 @@ export async function fetchManufacturerCustomerOrders(filters?: {
   status?: 'ALL' | CanonicalOrderStatus;
   pickle?: string;
   customer?: string;
+  searchQuery?: string;
+  sortBy?: 'latest' | 'oldest' | 'order_id' | 'status' | 'pickle' | 'customer';
 }): Promise<ManufacturerOrderListResponse> {
   const edgeRes = await invokeSupabaseEdgeFunction<ManufacturerOrderListResponse>(
     'new-customer-orders',
@@ -443,6 +602,8 @@ export async function fetchManufacturerCustomerOrders(filters?: {
       status: filters?.status && filters.status !== 'ALL' ? filters.status : undefined,
       pickle: filters?.pickle?.trim() || undefined,
       customer: filters?.customer?.trim() || undefined,
+      searchQuery: filters?.searchQuery?.trim() || undefined,
+      sortBy: filters?.sortBy || undefined,
     }
   );
 
@@ -458,25 +619,100 @@ export async function fetchManufacturerCustomerOrders(filters?: {
         orders: [],
         pickleOptions: [],
         customerOptions: [],
-        summary: { totalOrders: 0, newOrders: 0, inProgress: 0, inTransit: 0, delivered: 0 },
+        summary: {
+          totalOrders: 0,
+          newOrders: 0,
+          confirmed: 0,
+          preparing: 0,
+          readyForDispatch: 0,
+          pickedUp: 0,
+          inProgress: 0,
+          inTransit: 0,
+          delivered: 0,
+          cancelled: 0,
+        },
         error: 'Please sign in as an approved Manufacturer.',
       };
     }
 
-    const { data, error } = await supabase
-      .from('customer_orders')
-      .select('*')
-      .order('created_at', { ascending: false });
+    const [{ data, error }, { data: itemRows }] = await Promise.all([
+      supabase.from('customer_orders').select('*').order('created_at', { ascending: false }),
+      supabase.from('order_items').select('*'),
+    ]);
 
     if (error) {
       throw new Error(error.message || 'Unable to load customer orders.');
     }
 
-    const allOrders = (data ?? []).map(mapRawOrderRowToManaged);
+    const orderItemsByOrder = new Map<string, any[]>();
+    for (const oi of itemRows ?? []) {
+      const oid = String(oi.order_id);
+      orderItemsByOrder.set(oid, [...(orderItemsByOrder.get(oid) ?? []), oi]);
+    }
+
+    const orderIds = (data ?? []).map((r: any) => String(r.id)).filter(Boolean);
+    const allocsByOrder = new Map<string, any[]>();
+    const histByOrder = new Map<string, any[]>();
+    if (orderIds.length > 0) {
+      const [allocRes, histRes] = await Promise.all([
+        supabase.from('new_batch_allocations').select('*').in('order_id', orderIds),
+        supabase
+          .from('new_order_status_history')
+          .select('*')
+          .in('order_id', orderIds)
+          .order('created_at', { ascending: true }),
+      ]);
+      for (const a of allocRes.data ?? []) {
+        const oid = String(a.order_id);
+        allocsByOrder.set(oid, [...(allocsByOrder.get(oid) ?? []), a]);
+      }
+      for (const h of histRes.data ?? []) {
+        const oid = String(h.order_id);
+        histByOrder.set(oid, [...(histByOrder.get(oid) ?? []), h]);
+      }
+    }
+
+    const allOrders = (data ?? [])
+      .map((r: any) => {
+        const managed = mapRawOrderRowToManaged(r, {
+          orderItems: orderItemsByOrder.get(String(r.id)),
+          allocations: allocsByOrder.get(String(r.id)),
+          history: histByOrder.get(String(r.id)),
+        });
+        const ownItems = managed.items.filter(
+          (it) => !it.manufacturerId || it.manufacturerId === userId
+        );
+        if (
+          ownItems.length > 0 &&
+          ownItems.length < managed.items.length &&
+          managed.manufacturerId !== userId
+        ) {
+          const sub = ownItems.reduce((s, it) => s + it.lineTotal, 0);
+          const ratio = managed.subtotal > 0 ? sub / managed.subtotal : 1;
+          return {
+            ...managed,
+            items: ownItems,
+            subtotal: sub,
+            discount: Math.round(managed.discount * ratio),
+            tax: Math.round(managed.tax * ratio),
+            total: Math.max(0, Math.round(managed.total * ratio)),
+          };
+        }
+        return managed;
+      })
+      .filter(
+        (o) =>
+          o.manufacturerId === userId ||
+          o.items.some((it) => it.manufacturerId === userId) ||
+          o.manufacturerId == null
+      );
+
     const filtered = filterManufacturerCustomerOrders(allOrders, {
       status: filters?.status,
       pickleFilter: filters?.pickle,
       customerFilter: filters?.customer,
+      searchQuery: filters?.searchQuery,
+      sortBy: filters?.sortBy,
     });
 
     const pickleCount = new Map<string, { productId: string; name: string; orderCount: number }>();
@@ -508,6 +744,19 @@ export async function fetchManufacturerCustomerOrders(filters?: {
       }
     }
 
+    const newOrders = allOrders.filter((o) => o.status === 'NEW_ORDER').length;
+    const confirmed = allOrders.filter((o) => o.status === 'CONFIRMED').length;
+    const preparing = allOrders.filter((o) => o.status === 'PREPARING').length;
+    const readyForDispatch = allOrders.filter((o) => o.status === 'READY_FOR_DISPATCH').length;
+    const pickedUp = allOrders.filter((o) => o.status === 'PICKED_UP').length;
+    const inTransit = allOrders.filter((o) =>
+      ['IN_TRANSIT', 'DISPATCHED', 'OUT_FOR_DELIVERY'].includes(o.status)
+    ).length;
+    const delivered = allOrders.filter((o) => o.status === 'DELIVERED').length;
+    const cancelled = allOrders.filter((o) =>
+      ['CANCELLED', 'REJECTED'].includes(o.status)
+    ).length;
+
     return {
       ok: true,
       orders: filtered,
@@ -515,19 +764,116 @@ export async function fetchManufacturerCustomerOrders(filters?: {
       customerOptions: Array.from(customerCount.values()).sort((a, b) => b.orderCount - a.orderCount),
       summary: {
         totalOrders: allOrders.length,
-        newOrders: allOrders.filter((o) => o.status === 'NEW_ORDER').length,
-        inProgress: allOrders.filter((o) =>
-          ['CONFIRMED', 'PREPARING', 'READY_FOR_DISPATCH'].includes(o.status)
-        ).length,
-        inTransit: allOrders.filter((o) =>
-          ['DISPATCHED', 'OUT_FOR_DELIVERY'].includes(o.status)
-        ).length,
-        delivered: allOrders.filter((o) => o.status === 'DELIVERED').length,
+        newOrders,
+        confirmed,
+        preparing,
+        readyForDispatch,
+        pickedUp,
+        inProgress: confirmed + preparing + readyForDispatch,
+        inTransit,
+        delivered,
+        cancelled,
       },
     };
   }
 
   throw new Error(edgeRes.error || 'Unable to load manufacturer orders.');
+}
+
+export async function fetchManufacturerAvailableBatchesApi(
+  productId?: string
+): Promise<ManufacturerBatchOption[]> {
+  const edgeRes = await invokeSupabaseEdgeFunction<{
+    ok: true;
+    batches: ManufacturerBatchOption[];
+  }>('new-customer-orders', {
+    action: 'manufacturer_batches',
+    productId: productId?.trim() || undefined,
+  });
+
+  if (edgeRes.ok && Array.isArray(edgeRes.data?.batches)) {
+    return edgeRes.data.batches;
+  }
+
+  if (isEdgeFunctionUnavailable(edgeRes) && supabase && isSupabaseConfigured()) {
+    const userId = await getCurrentAuthUserId();
+    if (!userId) return [];
+
+    const out: ManufacturerBatchOption[] = [];
+    const seen = new Set<string>();
+
+    const [presRes, prodRes] = await Promise.all([
+      supabase
+        .from('new_preservation_records')
+        .select('*')
+        .eq('manufacturer_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(100),
+      supabase
+        .from('production_batches')
+        .select('*')
+        .eq('owner_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(100),
+    ]);
+
+    for (const r of presRes.data ?? []) {
+      const code = String(r.batch_code || '').trim();
+      if (!code || seen.has(code)) continue;
+      if (productId && r.product_id && String(r.product_id) !== productId) continue;
+      seen.add(code);
+      out.push({
+        id: String(r.id),
+        batchNumber: code,
+        productId: r.product_id ?? null,
+        productName: String(r.product_name || 'Pickle Batch'),
+        sourceTable: 'new_preservation_records',
+        availableQtyKg: Number(r.remaining_quantity_kg ?? r.initial_quantity_kg ?? 0),
+        status: String(r.preservation_status || 'IN_PRESERVATION'),
+        preservationDate: r.preservation_start_date ? String(r.preservation_start_date) : undefined,
+        expiryDate: r.expiry_date ? String(r.expiry_date) : undefined,
+      });
+    }
+
+    for (const b of prodRes.data ?? []) {
+      const code = String(b.batch_code || '').trim();
+      if (!code || seen.has(code)) continue;
+      if (productId && b.product_id && String(b.product_id) !== productId) continue;
+      seen.add(code);
+      out.push({
+        id: String(b.id),
+        batchNumber: code,
+        productId: b.product_id ?? null,
+        productName: String(b.product_name || b.recipe_name || 'Production Batch'),
+        sourceTable: 'production_batches',
+        availableQtyKg: Number(b.total_yield_kg ?? 0),
+        status: String(b.stage || 'ACTIVE'),
+        preservationDate: b.started_at ? String(b.started_at) : undefined,
+      });
+    }
+
+    return out;
+  }
+
+  return [];
+}
+
+export async function assignOrderBatchesApi(
+  orderId: string,
+  batchAssignments: OrderBatchAssignmentInput[]
+): Promise<ManagedCustomerOrder> {
+  const edgeRes = await invokeSupabaseEdgeFunction<{ ok: true; order: ManagedCustomerOrder }>(
+    'new-customer-orders',
+    { action: 'assign_batches', orderId, batchAssignments }
+  );
+
+  if (edgeRes.ok && edgeRes.data?.order) {
+    return edgeRes.data.order;
+  }
+
+  throw new Error(
+    edgeRes.error || 'Assigning production batches requires the `new-customer-orders` Edge Function.'
+  );
 }
 
 export async function updateManufacturerOrderStatusApi(
@@ -539,6 +885,7 @@ export async function updateManufacturerOrderStatusApi(
     dispatchNotes?: string;
     deliveryConfirmationSource?: DeliveryConfirmationSource;
     deliveryProofNote?: string;
+    batchAssignments?: OrderBatchAssignmentInput[];
   }
 ): Promise<ManagedCustomerOrder> {
   const edgeRes = await invokeSupabaseEdgeFunction<{ ok: true; order: ManagedCustomerOrder }>(
@@ -667,6 +1014,9 @@ export async function fetchNotificationInbox(
         targetRoute: n.target_route ? String(n.target_route) : undefined,
         unread: n.unread !== false && n.read !== true,
         createdAt: n.created_at ? String(n.created_at) : undefined,
+        notificationType: n.notification_type ? String(n.notification_type) : undefined,
+        orderId: n.order_id ? String(n.order_id) : null,
+        eventKey: n.event_key ? String(n.event_key) : null,
       }));
     }
     return [];
@@ -689,6 +1039,28 @@ export async function markPersistedNotificationRead(notificationId: string): Pro
         .update({ unread: false })
         .eq('id', notificationId)
         .eq('user_id', userId);
+    }
+  } catch {
+    // non-fatal
+  }
+}
+
+export async function markAllPersistedNotificationsRead(
+  role?: 'customer' | 'manufacturer' | 'supplier'
+): Promise<void> {
+  try {
+    if (supabase && isSupabaseConfigured()) {
+      const userId = await getCurrentAuthUserId();
+      if (!userId) return;
+      let query = supabase
+        .from('notifications')
+        .update({ unread: false })
+        .eq('user_id', userId)
+        .eq('unread', true);
+      if (role) {
+        query = query.eq('role', role);
+      }
+      await query;
     }
   } catch {
     // non-fatal

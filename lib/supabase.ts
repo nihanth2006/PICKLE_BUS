@@ -89,3 +89,12 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured()
       },
     })
   : null;
+
+let realtimeChannelSeq = 0;
+
+export function createUniqueRealtimeTopic(base: string): string {
+  realtimeChannelSeq += 1;
+  const suffix = Math.random().toString(36).slice(2, 7);
+  return `${base}-${Date.now()}-${realtimeChannelSeq}-${suffix}`;
+}
+

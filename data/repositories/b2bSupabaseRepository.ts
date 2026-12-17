@@ -1,4 +1,4 @@
-import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { createUniqueRealtimeTopic, isSupabaseConfigured, supabase } from '@/lib/supabase';
 import {
   AppNotification,
   AuditLogEntry,
@@ -2344,7 +2344,7 @@ export const b2bSupabaseRepository = {
     };
 
     const channel = supabase
-      .channel(`picklepro-marketplace-${userId}`)
+      .channel(createUniqueRealtimeTopic(`picklepro-marketplace-${userId}`))
       .on(
         'postgres_changes',
         {

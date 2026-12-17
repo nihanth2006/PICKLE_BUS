@@ -268,7 +268,17 @@ export async function resolveActorContext(
     roleSet.add("super_admin");
   }
 
-  const mfgRow = (mfgByIdRes.data as Record<string, any> | null) ?? null;
+  let mfgRow = (mfgByIdRes.data as Record<string, any> | null) ?? null;
+  if (!mfgRow) {
+    const mfgByUserRes = await supabaseAdmin
+      .from("manufacturer_profiles")
+      .select("*")
+      .eq("user_id", uid)
+      .maybeSingle();
+    if (!mfgByUserRes.error && mfgByUserRes.data) {
+      mfgRow = mfgByUserRes.data as Record<string, any>;
+    }
+  }
   const suppRow = (suppByIdRes.data as Record<string, any> | null) ?? null;
 
   const isVerificationAdmin =

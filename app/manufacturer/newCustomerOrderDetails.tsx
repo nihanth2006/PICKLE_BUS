@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { BrandPalette, Burgundy, Fonts, Radii, Shadows, WebGlassStyle } from '@/constants/theme';
 import { BurgundyCanvas } from '@/components/common/BurgundyCanvas';
@@ -17,8 +19,11 @@ import { TopBar } from '@/components/common/TopBar';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { NewOrderInvoiceModal } from '@/components/orders/newOrderInvoiceModal';
 import { NewBatchAllocationHistory } from '@/components/manufacturer/newBatchAllocationHistory';
-import { supabase } from '@/lib/supabase';
+import { createUniqueRealtimeTopic, supabase } from '@/lib/supabase';
+import { getProductImageSource } from '@/data/mock/images';
 import {
+  BATCH_NOT_ASSIGNED_LABEL,
+  getItemBatchDisplayLabel,
   getOrderStatusLabel,
   type AuthoritativeInvoiceSnapshot,
   type CanonicalOrderStatus,
@@ -26,8 +31,12 @@ import {
   type ManagedCustomerOrder,
 } from '@/services/newCustomerOrderRules';
 import {
+  assignOrderBatchesApi,
   fetchCustomerOrderById,
+  fetchManufacturerAvailableBatchesApi,
   updateManufacturerOrderStatusApi,
+  type ManufacturerBatchOption,
+  type OrderBatchAssignmentInput,
 } from '@/services/newCustomerOrderService';
 
 function statusTone(status: CanonicalOrderStatus): 'green' | 'amber' | 'red' | 'blue' {
@@ -44,8 +53,11 @@ export default function ManufacturerCustomerOrderDetailsScreen() {
 
   const [order, setOrder] = useState<ManagedCustomerOrder | null>(null);
   const [invoice, setInvoice] = useState<AuthoritativeInvoiceSnapshot | null>(null);
+  const [availableBatches, setAvailableBatches] = useState<ManufacturerBatchOption[]>([]);
+  const [selectedBatchByKey, setSelectedBatchByKey] = useState<Record<string, ManufacturerBatchOption>>({});
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
+  const [savingBatches, setSavingBatches] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [actionBanner, setActionBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
@@ -70,9 +82,13 @@ export default function ManufacturerCustomerOrderDetailsScreen() {
     setLoading(true);
     setError(null);
     try {
-      const data = await fetchCustomerOrderById(orderId);
+      const [data, batches] = await Promise.all([
+        fetchCustomerOrderById(orderId),
+        fetchManufacturerAvailableBatchesApi().catch(() => [] as ManufacturerBatchOption[]),
+      ]);
       setOrder(data.order);
       setInvoice(data.invoice);
+      setAvailableBatches(batches);
       if (data.order.courierPartner) setCourierPartner(data.order.courierPartner);
       if (data.order.trackingId) setTrackingId(data.order.trackingId);
       if (data.order.dispatchNotes) setDispatchNotes(data.order.dispatchNotes);
@@ -88,9 +104,20 @@ export default function ManufacturerCustomerOrderDetailsScreen() {
   }, [loadOrder]);
 
   useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        loadOrder();
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [loadOrder]);
+
+  useEffect(() => {
     if (!supabase || !orderId) return;
     const channel = supabase
-      .channel(`mfg-order-detail-${orderId}`)
+      .channel(createUniqueRealtimeTopic(`mfg-order-detail-${orderId}`))
       .on(
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'customer_orders', filter: `id=eq.${orderId}` },
@@ -98,22 +125,91 @@ export default function ManufacturerCustomerOrderDetailsScreen() {
           loadOrder();
         }
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'order_items', filter: `order_id=eq.${orderId}` },
+        () => {
+          loadOrder();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'new_order_status_history', filter: `order_id=eq.${orderId}` },
+        () => {
+          loadOrder();
+        }
+      )
       .subscribe();
     return () => {
-      supabase?.removeChannel(channel);
+      try {
+        supabase?.removeChannel(channel)?.catch?.(() => {});
+      } catch {
+        // Ignore teardown race during unmount
+      }
     };
   }, [orderId, loadOrder]);
 
+  const buildBatchAssignmentsPayload = (): OrderBatchAssignmentInput[] => {
+    if (!order) return [];
+    const list: OrderBatchAssignmentInput[] = [];
+    order.items.forEach((item, idx) => {
+      const key = `${item.productId}::${item.sizeLabel}::${idx}`;
+      const chosen = selectedBatchByKey[key];
+      if (chosen) {
+        list.push({
+          productId: item.productId,
+          sizeLabel: item.sizeLabel,
+          batchId: chosen.id,
+          batchNumber: chosen.batchNumber,
+          preservationRecordId:
+            chosen.sourceTable === 'new_preservation_records' ? chosen.id : item.preservationRecordId ?? null,
+        });
+      }
+    });
+    return list;
+  };
+
+  const handleSaveBatchAssignments = async () => {
+    if (!order || savingBatches) return;
+    const assignments = buildBatchAssignmentsPayload();
+    if (assignments.length === 0) {
+      setActionBanner({
+        type: 'error',
+        text: 'Select a real batch number from your preservation or production batches first.',
+      });
+      return;
+    }
+    setSavingBatches(true);
+    setActionBanner(null);
+    try {
+      const updated = await assignOrderBatchesApi(order.id, assignments);
+      setOrder(updated);
+      setActionBanner({
+        type: 'success',
+        text: 'Production batch numbers linked to order items and customer notified.',
+      });
+    } catch (err: any) {
+      setActionBanner({
+        type: 'error',
+        text: err?.message || 'Unable to assign batch numbers.',
+      });
+    } finally {
+      setSavingBatches(false);
+    }
+  };
+
   const handleTransition = async (
     nextStatus: CanonicalOrderStatus,
-    extra?: { includeDispatch?: boolean; includeDelivery?: boolean }
+    extra?: { includeDispatch?: boolean; includeDelivery?: boolean; includeBatches?: boolean }
   ) => {
     if (!order || updating) return;
     setUpdating(true);
     setActionBanner(null);
     try {
+      const batchAssignments = extra?.includeBatches ? buildBatchAssignmentsPayload() : [];
       const updated = await updateManufacturerOrderStatusApi(order.id, {
         status: nextStatus,
+        ...(batchAssignments.length > 0 ? { batchAssignments } : {}),
         ...(extra?.includeDispatch
           ? {
               courierPartner: courierPartner.trim() || undefined,
@@ -129,7 +225,7 @@ export default function ManufacturerCustomerOrderDetailsScreen() {
           : {}),
       });
       setOrder(updated);
-      // Reload invoice so COD Delivered payment status reflects immediately
+      // Reload invoice so COD Delivered payment status & batch numbers reflect immediately
       try {
         const refreshed = await fetchCustomerOrderById(order.id);
         setInvoice(refreshed.invoice);
@@ -220,7 +316,7 @@ export default function ManufacturerCustomerOrderDetailsScreen() {
             </View>
           )}
 
-          {/* Validated Manufacturer Action Controls */}
+          {/* Validated Manufacturer Sequential Action Controls */}
           {!['DELIVERED', 'CANCELLED', 'REJECTED', 'RETURNED'].includes(order.status) && (
             <View style={[styles.card, WebGlassStyle.elevated(20)]}>
               <FrostedBackdrop intensity={28} variant="elevated" highlightOpacity={0.26} />
@@ -259,7 +355,7 @@ export default function ManufacturerCustomerOrderDetailsScreen() {
                 <View style={styles.btnStack}>
                   <Pressable
                     disabled={updating}
-                    onPress={() => handleTransition('PREPARING')}
+                    onPress={() => handleTransition('PREPARING', { includeBatches: true })}
                     style={styles.primaryActionBtn}
                   >
                     <Ionicons name="cube-outline" size={18} color={BrandPalette.white} />
@@ -275,10 +371,94 @@ export default function ManufacturerCustomerOrderDetailsScreen() {
                 </View>
               )}
 
+              {(order.status === 'CONFIRMED' || order.status === 'PREPARING') && (
+                <View style={styles.batchAssignPanel}>
+                  <View style={styles.batchAssignHead}>
+                    <Ionicons name="layers-outline" size={16} color={BrandPalette.blueDark} />
+                    <Text style={styles.batchAssignTitle}>Assign Real Production Batch Numbers</Text>
+                  </View>
+                  {availableBatches.length === 0 ? (
+                    <Text style={styles.batchEmptyHint}>
+                      No released preservation or production batches found in your facility records yet. Items will show "{BATCH_NOT_ASSIGNED_LABEL}".
+                    </Text>
+                  ) : (
+                    <>
+                      {order.items.map((item, idx) => {
+                        const itemKey = `${item.productId}::${item.sizeLabel}::${idx}`;
+                        const currentLabel = getItemBatchDisplayLabel(item, order.batchAllocations);
+                        const chosen = selectedBatchByKey[itemKey];
+                        const matchingBatches = availableBatches.filter(
+                          (b) =>
+                            !b.productId ||
+                            b.productId === item.productId ||
+                            b.productName.toLowerCase().includes(item.name.toLowerCase()) ||
+                            item.name.toLowerCase().includes(b.productName.toLowerCase())
+                        );
+                        const candidateBatches =
+                          matchingBatches.length > 0 ? matchingBatches : availableBatches;
+
+                        return (
+                          <View key={itemKey} style={styles.batchItemPickerBox}>
+                            <Text style={styles.batchItemPickerTitle}>
+                              {item.name} ({item.sizeLabel} × {item.quantity})
+                            </Text>
+                            <Text style={styles.batchItemCurrent}>
+                              Linked: {chosen ? chosen.batchNumber : currentLabel}
+                            </Text>
+                            <ScrollView
+                              horizontal
+                              showsHorizontalScrollIndicator={false}
+                              contentContainerStyle={styles.batchChipScroll}
+                            >
+                              {candidateBatches.slice(0, 8).map((b) => {
+                                const active =
+                                  chosen?.batchNumber === b.batchNumber ||
+                                  (!chosen && currentLabel === b.batchNumber);
+                                return (
+                                  <Pressable
+                                    key={`${itemKey}-${b.batchNumber}`}
+                                    onPress={() =>
+                                      setSelectedBatchByKey((prev) => ({
+                                        ...prev,
+                                        [itemKey]: b,
+                                      }))
+                                    }
+                                    style={[styles.batchSelectChip, active && styles.batchSelectChipActive]}
+                                  >
+                                    <Text
+                                      style={[
+                                        styles.batchSelectChipText,
+                                        active && styles.batchSelectChipTextActive,
+                                      ]}
+                                    >
+                                      {b.batchNumber} ({b.availableQtyKg} kg)
+                                    </Text>
+                                  </Pressable>
+                                );
+                              })}
+                            </ScrollView>
+                          </View>
+                        );
+                      })}
+                      <Pressable
+                        disabled={savingBatches}
+                        onPress={handleSaveBatchAssignments}
+                        style={styles.secondaryGoldBtn}
+                      >
+                        <Ionicons name="checkmark-done-outline" size={17} color={BrandPalette.white} />
+                        <Text style={styles.secondaryGoldBtnText}>
+                          {savingBatches ? 'Linking Batches...' : 'Save Batch Assignments'}
+                        </Text>
+                      </Pressable>
+                    </>
+                  )}
+                </View>
+              )}
+
               {order.status === 'PREPARING' && (
                 <Pressable
                   disabled={updating}
-                  onPress={() => handleTransition('READY_FOR_DISPATCH')}
+                  onPress={() => handleTransition('READY_FOR_DISPATCH', { includeBatches: true })}
                   style={styles.primaryActionBtn}
                 >
                   <Ionicons name="archive-outline" size={18} color={BrandPalette.white} />
@@ -314,28 +494,30 @@ export default function ManufacturerCustomerOrderDetailsScreen() {
                   />
                   <Pressable
                     disabled={updating}
-                    onPress={() => handleTransition('DISPATCHED', { includeDispatch: true })}
+                    onPress={() => handleTransition('PICKED_UP', { includeDispatch: true })}
                     style={styles.primaryActionBtn}
                   >
                     <Ionicons name="car-outline" size={18} color={BrandPalette.white} />
-                    <Text style={styles.primaryActionText}>Mark Dispatched</Text>
+                    <Text style={styles.primaryActionText}>Mark Picked Up</Text>
                   </Pressable>
                 </View>
               )}
 
-              {(order.status === 'DISPATCHED' || order.status === 'OUT_FOR_DELIVERY') && (
+              {(order.status === 'PICKED_UP' || order.status === 'DISPATCHED') && (
                 <View style={styles.formStack}>
-                  {order.status === 'DISPATCHED' && (
-                    <Pressable
-                      disabled={updating}
-                      onPress={() => handleTransition('OUT_FOR_DELIVERY')}
-                      style={styles.secondaryGoldBtn}
-                    >
-                      <Ionicons name="bicycle-outline" size={18} color={BrandPalette.white} />
-                      <Text style={styles.secondaryGoldBtnText}>Mark Out for Delivery</Text>
-                    </Pressable>
-                  )}
+                  <Pressable
+                    disabled={updating}
+                    onPress={() => handleTransition('IN_TRANSIT', { includeDispatch: true })}
+                    style={styles.primaryActionBtn}
+                  >
+                    <Ionicons name="navigate-outline" size={18} color={BrandPalette.white} />
+                    <Text style={styles.primaryActionText}>Mark In Transit</Text>
+                  </Pressable>
+                </View>
+              )}
 
+              {(order.status === 'IN_TRANSIT' || order.status === 'OUT_FOR_DELIVERY') && (
+                <View style={styles.formStack}>
                   <Text style={styles.formLabel}>Delivery Confirmation Source (Required)</Text>
                   <View style={styles.dualRow}>
                     <Pressable
@@ -396,7 +578,7 @@ export default function ManufacturerCustomerOrderDetailsScreen() {
                 <View style={styles.dualRow}>
                   <Pressable
                     disabled={updating}
-                    onPress={() => handleTransition('OUT_FOR_DELIVERY')}
+                    onPress={() => handleTransition('IN_TRANSIT')}
                     style={styles.primaryActionBtn}
                   >
                     <Text style={styles.primaryActionText}>Retry Delivery</Text>
@@ -462,24 +644,41 @@ export default function ManufacturerCustomerOrderDetailsScreen() {
             )}
           </View>
 
-          {/* Ordered Pickles */}
+          {/* Ordered Pickles with Image + Batch Number */}
           <View style={[styles.card, WebGlassStyle.card(18)]}>
             <FrostedBackdrop intensity={24} variant="default" highlightOpacity={0.2} />
             <View style={styles.headRow}>
               <Text style={styles.sectionTitle}>Ordered Pickles</Text>
               <Text style={styles.weightBadge}>{order.totalWeightLabel}</Text>
             </View>
-            {order.items.map((item, idx) => (
-              <View key={`${item.productId}-${idx}`} style={styles.itemRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.itemTitle}>{item.name}</Text>
-                  <Text style={styles.itemSub}>
-                    {item.sizeLabel} · Qty {item.quantity} × ₹{item.unitPrice}
-                  </Text>
+            {order.items.map((item, idx) => {
+              const batchLabel = getItemBatchDisplayLabel(item, order.batchAllocations);
+              const hasRealBatch = batchLabel !== BATCH_NOT_ASSIGNED_LABEL;
+              return (
+                <View key={`${item.productId}-${idx}`} style={styles.itemRow}>
+                  <Image
+                    source={getProductImageSource(item.image)}
+                    style={styles.itemThumb}
+                    contentFit="cover"
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.itemTitle}>{item.name}</Text>
+                    <Text style={styles.itemSub}>
+                      {item.sizeLabel} · Qty {item.quantity} × ₹{item.unitPrice}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.itemBatchText,
+                        hasRealBatch ? styles.itemBatchAssigned : styles.itemBatchPending,
+                      ]}
+                    >
+                      {hasRealBatch ? `Batch: ${batchLabel}` : batchLabel}
+                    </Text>
+                  </View>
+                  <Text style={styles.itemTotal}>₹{item.lineTotal.toLocaleString('en-IN')}</Text>
                 </View>
-                <Text style={styles.itemTotal}>₹{item.lineTotal.toLocaleString('en-IN')}</Text>
-              </View>
-            ))}
+              );
+            })}
             <View style={styles.divider} />
             <View style={styles.kvRow}>
               <Text style={styles.kvLabel}>Subtotal</Text>
@@ -517,21 +716,21 @@ export default function ManufacturerCustomerOrderDetailsScreen() {
             </View>
           </View>
 
-          {/* FIFO Batch Allocation & Traceability (Internal Manufacturer Fulfillment View) */}
+          {/* FIFO Batch Allocation & Traceability */}
           <View style={[styles.card, WebGlassStyle.card(18)]} testID="mfg-order-fifo-traceability">
             <FrostedBackdrop intensity={24} variant="default" highlightOpacity={0.2} />
             <View style={styles.headRow}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.sectionTitle}>FIFO Batch Allocation & Traceability</Text>
                 <Text style={styles.sub}>
-                  Oldest released preservation batches automatically assigned to fulfill this order
+                  Preservation and production batches linked to fulfill this order
                 </Text>
               </View>
             </View>
             <NewBatchAllocationHistory
               allocations={order.batchAllocations ?? []}
               mode="order"
-              emptyMessage="No preservation batch allocations linked to this order (fulfilled from catalog stock)."
+              emptyMessage="No preservation batch allocations linked yet. Use Assign Batch above or fulfill from catalog stock."
             />
           </View>
 
@@ -540,7 +739,7 @@ export default function ManufacturerCustomerOrderDetailsScreen() {
             <FrostedBackdrop intensity={24} variant="default" highlightOpacity={0.2} />
             <Text style={styles.sectionTitle}>Order Lifecycle Timeline</Text>
             {order.timeline.map((step, idx) => (
-              <View key={step.key} style={styles.tlRow}>
+              <View key={`${step.key || step.label || 'step'}-${idx}`} style={styles.tlRow}>
                 <View style={styles.tlLeft}>
                   <View
                     style={[
@@ -554,7 +753,7 @@ export default function ManufacturerCustomerOrderDetailsScreen() {
                   )}
                 </View>
                 <View style={styles.tlBody}>
-                  <Text style={[styles.tlLabel, step.completed && { color: Burgundy.cream }]}>
+                  <Text style={[styles.tlLabel, step.completed && { color: BrandPalette.textDark }]}>
                     {step.label}
                   </Text>
                   <Text style={styles.tlTs}>{step.timestamp}</Text>
@@ -563,6 +762,28 @@ export default function ManufacturerCustomerOrderDetailsScreen() {
               </View>
             ))}
           </View>
+
+          {/* Immutable Status Audit History */}
+          {Array.isArray(order.statusHistory) && order.statusHistory.length > 0 && (
+            <View style={[styles.card, WebGlassStyle.card(18)]}>
+              <FrostedBackdrop intensity={24} variant="default" highlightOpacity={0.2} />
+              <Text style={styles.sectionTitle}>Status Audit History</Text>
+              {order.statusHistory.map((entry, idx) => (
+                <View key={entry.id || `hist-${idx}`} style={styles.histRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.histTitle}>
+                      {entry.fromStatus ? `${entry.fromStatus} -> ` : ''}
+                      {entry.toStatus}
+                    </Text>
+                    {Boolean(entry.notes) && <Text style={styles.histNote}>{entry.notes}</Text>}
+                    <Text style={styles.histMeta}>
+                      Actor: {entry.actorRole} · {new Date(entry.createdAt).toLocaleString('en-IN')}
+                    </Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+          )}
         </ScrollView>
       )}
 
@@ -644,6 +865,42 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: BrandPalette.textDark,
   },
+  batchAssignPanel: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: BrandPalette.borderBlue,
+    padding: 12,
+    gap: 10,
+  },
+  batchAssignHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  batchAssignTitle: { fontFamily: Fonts.sansBold, fontSize: 13, color: BrandPalette.blueDark },
+  batchEmptyHint: { fontFamily: Fonts.sans, fontSize: 12, color: BrandPalette.textMuted, lineHeight: 17 },
+  batchItemPickerBox: {
+    backgroundColor: BrandPalette.white,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: BrandPalette.borderLight,
+    padding: 10,
+    gap: 6,
+  },
+  batchItemPickerTitle: { fontFamily: Fonts.sansBold, fontSize: 12.5, color: BrandPalette.textDark },
+  batchItemCurrent: { fontFamily: Fonts.sansMedium, fontSize: 11.5, color: BrandPalette.blue },
+  batchChipScroll: { gap: 6 },
+  batchSelectChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: BrandPalette.borderLight,
+  },
+  batchSelectChipActive: {
+    backgroundColor: BrandPalette.emerald,
+    borderColor: BrandPalette.emeraldDark,
+  },
+  batchSelectChipText: { fontFamily: Fonts.sansBold, fontSize: 11, color: BrandPalette.textDark },
+  batchSelectChipTextActive: { color: BrandPalette.white },
   primaryActionBtn: {
     flex: 1,
     minHeight: 44,
@@ -735,13 +992,17 @@ const styles = StyleSheet.create({
   itemRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 6,
+    gap: 10,
+    paddingVertical: 8,
     borderBottomWidth: 1,
     borderBottomColor: BrandPalette.borderLight,
   },
+  itemThumb: { width: 46, height: 46, borderRadius: 9, backgroundColor: '#E5E7EB' },
   itemTitle: { fontFamily: Fonts.sansBold, fontSize: 13.5, color: BrandPalette.textDark },
   itemSub: { fontFamily: Fonts.sans, fontSize: 12, color: BrandPalette.textMuted, marginTop: 2 },
+  itemBatchText: { fontFamily: Fonts.sansBold, fontSize: 11, marginTop: 3 },
+  itemBatchAssigned: { color: '#065F46' },
+  itemBatchPending: { color: '#92400E' },
   itemTotal: { fontFamily: Fonts.sansBold, fontSize: 14, color: BrandPalette.blue },
   divider: { height: 1, backgroundColor: BrandPalette.borderLight, marginVertical: 4 },
   grandLabel: { fontFamily: Fonts.serif, fontSize: 17, color: BrandPalette.textDark },
@@ -765,4 +1026,12 @@ const styles = StyleSheet.create({
   tlLabel: { fontFamily: Fonts.sansBold, fontSize: 13.5, color: BrandPalette.textMuted },
   tlTs: { fontFamily: Fonts.sans, fontSize: 11.5, color: BrandPalette.textMuted, marginTop: 1 },
   tlNote: { fontFamily: Fonts.sansMedium, fontSize: 11.5, color: BrandPalette.blue, marginTop: 3 },
+  histRow: {
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: BrandPalette.borderLight,
+  },
+  histTitle: { fontFamily: Fonts.sansBold, fontSize: 12.5, color: BrandPalette.textDark },
+  histNote: { fontFamily: Fonts.sans, fontSize: 12, color: BrandPalette.textSecondary, marginTop: 2 },
+  histMeta: { fontFamily: Fonts.sans, fontSize: 10.5, color: BrandPalette.textMuted, marginTop: 2 },
 });

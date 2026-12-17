@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -11,7 +12,7 @@ import {
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
-import { Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
+import { BrandPalette, Burgundy, Fonts, Radii, WebGlassStyle } from '@/constants/theme';
 import {
   CustomerThemePalette,
   NewCustomerThemeCanvas,
@@ -23,11 +24,13 @@ import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/common/EmptyState';
 import { useAppStore } from '@/store/useAppStore';
-import { supabase } from '@/lib/supabase';
+import { createUniqueRealtimeTopic, supabase } from '@/lib/supabase';
 import { formatINR } from '@/utils/format';
 import { getProductImageSource } from '@/data/mock/images';
 import { translateProductName, useTranslation } from '@/lib/i18n';
 import {
+  BATCH_NOT_ASSIGNED_LABEL,
+  getItemBatchDisplayLabel,
   getOrderStatusLabel,
   type CanonicalOrderStatus,
   type ManagedCustomerOrder,
@@ -83,11 +86,22 @@ export default function CustomerOrdersScreen() {
     }, [loadOrders])
   );
 
-  // Realtime status sync when Manufacturer updates any of this customer's orders
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        loadOrders(true);
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [loadOrders]);
+
+  // Realtime status & batch sync when Manufacturer updates any of this customer's orders
   useEffect(() => {
     if (!supabase || !customerUser?.id) return;
     const channel = supabase
-      .channel(`customer-my-orders-${customerUser.id}`)
+      .channel(createUniqueRealtimeTopic(`customer-my-orders-${customerUser.id}`))
       .on(
         'postgres_changes',
         {
@@ -100,9 +114,36 @@ export default function CustomerOrdersScreen() {
           loadOrders(true);
         }
       )
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'notifications',
+          filter: `user_id=eq.${customerUser.id}`,
+        },
+        () => {
+          loadOrders(true);
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'order_items',
+        },
+        () => {
+          loadOrders(true);
+        }
+      )
       .subscribe();
     return () => {
-      supabase?.removeChannel(channel);
+      try {
+        supabase?.removeChannel(channel)?.catch?.(() => {});
+      } catch {
+        // Ignore teardown race during unmount
+      }
     };
   }, [customerUser?.id, loadOrders]);
 
@@ -243,6 +284,30 @@ export default function CustomerOrdersScreen() {
                       {formatINR(order.total)} · {order.paymentMethod} ({order.paymentStatus})
                     </Text>
                     <Text style={styles.makerSub}>Fulfilled by {order.manufacturerName}</Text>
+                    <View style={styles.batchSummaryRow}>
+                      {order.items.slice(0, 2).map((it, bIdx) => {
+                        const label = getItemBatchDisplayLabel(it, order.batchAllocations);
+                        const assigned = label !== BATCH_NOT_ASSIGNED_LABEL;
+                        return (
+                          <View
+                            key={`${order.id}-batch-${bIdx}`}
+                            style={[
+                              styles.batchPill,
+                              assigned ? styles.batchPillAssigned : styles.batchPillPending,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.batchPillText,
+                                assigned ? styles.batchPillTextAssigned : styles.batchPillTextPending,
+                              ]}
+                            >
+                              {assigned ? `Batch: ${label}` : label}
+                            </Text>
+                          </View>
+                        );
+                      })}
+                    </View>
                   </View>
                 </View>
 
@@ -369,6 +434,24 @@ const styles = StyleSheet.create({
   itemName: { fontFamily: Fonts.sansBold, fontSize: 13, color: Burgundy.cream },
   itemSub: { fontFamily: Fonts.sans, fontSize: 11.5, color: Burgundy.creamSoft },
   makerSub: { fontFamily: Fonts.sansMedium, fontSize: 11, color: Burgundy.goldLight },
+  batchSummaryRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 3 },
+  batchPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  batchPillAssigned: {
+    backgroundColor: 'rgba(16, 185, 129, 0.14)',
+    borderColor: 'rgba(16, 185, 129, 0.4)',
+  },
+  batchPillPending: {
+    backgroundColor: 'rgba(245, 158, 11, 0.14)',
+    borderColor: 'rgba(245, 158, 11, 0.35)',
+  },
+  batchPillText: { fontFamily: Fonts.sansBold, fontSize: 10 },
+  batchPillTextAssigned: { color: BrandPalette.emeraldDark },
+  batchPillTextPending: { color: '#B45309' },
   btnRow: { flexDirection: 'row', gap: 8 },
   halfBtn: { flex: 1 },
 });

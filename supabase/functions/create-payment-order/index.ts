@@ -8,6 +8,8 @@ import {
 import {
   appendCustomerPaymentEvent,
   computeTrustedCustomerTotals,
+  generateInvoiceNumber,
+  resolveCustomerProfileSnapshot,
 } from "../_shared/customerOrders.ts";
 
 Deno.serve(async (req: Request) => {
@@ -198,6 +200,11 @@ Deno.serve(async (req: Request) => {
       },
     ];
 
+    const customerSnap = await resolveCustomerProfileSnapshot(supabaseAdmin, user);
+    const primaryMfgId = totals.items[0]?.manufacturerId ?? null;
+    const primaryMfgProfileId = totals.items[0]?.manufacturerProfileId ?? null;
+    const invoiceNumber = generateInvoiceNumber(orderId);
+
     const baseRow = {
       id: orderId,
       user_id: user.id,
@@ -218,12 +225,20 @@ Deno.serve(async (req: Request) => {
 
     let insRes = await supabaseAdmin.from("customer_orders").insert({
       ...baseRow,
+      order_number: orderId,
+      customer_profile_id: customerSnap.profileId,
+      customer_name: customerSnap.name,
+      customer_phone: customerSnap.phone,
+      customer_email: customerSnap.email,
+      manufacturer_id: primaryMfgId,
+      manufacturer_profile_id: primaryMfgProfileId,
+      invoice_number: invoiceNumber,
       razorpay_signature_verified: false,
       payment_events: initialEvents,
       payment_updated_at: nowIso,
     });
 
-    // Graceful fallback if optional audit columns haven't been added yet
+    // Graceful fallback if optional audit/routing columns haven't been added yet
     if (insRes.error && /column|schema cache/i.test(insRes.error.message)) {
       insRes = await supabaseAdmin.from("customer_orders").insert(baseRow);
     }
@@ -235,20 +250,42 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    const itemPids = Array.from(new Set(totals.items.map((i) => i.productId).filter(Boolean)));
+    const { data: validProds } =
+      itemPids.length > 0
+        ? await supabaseAdmin.from("customer_products").select("id").in("id", itemPids)
+        : { data: [] };
+    const validCatalogSet = new Set((validProds ?? []).map((p: any) => String(p.id)));
+
     for (const item of totals.items) {
-      const { error: itemErr } = await supabaseAdmin.from("order_items").upsert(
+      if (!validCatalogSet.has(item.productId)) continue;
+      const baseItemRow = {
+        order_id: orderId,
+        product_id: item.productId,
+        product_name: item.name,
+        maker: item.maker,
+        size_label: item.sizeLabel,
+        unit_price: item.unitPrice,
+        quantity: item.quantity,
+        image: item.image,
+      };
+      let { error: itemErr } = await supabaseAdmin.from("order_items").upsert(
         {
-          order_id: orderId,
-          product_id: item.productId,
-          product_name: item.name,
-          maker: item.maker,
-          size_label: item.sizeLabel,
-          unit_price: item.unitPrice,
-          quantity: item.quantity,
-          image: item.image,
+          ...baseItemRow,
+          manufacturer_id: item.manufacturerId ?? primaryMfgId,
+          manufacturer_profile_id: item.manufacturerProfileId ?? primaryMfgProfileId,
+          weight_grams: item.weightGrams,
+          item_subtotal: item.lineTotal,
+          item_status: "NEW_ORDER",
         },
         { onConflict: "order_id,product_id,size_label" }
       );
+      if (itemErr && /column|schema cache/i.test(itemErr.message)) {
+        const retry = await supabaseAdmin
+          .from("order_items")
+          .upsert(baseItemRow, { onConflict: "order_id,product_id,size_label" });
+        itemErr = retry.error;
+      }
       if (itemErr) break;
     }
 
